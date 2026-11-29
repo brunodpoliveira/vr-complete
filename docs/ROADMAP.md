@@ -14,6 +14,22 @@ Decision of 2026-11-29: option A (join the two projects) is the plan. Option B (
 3. The program builds the courses and cars one time and keeps them.
 4. From then on, each course, direction, weather and car is a choice in the menu.
 
+## The start, as the player sees it
+
+1. The first start asks for `vr.zip` (with `model1io.zip` beside it), as the recomp does.
+2. Then it asks for the Saturn disc and for the PS2 disc. Each question has "Choose the disc" and "Not now".
+3. The game starts at once with the arcade courses. The builds run in the background.
+4. A notice tells the player when the new courses are ready. Menu > Courses selects them.
+5. The player can add a disc later in Menu > Courses.
+
+## The lock rule
+
+Decision of 2026-11-29 (Bruno): Championship and the other new modes stay closed until the player adds both the Saturn and the PS2 courses. The arcade game and each built pack are always open.
+
+- Code: `course_packs::all_built()` in `src/host/main.cpp`. Each new mode must call it before it opens.
+- The Courses page shows the state: "Locked: 1 of 2 added" or "Unlocked".
+- Result for the plan: a new mode can use every course, so M8 (Championship) needs M6 (the 16-course pack) first.
+
 ## Words
 
 | Word | Meaning |
@@ -31,13 +47,13 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | --- | --- | --- | --- |
 | M0 | The Extended sets run on the recomp machine, with no code change. | Done (the study) | |
 | M1 | Packs. The program builds a pack (`--build-pack`), keeps it in the data folder, and starts with it. Saves are separate for each pack. | Done, see below | |
-| M2 | The first-start pages. The program asks for the discs, shows the build progress, and has a "Courses" page in the menu to select the pack. | Next | 4 |
-| M3 | Course, direction and weather in the game menu. The host puts the choice in the game, so the wheel screens are optional. | | 3 |
+| M2 | The first start asks for the discs. The menu has a "Courses" page that selects the pack, adds a disc and shows the build state. | Done, see below | |
+| M3 | Course, direction and weather in the game menu. The host puts the choice in the game, so the wheel screens are optional. | Next | 3 |
 | M4 | The builder is fast and has no Python install. One process for each course, a cache for each course, and a packed builder for Windows, macOS and Linux. | | 5 |
 | M5 | No interpreter fallback. The builder writes the entry points of its new code. The storm's RAM range is declared. The strict lockstep test passes on each course. | | 2 |
 | M6 | One pack with all 16 courses. See "The 16-course pack". | | 10 to 15 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. | | 15 to 25 |
-| M8 | Championship mode on the host side. | | 8 to 12 |
+| M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). Needs M6. | | 8 to 12 |
 | M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. | | 13 to 15 |
 | M10 | Linked play on the new courses (split screen and LAN). | | 10 to 20 |
 | M11 | Custom tracks: an importer from a model file and a line file. | | 10 to 15 |
@@ -51,6 +67,18 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 - `--build-pack saturn <disc>` and `--build-pack ps2 <disc>`: call the builder and replace the pack only when the build succeeds.
 - `--pack <name>` and the `course_pack` key in `settings.ini`. With no choice, the program starts with the first built pack. `arcade` selects the original set.
 - From upstream's `vr-extended` branch: the variable ROM loader and the save folder for a variant.
+
+### M2: what is done
+
+- Menu > Courses (`courses_page` in `src/host/main.cpp`), for one player with no LAN room:
+  - "Course set": Left and Right select the arcade set or a built pack. Enter saves the choice and starts the program again.
+  - "Saturn courses" and "PS2 courses": Enter opens a file picker and starts the build. The row shows "Not added", "Waiting", "Building: N min" or "Added". A failed build shows its reason under the row.
+- The build is a process of its own (`course_packs::start`, `poll`, `stop`). The game runs while it builds. A notice tells the player when the courses are ready. Its report is `<data folder>/packs/<name>.log`.
+- The first start, with the arcade set found and no pack built, asks one time for each disc (`ask_first_discs`). The key `courses_asked` in `settings.ini` records it.
+- The row "Championship and new modes" shows the state of the lock rule.
+- Tests: `M1_EVENTS_AT` got the event `shot` (a picture of the window with the menu), and `VR_TEST_DISC` stands in for the file picker in a hidden run.
+
+Not tested by a script: the two first-start dialogs and the file picker. They need a person.
 
 ### The 16-course pack (M6)
 
@@ -76,7 +104,8 @@ The fixed counts are in the builder: `ENTRIES = 10` (`directory.py`), `NEW_COURS
 
 ## Known limits now
 
-- With two packs built, the program starts with `saturn`. Use `--pack ps2` until M2 gives the menu page.
+- The build progress is the elapsed time only. The builder reports nothing until it ends (M4 changes this).
+- A build stops when the player closes the program. It starts from zero the next time.
 - Linked play (split screen, LAN) races the three arcade courses only, in each pack.
 - The builder needs Python 3.12 or later with numpy until M4.
 - A pack build takes 16 to 45 minutes on a slow computer.

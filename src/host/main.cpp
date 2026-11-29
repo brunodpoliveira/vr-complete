@@ -694,6 +694,7 @@ struct settings
 	int live_monitor = 0; // 0 off, 1 above players, 2 spectator window
 	static constexpr const char *BUILD = M1_VERSION " " M1_DATE " " M1_COMMIT;
 	std::string auto_3d;    // Auto's findings, per render scale and antialiasing ("3x1:g,2x0:c")
+	bool courses_asked = false;   // VR: the first start asked for the Saturn and PS2 discs (asked one time)
 	std::string course_pack;   // VR: the course pack to start with ("saturn", "ps2"; "arcade": the game's own set; empty: the first pack built)
 	std::string roms_folder;   // where the player keeps the game's zip (vf.zip, vr.zip) (roms_folder = ...; read before the game starts, kept as written)
 	std::string lan_name;
@@ -744,6 +745,7 @@ struct settings
 		}
 		if (auto it = kv.find("roms_folder"); it != kv.end()) roms_folder = it->second;
 		if (auto it = kv.find("course_pack"); it != kv.end()) course_pack = it->second;
+		if (auto it = kv.find("courses_asked"); it != kv.end()) courses_asked = it->second == "1";
 		if (auto it = kv.find("lan_name"); it != kv.end()) {
 			if (valid_lan_name(it->second)) lan_name = it->second;
 			else fprintf(stderr, "settings: invalid LAN name; a new name will be generated\n");
@@ -787,6 +789,7 @@ struct settings
 		if (!auto_3d.empty()) fprintf(f, "auto_3d = %s\nauto_3d_build = %s\n", auto_3d.c_str(), BUILD);
 		if (!roms_folder.empty()) fprintf(f, "roms_folder = %s\n", roms_folder.c_str());
 		if (!course_pack.empty()) fprintf(f, "course_pack = %s\n", course_pack.c_str());
+		if (courses_asked) fprintf(f, "courses_asked = 1\n");
 		if (!lan_name.empty()) fprintf(f, "lan_name = %s\n", lan_name.c_str());
 		for (int p = 0; p < 2; p++) ctl[p].save(f, p, game.controls());
 		const bool flushed = flush_to_disk(f);
@@ -846,6 +849,14 @@ std::vector<std::string> built(const std::string &data)
 	return found;
 }
 
+// The rule for the new modes (docs/ROADMAP.md, "The lock rule"): Championship and the other
+// modes this project adds are open only when every pack is built, so each of them can count on
+// every course. The arcade game itself and each built pack are never locked.
+bool all_built(const std::string &data)
+{
+	return built(data).size() == std::size(NAMES);
+}
+
 // Where the builder is: VR_BUILDER_PATH, else the source tree's extended/ (a development build),
 // else a vrtools folder beside the program (a download). Empty: not found.
 std::string builder_path()
@@ -859,22 +870,81 @@ std::string builder_path()
 	return {};
 }
 
-// Builds the pack `name` from the set in `roms` and the disc image `disc`. The builder writes into
-// a folder beside the pack's and that folder takes the pack's place only when it succeeds, so a
-// build that fails or is stopped leaves the pack as it was. True: built.
-bool build(const std::string &data, const std::string &roms, const std::string &name, const std::string &disc)
+// What this run knows from its start, for the Courses page (docs/ROADMAP.md, M2).
+struct session_state
+{
+	std::string roms;                        // the folder with the player's own vr.zip
+	std::vector<std::string> relaunch;       // this program's command line, without its pack options
+	std::vector<std::pair<std::string, std::string>> first_discs;   // (pack, disc) chosen at the first start
+	bool asked = false;                      // the first start's question was shown
+	bool relaunch_requested = false;         // start again with another pack once this run has saved
+};
+inline session_state session;
+
+struct pack_info { const char *name, *title, *disc_help, *filter_name, *filter; };
+inline constexpr pack_info PACKS[] = {
+	{ "saturn", "Saturn courses", "Choose the .cue file of your Saturn disc of Virtua Racing (the European release).",
+	  "Saturn disc (cue)", "cue" },
+	{ "ps2", "PS2 courses", "Choose the .cue, .bin or .iso file of your PS2 disc Virtua Racing FlatOut (Sega Ages 2500 Vol. 8, the Japanese release).",
+	  "PS2 disc (cue, bin, iso)", "cue;bin;iso" },
+};
+inline const pack_info *find_pack(const std::string &name)
+{
+	for (const pack_info &p : PACKS) if (name == p.name) return &p;
+	return nullptr;
+}
+
+// A pack being built: the builder as a process of its own, so the game goes on meanwhile.
+struct job
+{
+	SDL_Process *process = nullptr;
+	std::string name;
+	std::filesystem::path pack, work, log;
+	uint64_t started = 0;                    // SDL_GetTicks
+	bool running() const { return process != nullptr; }
+	int minutes() const { return int((SDL_GetTicks() - started) / 60000); }
+};
+
+// Why the builder refused or failed, for the player: its own words (the first "problem:" line of
+// its report, else its last line).
+std::string failure_reason(const std::filesystem::path &log)
+{
+	std::ifstream in(log);
+	std::string line, problem, last;
+	while (std::getline(in, line)) {
+		while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+		if (line.empty()) continue;
+		last = line;
+		if (problem.empty() && (line.rfind("problem:", 0) == 0 || line.rfind("build failed:", 0) == 0)) problem = line;
+	}
+	std::string why = problem.empty() ? last : problem;
+	if (why.empty()) return "The course builder did not start. It needs Python 3.12 or later with numpy.";
+	// its reason without the file's long path in front of it: the row has one line
+	if (const size_t cut = why.rfind(": "); cut != std::string::npos && cut + 2 < why.size()) why = why.substr(cut + 2);
+	if (why.size() > 70) why = why.substr(0, 67) + "...";
+	return problem.empty() ? "The build failed: " + why : "Not the right disc file: " + why;
+}
+
+// Starts the builder for the pack `name` from the set in `roms` and the disc image `disc`. It
+// writes into a folder beside the pack's, and that folder takes the pack's place only when the
+// build succeeds (poll), so a build that fails or is stopped leaves the pack as it was. Its
+// report goes to <data folder>/packs/<name>.log.
+bool start(const std::string &data, const std::string &roms, const std::string &name, const std::string &disc, job &j, std::string &error)
 {
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	const bool ps2 = name == "ps2";
-	if (name != "saturn" && !ps2) { fprintf(stderr, "course pack: no such pack \"%s\" (saturn or ps2)\n", name.c_str()); return false; }
-	if (!fs::is_regular_file(disc, ec)) { fprintf(stderr, "course pack: no such disc image: %s\n", disc.c_str()); return false; }
+	if (!find_pack(name)) { error = "No such course pack: " + name + " (saturn or ps2)."; return false; }
+	if (!fs::is_regular_file(disc, ec)) { error = "No such disc image: " + disc; return false; }
 	const std::string builder = builder_path();
-	if (builder.empty()) { fprintf(stderr, "course pack: the course builder (vrtools) was not found; set VR_BUILDER_PATH to its folder\n"); return false; }
-	const fs::path pack = fs::path(data) / "packs" / name, work = fs::path(data) / "packs" / (name + ".building");
-	fs::remove_all(work, ec);
-	fs::create_directories(work, ec);
-	if (ec) { fprintf(stderr, "course pack: cannot create %s: %s\n", work.string().c_str(), ec.message().c_str()); return false; }
+	if (builder.empty()) { error = "The course builder (vrtools) was not found beside the program."; return false; }
+	j.name = name;
+	j.pack = fs::path(data) / "packs" / name;
+	j.work = fs::path(data) / "packs" / (name + ".building");
+	j.log = fs::path(data) / "packs" / (name + ".log");
+	fs::remove_all(j.work, ec);
+	fs::create_directories(j.work, ec);
+	if (ec) { error = "Cannot create " + j.work.string() + ": " + ec.message(); return false; }
 	const char *python = getenv("VR_BUILDER_PYTHON");
 	if (!python || !*python) python =
 #ifdef _WIN32
@@ -887,30 +957,128 @@ bool build(const std::string &data, const std::string &roms, const std::string &
 	std::vector<std::string> words{ python, "-m", "vrtools", "build" };
 	if (ps2) words.insert(words.end(), { "--pack", "ps2", "--ps2", disc });
 	else words.insert(words.end(), { "--saturn", disc });
-	words.insert(words.end(), { "--roms", roms, "--out", work.string() });
+	words.insert(words.end(), { "--roms", roms, "--out", j.work.string() });
 	std::vector<const char *> args;
 	for (const std::string &w : words) args.push_back(w.c_str());
 	args.push_back(nullptr);
-	fprintf(stderr, "course pack %s: building from %s (several minutes; the builder reports when it ends)\n", name.c_str(), disc.c_str());
-	SDL_Process *process = SDL_CreateProcess(args.data(), false);
-	if (!process) { fprintf(stderr, "course pack: cannot start the builder (%s): %s\n", python, SDL_GetError()); return false; }
-	int code = -1;
-	SDL_WaitProcess(process, true, &code);
-	SDL_DestroyProcess(process);
-	if (code != 0 || !fs::is_regular_file(work / "vr.zip", ec)) {
-		fprintf(stderr, "course pack %s: the builder failed (exit %d); the pack is unchanged\n", name.c_str(), code);
-		fs::remove_all(work, ec);
+	SDL_IOStream *report = SDL_IOFromFile(j.log.string().c_str(), "w");
+	const SDL_PropertiesID props = SDL_CreateProperties();
+	SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, args.data());
+	if (report) {
+		SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_REDIRECT);
+		SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_POINTER, report);
+		SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+	}
+	j.process = SDL_CreateProcessWithProperties(props);
+	SDL_DestroyProperties(props);
+	if (report) SDL_CloseIO(report);
+	if (!j.process) {
+		error = std::string("Cannot start the course builder (") + python + "): " + SDL_GetError();
+		fs::remove_all(j.work, ec);
 		return false;
 	}
-	// the new set takes the old one's place; the pack's saves (best times, settings) stay
-	fs::create_directories(pack, ec);
-	for (const fs::directory_entry &e : fs::directory_iterator(work, ec)) {
-		fs::rename(e.path(), pack / e.path().filename(), ec);
-		if (ec) { fprintf(stderr, "course pack: cannot move %s: %s\n", e.path().string().c_str(), ec.message().c_str()); return false; }
-	}
-	fs::remove_all(work, ec);
-	fprintf(stderr, "course pack %s: built in %s\n", name.c_str(), pack.string().c_str());
+	j.started = SDL_GetTicks();
+	fprintf(stderr, "course pack %s: building from %s (its report: %s)\n", name.c_str(), disc.c_str(), j.log.string().c_str());
 	return true;
+}
+
+// -1: still building. 0: built, the pack is in place. 1: failed (error says why), the pack unchanged.
+int poll(job &j, bool wait, std::string &error)
+{
+	namespace fs = std::filesystem;
+	if (!j.process) return 1;
+	int code = -1;
+	if (!SDL_WaitProcess(j.process, wait, &code)) return -1;
+	SDL_DestroyProcess(j.process);
+	j.process = nullptr;
+	std::error_code ec;
+	if (code != 0 || !fs::is_regular_file(j.work / "vr.zip", ec)) {
+		error = failure_reason(j.log);
+		fprintf(stderr, "course pack %s: the builder failed (exit %d): %s\n", j.name.c_str(), code, error.c_str());
+		fs::remove_all(j.work, ec);
+		return 1;
+	}
+	// the new set takes the old one's place; the pack's saves (best times) stay
+	fs::create_directories(j.pack, ec);
+	for (const fs::directory_entry &e : fs::directory_iterator(j.work, ec)) {
+		fs::rename(e.path(), j.pack / e.path().filename(), ec);
+		if (ec) { error = "Cannot move " + e.path().string() + ": " + ec.message(); return 1; }
+	}
+	fs::remove_all(j.work, ec);
+	fprintf(stderr, "course pack %s: built in %s (%d minutes)\n", j.name.c_str(), j.pack.string().c_str(), j.minutes());
+	return 0;
+}
+
+// The program is closing: a build under way is stopped (its unfinished folder is removed at the next build).
+void stop(job &j)
+{
+	if (!j.process) return;
+	SDL_KillProcess(j.process, true);
+	SDL_DestroyProcess(j.process);
+	j.process = nullptr;
+	fprintf(stderr, "course pack %s: the build was stopped\n", j.name.c_str());
+}
+
+// --build-pack: builds one pack and waits for it. True: built.
+bool build(const std::string &data, const std::string &roms, const std::string &name, const std::string &disc)
+{
+	job j;
+	std::string error;
+	if (!start(data, roms, name, disc, j, error)) { fprintf(stderr, "course pack: %s\n", error.c_str()); return false; }
+	fprintf(stderr, "course pack %s: this takes 10 to 45 minutes\n", name.c_str());
+	return poll(j, true, error) == 0;
+}
+
+// A file picker that waits for the player's choice. Empty: none chosen (or no picker here).
+// Hidden test runs never show one: VR_TEST_DISC stands in for the choice.
+std::string pick_disc(const pack_info &pack, SDL_Window *window)
+{
+	if (getenv("M1_HIDDEN")) { const char *t = getenv("VR_TEST_DISC"); return t ? t : ""; }
+	struct pick { std::atomic<bool> done{ false }; std::string file; } chosen;
+	const SDL_DialogFileFilter filters[] = { { pack.filter_name, pack.filter } };
+	SDL_ShowOpenFileDialog([](void *ud, const char *const *list, int) {
+		auto *c = static_cast<pick *>(ud);
+		if (list && *list) c->file = *list;
+		c->done.store(true, std::memory_order_release);
+	}, &chosen, window, filters, 1, nullptr, false);
+	while (!chosen.done.load(std::memory_order_acquire)) { SDL_PumpEvents(); SDL_Delay(10); }
+	return chosen.file;
+}
+
+// The first start, the arcade set found and no pack built yet: asks one time for the discs
+// (docs/ROADMAP.md, M2). The builds then run while the game starts with the arcade courses.
+void ask_first_discs()
+{
+	if (getenv("M1_HIDDEN")) return;
+	session.asked = true;
+	for (const pack_info &pack : PACKS) {
+		const std::string text = std::string("Do you have the disc for the ") + pack.title + "?\n\n" + pack.disc_help +
+			"\n\nThe courses are built one time from your own disc, while you play. This takes 10 to 45 minutes. "
+			"You can also add them later: Menu > Courses.";
+		const SDL_MessageBoxButtonData buttons[] = {
+			{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
+			{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose the disc" },
+		};
+		const SDL_MessageBoxData box{ SDL_MESSAGEBOX_INFORMATION, nullptr, "Virtua Racing: more courses", text.c_str(), 2, buttons, nullptr };
+		int button = 0;
+		if (!SDL_ShowMessageBox(&box, &button) || button != 1) continue;
+		const std::string disc = pick_disc(pack, nullptr);
+		if (!disc.empty()) session.first_discs.push_back({ pack.name, disc });
+	}
+}
+
+// Starts the program again (another pack chosen): the same command line, this run's settings saved first.
+void relaunch()
+{
+	std::vector<const char *> args;
+	for (const std::string &w : session.relaunch) args.push_back(w.c_str());
+	args.push_back(nullptr);
+	if (session.relaunch.empty()) return;
+	// (a hidden test run starts nothing: the next run would press the test's keys again)
+	if (getenv("M1_HIDDEN")) { fprintf(stderr, "course pack: (hidden: the program is not started again)\n"); return; }
+	SDL_Process *next = SDL_CreateProcess(args.data(), false);
+	if (!next) fprintf(stderr, "course pack: cannot start the program again: %s\n", SDL_GetError());
+	else SDL_DestroyProcess(next);
 }
 
 } // namespace course_packs
@@ -2025,6 +2193,36 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		join_overlay.set_footer(host_app_name() + " " + M1_VERSION + (*M1_DATE ? std::string(" \u00b7 ") + M1_DATE : ""));
 	}
 	bool running = true, paused = false, menu_failed = false;
+	// Course packs (docs/ROADMAP.md, M2): the pack this run plays, the one chosen for the next
+	// start, the build under way and the ones waiting for it.
+	const bool has_course_packs = host_game().name == "vr";
+	const std::string current_pack = regions.save_subdirectory.rfind("packs/", 0) == 0 ? regions.save_subdirectory.substr(6) : "arcade";
+	std::string wanted_pack = current_pack;
+	course_packs::job pack_job;
+	std::deque<std::pair<std::string, std::string>> pack_queue(course_packs::session.first_discs.begin(), course_packs::session.first_discs.end());
+	std::map<std::string, std::string> pack_errors;      // why a pack's last build failed, for its row
+	uint64_t pack_refresh = 0;
+	if (course_packs::session.asked) cabinets[0]->config.courses_asked = true;
+	auto pack_title = [](const std::string &name) -> std::string {
+		return name == "saturn" ? "Arcade and Saturn (10 courses)" : name == "ps2" ? "Arcade and PS2 (6 courses)" : "Arcade (3 courses)";
+	};
+	auto pack_choices = [&] {
+		std::vector<std::string> names{ "arcade" };
+		for (const std::string &name : course_packs::built(data_dir)) names.push_back(name);
+		return names;
+	};
+	auto start_next_pack = [&] {
+		while (!pack_job.running() && !pack_queue.empty()) {
+			const auto [name, disc] = pack_queue.front();
+			pack_queue.pop_front();
+			std::string error;
+			pack_errors.erase(name);
+			if (!course_packs::start(data_dir, course_packs::session.roms, name, disc, pack_job, error)) {
+				fprintf(stderr, "course pack %s: %s\n", name.c_str(), error.c_str());
+				pack_errors[name] = error;
+			}
+		}
+	};
 	std::array<uint64_t, 5> next_picture{};
 	lan_picture_grace lan_picture_wait;
 	bool shape_restart = false;
@@ -2779,6 +2977,66 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		page.items.push_back(back_item());
 		return page;
 	};
+	// Menu > Courses (docs/ROADMAP.md, M2): which pack the game starts with, and the discs to add.
+	auto courses_page = [&] {
+		menu_page page{"Courses", "Courses from your own Saturn and PS2 discs are built one time and kept.", {}};
+		menu_item set{"Course set",
+			"Left / Right chooses the courses. Enter starts the game again with them. Each set keeps its own best times.",
+			[&] { return pack_title(wanted_pack); },
+			[&](int step) {
+				const auto names = pack_choices();
+				const auto at = std::find(names.begin(), names.end(), wanted_pack);
+				const int n = int(names.size()), i = at == names.end() ? 0 : int(at - names.begin());
+				wanted_pack = names[size_t(((i + step) % n + n) % n)];
+			},
+			[&] {
+				if (wanted_pack == current_pack) { join_overlay.toast("These courses are the ones in play."); return; }
+				cabinets[0]->config.course_pack = wanted_pack;
+				course_packs::session.relaunch_requested = true;
+				running = false;
+			}};
+		set.below = [&]() -> std::string { return wanted_pack == current_pack ? "" : "Press Enter to start the game again with these courses."; };
+		page.items.push_back(std::move(set));
+		page.items.push_back({"Add courses", "", {}, {}, {}, true, {}, true});
+		for (const course_packs::pack_info &pack : course_packs::PACKS) {
+			const std::string name = pack.name;
+			menu_item row{pack.title,
+				std::string(pack.disc_help) + " The build takes 10 to 45 minutes and runs while you play.",
+				[&, name]() -> std::string {
+					if (pack_job.running() && pack_job.name == name) return "Building: " + std::to_string(pack_job.minutes()) + " min";
+					for (const auto &waiting : pack_queue) if (waiting.first == name) return "Waiting";
+					const auto built = course_packs::built(data_dir);
+					return std::find(built.begin(), built.end(), name) != built.end() ? "Added" : "Not added";
+				},
+				{},
+				[&, name] {
+					if (pack_job.running() && pack_job.name == name) { join_overlay.toast("These courses are being built."); return; }
+					const std::string disc = course_packs::pick_disc(*course_packs::find_pack(name), cabinets[0]->display->window);
+					if (disc.empty()) return;
+					pack_queue.push_back({ name, disc });
+					start_next_pack();
+					join_overlay.refresh();
+				}};
+			row.below = [&, name]() -> std::string { const auto why = pack_errors.find(name); return why == pack_errors.end() ? "" : why->second; };
+			page.items.push_back(std::move(row));
+		}
+		// the lock rule: the new modes need every pack
+		menu_item modes{"Championship and new modes",
+			"Championship and the other new modes use every course. They open when both the Saturn and the PS2 courses are added.",
+			[&]() -> std::string {
+				const size_t have = course_packs::built(data_dir).size(), all = std::size(course_packs::NAMES);
+				return have == all ? "Unlocked" : "Locked: " + std::to_string(have) + " of " + std::to_string(all) + " added";
+			},
+			{},
+			[&] {
+				join_overlay.toast(course_packs::all_built(data_dir) ?
+					"Unlocked. Championship is not in this version yet." :
+					"Add both the Saturn and the PS2 courses to unlock them.");
+			}};
+		page.items.push_back(std::move(modes));
+		page.items.push_back(back_item());
+		return page;
+	};
 	auto main_page = [&] {
 		menu_page page{"", "", {}};
 		page.items.push_back({"Resume", "Return to the game.", {}, {}, [&] { join_overlay.close(); }});
@@ -2789,6 +3047,9 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			[&] { join_overlay.push(controls_page()); }});
 		page.items.push_back({"Game", local_info->game_help, {}, {},
 			[&] { join_overlay.push(game_page()); }});
+		if (has_course_packs && cabinet_count == 1 && lan.role() == LAN_OFF)
+			page.items.push_back({"Courses", "Choose the course set, and add the Saturn and PS2 courses from your own discs.", {}, {},
+				[&] { wanted_pack = current_pack; join_overlay.push(courses_page()); }});
 		if (cabinet_count == 1) {
 			for (auto &item : cabinets[0]->game->menu_items_after_controls())
 				page.items.push_back(std::move(item));
@@ -3150,6 +3411,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	int passes = 0;
 	bool menu_was_open = false;
 	bool fast_forward = false, screenshot_pending = false;
+	bool test_shot = false;   // testing: M1_EVENTS_AT's "shot" saves the window, the menu too, as M1_SHOT_AT does (the menu stops the frames it counts)
 	uint64_t next_lan_menu = 0;
 	std::string last_lan_notice;
 	bool lan_was_paused = false;
@@ -3528,6 +3790,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 						wake_clock = audio_wake_clock(audio_wake_clock::ticks() - 60000000000ull);
 					} else if (!strcmp(name, "save")) {
 						if (!save()) return 1;
+					} else if (!strcmp(name, "shot")) {
+						test_shot = true;
 					} else if (!strcmp(name, "autosave")) {
 						autosave();
 					} else if (!strcmp(name, "close")) {
@@ -4073,7 +4337,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 		}
 		std::array<bool, 5> updated{};
-		const bool shot_due = shot_at >= 0 && frames >= shot_at && !shot_saved;
+		const bool shot_due = (shot_at >= 0 && frames >= shot_at && !shot_saved) || test_shot;
 		std::array<SDL_Rect, 5> viewports{};
 		std::array<float, 5> picture_aspects{};
 		const uint64_t picture_now = SDL_GetTicksNS();
@@ -4350,6 +4614,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (shot_due && p == 0) {
 				if (!save_picture(renderer, "build/host_window_at.png")) return 1;
 				shot_saved = true;
+				test_shot = false;
 			}
 			if (shot_due && p == monitor_slot && !monitor_above() &&
 				!save_picture(renderer, "build/host_monitor_at.png")) return 1;
@@ -4436,6 +4701,23 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			reset_perf();
 		}
 		if (quit_after < 0 && now >= next_save) { autosave(); next_save = now + 60000000000ull; }
+		// a course pack's build: done or failed, then the next one waiting
+		if (pack_job.running()) {
+			std::string error;
+			const std::string name = pack_job.name;
+			const int state = course_packs::poll(pack_job, false, error);
+			if (state == 0 && join_overlay.ready())
+				join_overlay.toast(std::string("The ") + course_packs::find_pack(name)->title + " are ready. Choose them in Menu > Courses.", 15);
+			else if (state == 1) {
+				pack_errors[name] = error;
+				if (join_overlay.ready()) join_overlay.toast(std::string("The ") + course_packs::find_pack(name)->title + " were not built. See Menu > Courses.", 15);
+			}
+			if (state >= 0) start_next_pack();
+			if (join_overlay.ready() && join_overlay.is_open() && (state >= 0 || now >= pack_refresh)) {
+				join_overlay.refresh();
+				pack_refresh = now + 5000000000ull;
+			}
+		} else if (!pack_queue.empty()) start_next_pack();
 		const uint64_t wait_started = SDL_GetTicksNS();
 		uint64_t deadline = wait_started + ((defer_lan_picture || (lan_booting && lan_waiting)) ? 1000000ull : 8000000ull);
 		if (!paused && !frame_clock.due()) {
@@ -4453,7 +4735,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		(unsigned long long)(pair ? pair->status(0).exchanges : 0),
 		(unsigned long long)(pair ? pair->status(1).exchanges : 0), (unsigned long long)ahead_frames,
 		(unsigned long long)ahead_lan_frames, (unsigned long long)early_frames);
-	return quit_after >= 0 && !getenv("M1_SAVE") ? 0 : save() ? 0 : 1;
+	course_packs::stop(pack_job);
+	const bool saved = quit_after >= 0 && !getenv("M1_SAVE") && !course_packs::session.relaunch_requested ? true : save();
+	if (saved && course_packs::session.relaunch_requested) course_packs::relaunch();
+	return saved ? 0 : 1;
 }
 #endif
 
@@ -4792,8 +5077,19 @@ int main(int argc, char **argv)
 			// Course packs (docs/ROADMAP.md, M1). --build-pack makes one from the player's set and
 			// disc and quits. Otherwise the game starts with a pack when one is built: --pack's, else
 			// settings.ini's course_pack, else the first one found; "arcade" is the game's own set.
+			course_packs::session.roms = roms_folder.empty() ? (std::filesystem::path(dir) / "roms").string() : roms_folder;
+			for (int i = 0; i < argc; i++) {
+				const std::string a = argv[i];
+				if (a == "--pack" && i + 1 < argc) { i++; continue; }   // (the menu's choice is kept in settings.ini)
+				course_packs::session.relaunch.push_back(a);
+			}
 			if (!build_pack.empty())
-				return course_packs::build(dir, roms_folder.empty() ? (std::filesystem::path(dir) / "roms").string() : roms_folder, build_pack, build_disc) ? 0 : 1;
+				return course_packs::build(dir, course_packs::session.roms, build_pack, build_disc) ? 0 : 1;
+			if (host_game().name == "vr" && course_packs::built(dir).empty()) {
+				settings pre;
+				pre.load(dir + "/settings.ini", controls);
+				if (!pre.courses_asked) course_packs::ask_first_discs();
+			}
 			{
 				std::string pack = arg_pack;
 				if (pack.empty()) {

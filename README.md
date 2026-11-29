@@ -23,8 +23,9 @@ This project forks Mr. Finster's superb [Virtua Fighter recomp](https://github.c
 > program for Virtua Racing with every course and car: the arcade's three courses, the Saturn's seven,
 > the PS2's three, reverse races and rain. The plan and its state are in [docs/ROADMAP.md](docs/ROADMAP.md).
 >
-> What works now (milestone M1): the program builds a course pack from your own arcade set and disc,
-> keeps it, and starts with it.
+> What works now (milestones M1 and M2): the program builds a course pack from your own arcade set
+> and disc, keeps it, and starts with it. **Menu > Courses** selects the course set and adds a disc.
+> The same build is available on the command line:
 >
 > ```sh
 > build/bin/vr-native --build-pack saturn "Virtua Racing (Europe).cue"
