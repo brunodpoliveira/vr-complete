@@ -18,6 +18,23 @@ This project forks Mr. Finster's superb [Virtua Fighter recomp](https://github.c
   <a href="#wing-war">Wing War (1994)</a>
  </p>
 
+> [!NOTE]
+> **This fork joins the recomp with [Virtua Racing Extended](extended/README.md).** The goal is one
+> program for Virtua Racing with every course and car: the arcade's three courses, the Saturn's seven,
+> the PS2's three, reverse races and rain. The plan and its state are in [docs/ROADMAP.md](docs/ROADMAP.md).
+>
+> What works now (milestone M1): the program builds a course pack from your own arcade set and disc,
+> keeps it, and starts with it.
+>
+> ```sh
+> build/bin/vr-native --build-pack saturn "Virtua Racing (Europe).cue"
+> build/bin/vr-native --build-pack ps2 "Virtua Racing FlatOut (Japan).cue"
+> build/bin/vr-native                 # starts with the first pack built
+> build/bin/vr-native --pack ps2      # or: --pack saturn, --pack arcade
+> ```
+>
+> A pack build needs Python 3.12 or later with numpy, and takes 16 to 45 minutes on a slow computer.
+
 <h2 align="center" id="common-features">Features</h2>
 
 Every game includes:

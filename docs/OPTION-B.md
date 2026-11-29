@@ -1,0 +1,98 @@
+# Option B: the readable decompilation
+
+Option A keeps the arcade program as it is and adds features around it. Option B replaces the arcade program, routine after routine, with named C++. This file tells you when to pivot, how to do it, and where each feature of option A touches the arcade program.
+
+## When to pivot
+
+Pivot for one subsystem when one of these is true:
+
+1. A feature needs behaviour that the arcade routine cannot give, and a hook on its inputs and outputs is not enough. Example: an opponent that blocks the player.
+2. A feature needs more than three hooks in the same routine.
+3. The 16-course pack or the cars need a table larger than the arcade code can address.
+
+Do not pivot for the full program at one time. The cost is 60 to 100 work days, and option A gives the same game.
+
+## The method
+
+The tools for option B are in this repository now:
+
+- `tools/recomp/` writes C++ from the V60 program (`make vr-static`). This C++ is exact but not readable. It is the start point for a routine.
+- The run table is a list of `{address, C++ function}` (`src/rt/rec_rt.h`, `rec::call` in `src/rt/rec_rt.cpp`). A routine in C++ takes the place of the recompiled one when its address is in this table.
+- `tools/model1lock.cpp` runs the interpreter and the other code side by side. It compares the registers on each scanline, and the RAM and the picture on each frame.
+
+Steps for one routine:
+
+1. Find its address and its callers in `assets/games/vr/vr_map.txt` and with `build/bin/model1dis`.
+2. Write the routine in C++ against the machine's RAM. Keep the same reads and writes.
+3. Put it in the run table.
+4. Run the lockstep test on each course. The result must be identical.
+5. Only then change its behaviour, behind a setting. The lockstep test then runs with the setting off.
+
+Missing piece: the run table accepts a C++ function only in native mode. The interpreter needs the same hook (`src/core/v60_device.cpp`) before the lockstep test can cover step 4. Estimate: 1 day.
+
+## Legal note
+
+A readable decompilation is a derived work of Sega's program. Do not publish it. Keep it in a private branch, or make it a set of patches that the program applies to the player's own ROM.
+
+## Size
+
+The start-up recompiler finds 518 functions and 24,846 instructions in the arcade set, and 563 functions and 26,463 instructions in an Extended pack. All code is in FC0000 to FFFFFF (the boot pair), plus the builder's new code at 278D70, 2DF9C0, FFF120, FFFEA0 and in RAM at 522000.
+
+## Known routines and data
+
+These addresses come from the two projects' code and documents. They are the map for a pivot. Add a line when you learn a new one.
+
+### Game flow
+
+| Address | What | Used by |
+| --- | --- | --- |
+| FE1C7D, FE1CA7 | Phase dispatcher. The phase byte is at 501138 (03 and 07 attract, 10 course select, 12 to 14 grid and race, 19 finish, 1C results, 1E name entry). | Scripts, quick restart, each test |
+| FC26C8 to FC28A7 | Course select: wheel zones, table base, course lock. | Builder (10-course wheel), M3 |
+| FE48ED | Course loader. The builder replaces its body. | Builder |
+| FE1D37, FE2160, FE2B07, FE2CF7, FE415B | Bank switch sites. | Builder |
+| FC3B4F to FC4208 | Best-time tables: init, insert, attract pages. | Builder, M6 |
+| FC68EA, table FC6924 | Coinage. | Free play |
+
+### Cars and opponents
+
+| Address | What | Used by |
+| --- | --- | --- |
+| 400D00 + 280 x car | Car records, 16 cars. +00 flags, +14 speed, +1E, +22, +26 position, +34 cell, +36 yaw, +156 gear, +15A rpm. | Live Monitor, M8, M9 |
+| FCD395, FCD195 | Car table: 16 records of 32 bytes. Five model pointers, a line, a start point, a performance number. | Car colour, M7 |
+| FE8A91 | Car table choice. | Builder |
+| FEC69D to FEC7A7 | Opponent driver: follows a line, steers at the point 2 ahead, sets the speed from the performance number. | M9, M12 |
+| FEC7AB to FECA85 | Opponent brake and pass logic. | M12 |
+| FF7616 | Opponent line switch. Not read yet. | M12 |
+| FEA597 | Rank sort by road point. | M8 |
+| FECE3D | Contact routine (writes the yaw). | M9 |
+| FED8BE, FED178, FED190, FEB2DF, FFA390, FEB43D, FFA46E, FEC7A7 | Handling: slide, brake, wheelspin, grip. The builder hooks these for the wet road. | Builder (rain), M7 |
+| 5011A8 | Grip base. | M7 |
+
+Not known: gear ratios, torque, mass. No document has them. M7 needs this reverse engineering, and it is a good first routine set for option B.
+
+### Drawing
+
+| Address | What | Used by |
+| --- | --- | --- |
+| FF7C1E, FF7DC5 | Scenery culling on a 16 by 16 cell grid. | Draw distance |
+| FF8500, FF85D8 | Matrix writer. The host reads who called it. | Interpolation, look back, draw distance |
+| FF848A, FF84A2, FF5E33 | Polygon budget test. 5011A0 is the cost, 5011B0 the budget. | LOD off, builder (budget 10,500 at FE11C0 and FE11D6) |
+| FEFBF5, FF0D3B | LOD choice. | LOD off |
+| 501B00 | Camera matrix. 5017F0 is the camera pointer. | Widescreen, tests |
+| 5017F4 | Display list write pointer. The storm appends its drops here. | Builder (rain) |
+
+### Coprocessor and sound
+
+| What | Where | Note |
+| --- | --- | --- |
+| TGP collision | Function 1B01 on the FIFO at D80010 | Runs the real TGP program. Not a target for option B. |
+| TGP course slot | Command 0680 | Slots 3 to 15 are the new courses. |
+| Sound commands | FFA246 queues a command to the sound board | The storm uses B074 to B078. |
+
+## Annotations in the code
+
+Write `// OPTION-B:` in a comment where host code depends on an address of the arcade program. Give the routine's address and what a C++ version would let you remove. Search for the tag to list each point where the two options meet:
+
+```sh
+grep -rn "OPTION-B:" src extended/vrtools
+```
