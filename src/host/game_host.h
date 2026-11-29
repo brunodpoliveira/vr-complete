@@ -62,6 +62,10 @@ public:
 
 	virtual const romset::definition &romset() const = 0;   // the MAME set the player's zip is
 	virtual const control_profile &controls() const = 0;
+	// A variant of the game this program made from the player's own files (VR: a course pack,
+	// <data folder>/packs/<name>/). True: `out` holds it. False with an empty error: the game has no
+	// such thing, or that one isn't built yet.
+	virtual bool load_variant(const std::string &data_dir, const std::string &name, model1::regions &out, std::string &error) const { return false; }
 
 	// Digital bindings for an analog channel, after reading the pad's analog axis.
 	virtual uint8_t analog_key_input(model1 &, int channel, bool low, bool high, uint8_t value,

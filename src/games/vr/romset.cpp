@@ -94,7 +94,68 @@ const romset::definition EXTENDED = {
 	EXTENDED_BOOT_4, nullptr, true, false, nullptr, "extended", validate_extended
 };
 
+// A course pack this program built itself (docs/ROADMAP.md, milestone M1): any Extended
+// version, with or without the weather, for the Saturn or the PS2 courses. The builder's output
+// changes with its version and options, so every file it writes is found by name and size, with
+// the zip's own CRC still checked on read. The TGP's own program is never changed.
+size_t pack_file_size(const rom &r)
+{
+	if (r.region == POLYGONS || r.region == PCM1 || r.region == PCM2) return 0x200000;
+	if (r.region == SNDCPU || r.k == RAW) return 0x20000;   // the sound program; the two boot ROMs
+	return 0x80000;                                           // the program pair, the data banks, the TGP's data
+}
+
+const auto PACK_ROMS = [] {
+	auto roms = std::to_array(ROMS);
+	for (auto &r : roms) {
+		if (r.region == TGP_PROGRAM) continue;
+		r.variable = true;
+		r.size = pack_file_size(r);
+	}
+	return roms;
+}();
+
+// The directory the builder writes: ten 64-byte records, the course's name at +28 (the wheel of a
+// pack with fewer courses repeats its last entry). The arcade's own three always come first.
+constexpr size_t PACK_DIRECTORY = 0x278d70 + 10 * 24;
+
+bool validate_pack(const model1::regions &regions, std::string &error)
+{
+	if (course_pack_names(regions).size() < 4) {
+		error = "This course pack has no course directory. Build it again.";
+		return false;
+	}
+	return true;
+}
+
+const romset::definition PACK = {
+	ID, "vr.zip", "vr", "Virtua Racing course pack", regions(), PACK_ROMS,
+	0, nullptr, true, false, nullptr, nullptr, validate_pack
+};
+
 } // namespace
+
+const romset::definition &COURSE_PACK = PACK;
+
+std::vector<std::string> course_pack_names(const model1::regions &regions)
+{
+	std::vector<std::string> names;
+	if (regions.maincpu.size() < PACK_DIRECTORY + 10 * 64) return names;
+	static constexpr const char *ARCADE[] = { "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" };
+	for (size_t i = 0; i < 10; i++) {
+		const uint8_t *record = regions.maincpu.data() + PACK_DIRECTORY + i * 64;
+		if (record[0] < 1 || record[0] > 3) return {};          // its data bank
+		std::string name;
+		for (size_t c = 28; c < 64 && record[c]; c++) {
+			if (record[c] < 0x20 || record[c] > 0x7e) return {};
+			name += char(record[c]);
+		}
+		if (name.empty() || (i < 3 && name != ARCADE[i])) return {};
+		if (!names.empty() && names.back() == name) break;      // the repeated last entry of a shorter wheel
+		names.push_back(name);
+	}
+	return names;
+}
 
 const romset::definition ROMSET = {
 	ID, "vr.zip", "vr", "Virtua Racing", regions(), ROMS,

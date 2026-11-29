@@ -1,5 +1,6 @@
 // Virtua Racing in the desktop host (src/host/game_host.h): its set and controls; the rest is the
 // shared host's.
+#include <filesystem>
 #include "../../host/game_host.h"
 #include "controls.h"
 #include "gameplay.h"
@@ -41,6 +42,27 @@ class host final : public game_host
 {
 public:
 	const romset::definition &romset() const override { return ROMSET; }
+
+	// A course pack (docs/ROADMAP.md, M1): its own vr.zip with the I/O board's zip beside it, as
+	// the builder leaves them. Its saves stay in the pack's folder: each pack marks the battery RAM
+	// as its own, and resets the best times another set wrote.
+	bool load_variant(const std::string &data_dir, const std::string &name, model1::regions &out, std::string &error) const override
+	{
+		namespace fs = std::filesystem;
+		for (char c : name)
+			if (!(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-') { error = "A course pack's name has small letters, digits and hyphens only."; return false; }
+		const fs::path folder = fs::path(data_dir) / "packs" / name;
+		std::error_code ec;
+		if (!fs::is_regular_file(folder / "vr.zip", ec)) return false;
+		std::vector<std::string> zips{ (folder / "vr.zip").string() };
+		for (const fs::path &io : { folder / "model1io.zip", fs::path(data_dir) / "roms" / "model1io.zip" })
+			if (fs::is_regular_file(io, ec)) { zips.push_back(io.string()); break; }
+		romset::result r = romset::load(COURSE_PACK, zips);
+		if (!r.ok) { error = r.error; return false; }
+		r.regions.save_subdirectory = "packs/" + name;
+		out = std::move(r.regions);
+		return true;
+	}
 	const control_profile &controls() const override { return CONTROLS; }
 	const local_multiplayer_info *local_multiplayer() const override
 	{

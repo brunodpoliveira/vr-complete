@@ -2,10 +2,18 @@
 #pragma once
 #include "../../machine/model1_romset.h"
 #include <zlib.h>
+#include <string>
+#include <vector>
 
 namespace game::vr {
 
 extern const romset::definition ROMSET;
+
+// A course pack built by this program from the player's own set and discs (docs/ROADMAP.md, M1):
+// <data folder>/packs/<name>/vr.zip. Loaded with romset::load(COURSE_PACK, {that zip, model1io.zip}).
+extern const romset::definition &COURSE_PACK;
+// The courses a pack (or an Extended set) offers, in the order of its wheel; empty for the arcade set.
+std::vector<std::string> course_pack_names(const model1::regions &regions);
 
 inline constexpr uint32_t EXTENDED_BOOT_4 = 0x8678f78d, EXTENDED_BOOT_5 = 0x4aecba14;
 

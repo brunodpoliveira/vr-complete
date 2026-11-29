@@ -694,6 +694,7 @@ struct settings
 	int live_monitor = 0; // 0 off, 1 above players, 2 spectator window
 	static constexpr const char *BUILD = M1_VERSION " " M1_DATE " " M1_COMMIT;
 	std::string auto_3d;    // Auto's findings, per render scale and antialiasing ("3x1:g,2x0:c")
+	std::string course_pack;   // VR: the course pack to start with ("saturn", "ps2"; "arcade": the game's own set; empty: the first pack built)
 	std::string roms_folder;   // where the player keeps the game's zip (vf.zip, vr.zip) (roms_folder = ...; read before the game starts, kept as written)
 	std::string lan_name;
 	bool fullscreen = false, timings = false, arcade = false, smooth_bg = false, show_fps = false;
@@ -742,6 +743,7 @@ struct settings
 			auto_3d.clear();
 		}
 		if (auto it = kv.find("roms_folder"); it != kv.end()) roms_folder = it->second;
+		if (auto it = kv.find("course_pack"); it != kv.end()) course_pack = it->second;
 		if (auto it = kv.find("lan_name"); it != kv.end()) {
 			if (valid_lan_name(it->second)) lan_name = it->second;
 			else fprintf(stderr, "settings: invalid LAN name; a new name will be generated\n");
@@ -784,6 +786,7 @@ struct settings
 		fprintf(f, "crt_colours = %d\nbrightness = %d\ngamma = %d\n", crt_colours, brightness, gamma);
 		if (!auto_3d.empty()) fprintf(f, "auto_3d = %s\nauto_3d_build = %s\n", auto_3d.c_str(), BUILD);
 		if (!roms_folder.empty()) fprintf(f, "roms_folder = %s\n", roms_folder.c_str());
+		if (!course_pack.empty()) fprintf(f, "course_pack = %s\n", course_pack.c_str());
 		if (!lan_name.empty()) fprintf(f, "lan_name = %s\n", lan_name.c_str());
 		for (int p = 0; p < 2; p++) ctl[p].save(f, p, game.controls());
 		const bool flushed = flush_to_disk(f);
@@ -825,6 +828,92 @@ static bool copy_whole(const std::filesystem::path &from, const std::filesystem:
 	if (!ok) why = "couldn't write " + to.string();
 	return ok;
 }
+
+// Course packs (docs/ROADMAP.md, M1): a variant of the game built one time from the player's own
+// set and a disc, kept in <data folder>/packs/<name>/ (vr.zip, model1io.zip, build-report.txt).
+// The builder is the Extended project's vrtools (extended/): Python for now, run as a process.
+namespace course_packs {
+
+// the packs there are, in the order the game tries them
+inline constexpr const char *NAMES[] = { "saturn", "ps2" };
+
+std::vector<std::string> built(const std::string &data)
+{
+	std::vector<std::string> found;
+	std::error_code ec;
+	for (const char *name : NAMES)
+		if (std::filesystem::is_regular_file(std::filesystem::path(data) / "packs" / name / "vr.zip", ec)) found.push_back(name);
+	return found;
+}
+
+// Where the builder is: VR_BUILDER_PATH, else the source tree's extended/ (a development build),
+// else a vrtools folder beside the program (a download). Empty: not found.
+std::string builder_path()
+{
+	std::error_code ec;
+	if (const char *e = getenv("VR_BUILDER_PATH"); e && *e) return e;
+	const char *base = SDL_GetBasePath();
+	const std::filesystem::path here = base ? base : "";
+	for (const std::filesystem::path &p : { here / "../../extended", here / "vrtools-src", here / "extended" })
+		if (std::filesystem::is_regular_file(p / "vrtools" / "cli.py", ec)) return std::filesystem::weakly_canonical(p, ec).string();
+	return {};
+}
+
+// Builds the pack `name` from the set in `roms` and the disc image `disc`. The builder writes into
+// a folder beside the pack's and that folder takes the pack's place only when it succeeds, so a
+// build that fails or is stopped leaves the pack as it was. True: built.
+bool build(const std::string &data, const std::string &roms, const std::string &name, const std::string &disc)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const bool ps2 = name == "ps2";
+	if (name != "saturn" && !ps2) { fprintf(stderr, "course pack: no such pack \"%s\" (saturn or ps2)\n", name.c_str()); return false; }
+	if (!fs::is_regular_file(disc, ec)) { fprintf(stderr, "course pack: no such disc image: %s\n", disc.c_str()); return false; }
+	const std::string builder = builder_path();
+	if (builder.empty()) { fprintf(stderr, "course pack: the course builder (vrtools) was not found; set VR_BUILDER_PATH to its folder\n"); return false; }
+	const fs::path pack = fs::path(data) / "packs" / name, work = fs::path(data) / "packs" / (name + ".building");
+	fs::remove_all(work, ec);
+	fs::create_directories(work, ec);
+	if (ec) { fprintf(stderr, "course pack: cannot create %s: %s\n", work.string().c_str(), ec.message().c_str()); return false; }
+	const char *python = getenv("VR_BUILDER_PYTHON");
+	if (!python || !*python) python =
+#ifdef _WIN32
+		"python";
+#else
+		"python3";
+#endif
+	SDL_setenv_unsafe("PYTHONPATH", builder.c_str(), 1);
+	SDL_setenv_unsafe("PYTHONDONTWRITEBYTECODE", "1", 1);
+	std::vector<std::string> words{ python, "-m", "vrtools", "build" };
+	if (ps2) words.insert(words.end(), { "--pack", "ps2", "--ps2", disc });
+	else words.insert(words.end(), { "--saturn", disc });
+	words.insert(words.end(), { "--roms", roms, "--out", work.string() });
+	std::vector<const char *> args;
+	for (const std::string &w : words) args.push_back(w.c_str());
+	args.push_back(nullptr);
+	fprintf(stderr, "course pack %s: building from %s (several minutes; the builder reports when it ends)\n", name.c_str(), disc.c_str());
+	SDL_Process *process = SDL_CreateProcess(args.data(), false);
+	if (!process) { fprintf(stderr, "course pack: cannot start the builder (%s): %s\n", python, SDL_GetError()); return false; }
+	int code = -1;
+	SDL_WaitProcess(process, true, &code);
+	SDL_DestroyProcess(process);
+	if (code != 0 || !fs::is_regular_file(work / "vr.zip", ec)) {
+		fprintf(stderr, "course pack %s: the builder failed (exit %d); the pack is unchanged\n", name.c_str(), code);
+		fs::remove_all(work, ec);
+		return false;
+	}
+	// the new set takes the old one's place; the pack's saves (best times, settings) stay
+	fs::create_directories(pack, ec);
+	for (const fs::directory_entry &e : fs::directory_iterator(work, ec)) {
+		fs::rename(e.path(), pack / e.path().filename(), ec);
+		if (ec) { fprintf(stderr, "course pack: cannot move %s: %s\n", e.path().string().c_str(), ec.message().c_str()); return false; }
+	}
+	fs::remove_all(work, ec);
+	fprintf(stderr, "course pack %s: built in %s\n", name.c_str(), pack.string().c_str());
+	return true;
+}
+
+} // namespace course_packs
 
 // The player's ROM folder (--roms, M1_ROMS or settings.ini's roms_folder: `folder`) is looked in
 // first and only read: nothing is copied out of it or kept elsewhere. Without the set there, the
@@ -4491,6 +4580,8 @@ int main(int argc, char **argv)
 	input_replay::recording replay, record;
 	bool recording = false;
 	std::string arg_roms;   // --roms <folder>: where the player's zip is (over M1_ROMS and settings.ini's roms_folder)
+	std::string arg_pack;   // --pack <name>: the course pack to start with (over settings.ini's course_pack)
+	std::string build_pack, build_disc;   // --build-pack <name> <disc>: make that course pack, then quit
 	bool arg_regions = false;
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
@@ -4516,6 +4607,8 @@ int main(int argc, char **argv)
 			else { link_port = int(value); link_port_set = true; }
 		}
 		else if (a == "--roms" && i + 1 < argc) arg_roms = argv[++i];
+		else if (a == "--pack" && i + 1 < argc) arg_pack = argv[++i];
+		else if (a == "--build-pack" && i + 2 < argc) { build_pack = argv[++i]; build_disc = argv[++i]; }
 		else if (a.rfind("--roms=", 0) == 0) arg_roms = a.substr(7);
 		else if (a == "--interp") interp = true;      // MAME's V60 interpreter instead of the recompiled code
 		else if (a == "--recompiler-map") {
@@ -4696,6 +4789,32 @@ int main(int argc, char **argv)
 			if (!roms_folder.empty()) fprintf(stderr, "ROM folder (%s): %s\n", from.c_str(), roms_folder.c_str());
 			else fprintf(stderr, "ROM folder: %s\n", (std::filesystem::path(dir) / "roms").string().c_str());
 			if (!first_launch(game_part.romset(), dir, keep == dir ? std::string() : keep, roms_folder, game)) return getenv("M1_HIDDEN") ? 1 : 0;   // (a test run without the game: an error)
+			// Course packs (docs/ROADMAP.md, M1). --build-pack makes one from the player's set and
+			// disc and quits. Otherwise the game starts with a pack when one is built: --pack's, else
+			// settings.ini's course_pack, else the first one found; "arcade" is the game's own set.
+			if (!build_pack.empty())
+				return course_packs::build(dir, roms_folder.empty() ? (std::filesystem::path(dir) / "roms").string() : roms_folder, build_pack, build_disc) ? 0 : 1;
+			{
+				std::string pack = arg_pack;
+				if (pack.empty()) {
+					settings pre;
+					pre.load(dir + "/settings.ini", controls);
+					pack = pre.course_pack;
+				}
+				std::vector<std::string> wanted;
+				if (pack.empty()) wanted = course_packs::built(dir);
+				else if (pack != "arcade") wanted.push_back(pack);
+				for (const std::string &name : wanted) {
+					model1::regions variant;
+					std::string why;
+					if (game_part.load_variant(dir, name, variant, why)) {
+						fprintf(stderr, "course pack: %s\n", name.c_str());
+						game = std::move(variant);
+						break;
+					}
+					fprintf(stderr, "course pack %s: %s\n", name.c_str(), why.empty() ? "not built" : why.c_str());
+				}
+			}
 		}
 	}
 	if (local_pair_mode) {

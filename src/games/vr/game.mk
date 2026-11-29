@@ -56,6 +56,16 @@ test-vr-extended: $(BIN)/vr_extended_test $(BIN)/romset_test
 	$(BIN)/vr_extended_test "$(VR_EXTENDED_ROMS)/vr.zip" "$(VR_EXTENDED_ROMS)/model1io.zip"
 .PHONY: test-vr-extended
 
+# A course pack this program built (docs/ROADMAP.md, M1). VR_PACK_DIR: <data folder>/packs/<name>;
+# VR_PACK_REGIONS (optional): the same set as a regions folder, to compare with.
+$(BIN)/vr_course_pack_test: $(OBJ)/tests/games/vr/course_pack_test.o $(OBJ)/src/games/vr/romset.o $(call objs,$(ROMSET)) $(GAMES_LINK)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+test-vr-course-pack: $(BIN)/vr_course_pack_test
+	@test -n "$(VR_PACK_DIR)" || { echo "Set VR_PACK_DIR to a built course pack's folder" >&2; exit 1; }
+	$(BIN)/vr_course_pack_test "$(VR_PACK_DIR)" $(VR_PACK_REGIONS)
+.PHONY: test-vr-course-pack
+
 $(BIN)/vr_link_test: $(OBJ)/tests/games/vr/link_test.o $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
