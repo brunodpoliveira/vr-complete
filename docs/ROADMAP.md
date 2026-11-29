@@ -48,8 +48,8 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M0 | The Extended sets run on the recomp machine, with no code change. | Done (the study) | |
 | M1 | Packs. The program builds a pack (`--build-pack`), keeps it in the data folder, and starts with it. Saves are separate for each pack. | Done, see below | |
 | M2 | The first start asks for the discs. The menu has a "Courses" page that selects the pack, adds a disc and shows the build state. | Done, see below | |
-| M3 | Course, direction and weather in the game menu. The host puts the choice in the game, so the wheel screens are optional. | Next | 3 |
-| M4 | The builder is fast and has no Python install. One process for each course, a cache for each course, and a packed builder for Windows, macOS and Linux. | | 5 |
+| M3 | Course, direction and weather in the game menu. The host puts the choice in the game, so the wheel screens are optional. | Done, see below | |
+| M4 | The builder is fast and has no Python install. One process for each course, a cache for each course, and a packed builder for Windows, macOS and Linux. | Next | 5 |
 | M5 | No interpreter fallback. The builder writes the entry points of its new code. The storm's RAM range is declared. The strict lockstep test passes on each course. | | 2 |
 | M6 | One pack with all 16 courses. See "The 16-course pack". | | 10 to 15 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. | | 15 to 25 |
@@ -79,6 +79,16 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 - Tests: `M1_EVENTS_AT` got the event `shot` (a picture of the window with the menu), and `VR_TEST_DISC` stands in for the file picker in a hidden run.
 
 Not tested by a script: the two first-start dialogs and the file picker. They need a person.
+
+### M3: what is done
+
+- Menu > Game has three rows in a pack: "Course" (Ask, or a course name), "Direction" (Ask, Normal, Reverse) and "Weather" (Ask, Dry, Rain). "Ask" keeps the game's own screen for that choice.
+- `course_chooser` (`src/games/vr/gameplay.cpp`) answers the three screens for the player with the wheel and the accelerator. It writes no game memory. The three screens then take about 8 seconds, not 27.
+- The host puts the chooser's values in through `game_host::analog_override`.
+- `settings.ini` keeps the choice in `course` (the course name), `course_direction` and `course_weather`.
+- Test: `make test-vr-course-choice VR_PACK_DIR=<pack folder>` starts a race for each course of the pack, normal and dry, then reverse and rain, and checks the game's own course, direction and weather values.
+
+Limits: the chooser is off for a linked cabinet, and the arcade set keeps its own "Course select" setting.
 
 ### The 16-course pack (M6)
 

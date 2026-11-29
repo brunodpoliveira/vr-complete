@@ -615,7 +615,8 @@ hotkey read_inputs(model1 &m, SDL_Gamepad *pads[2], pad_state ps[2], const playe
 						ctl[p].standard_steering);
 				}
 			}
-			m.set_analog_input(int(channel), profile.analog_port(channel, value));
+			const int forced = m.free_cam() ? -1 : game_part.analog_override(m, int(channel));
+			m.set_analog_input(int(channel), forced >= 0 ? uint8_t(forced) : profile.analog_port(channel, value));
 		}
 	}
 	return hk;

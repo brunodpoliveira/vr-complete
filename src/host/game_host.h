@@ -74,6 +74,10 @@ public:
 		return low != high ? (low ? 0 : 255) : value;
 	}
 
+	// A raw analog value the game's host puts in itself for this frame (VR: the course screens
+	// answered from the menu's choice); -1: the player's own.
+	virtual int analog_override(model1 &, int channel) { return -1; }
+
 	// settings.ini's own keys (read before start, or shared display choices applied during play).
 	virtual void load_settings(const settings_map &) {}
 	virtual void save_settings(FILE *) const {}

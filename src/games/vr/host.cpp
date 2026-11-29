@@ -7,6 +7,7 @@
 #include "link.h"
 #include "romset.h"
 #include "../../machine/linked_pair.h"
+#include <algorithm>
 #include <optional>
 #include <charconv>
 #include <cstdlib>
@@ -125,8 +126,22 @@ public:
 			low, high, value, standard_steering, speed, seconds);
 	}
 
+	// The course screens, answered from the menu's choice (course_chooser).
+	int analog_override(model1 &machine, int channel) override
+	{
+		if (courses.empty() || (ctx && ctx->link_player)) return -1;
+		chooser.frame(machine);
+		return channel == 0 ? chooser.wheel() : channel == 1 ? chooser.accelerator() : -1;
+	}
+
 	void load_settings(const settings_map &settings) override
 	{
+		if (const auto it = settings.find("course"); it != settings.end()) course_name = it->second == "ask" ? "" : it->second;
+		if (const auto it = settings.find("course_direction"); it != settings.end())
+			course_direction = it->second == "normal" ? 0 : it->second == "reverse" ? 1 : -1;
+		if (const auto it = settings.find("course_weather"); it != settings.end())
+			course_weather = it->second == "dry" ? 0 : it->second == "rain" ? 1 : -1;
+		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
 			if (it->second == "on" || it->second == "off") lod = it->second == "on";
 			else fprintf(stderr, "VR: invalid lod '%s'; expected on or off\n", it->second.c_str());
@@ -160,6 +175,9 @@ public:
 		fprintf(f, "draw_distance = %s\n", extended ? "extended" : "arcade");
 		fprintf(f, "lod = %s\n", lod ? "on" : "off");
 		if (arcade_coin >= 0) fprintf(f, "arcade_coins = %d\n", arcade_coin);
+		fprintf(f, "course = %s\n", course_name.empty() ? "ask" : course_name.c_str());
+		fprintf(f, "course_direction = %s\n", course_direction == 0 ? "normal" : course_direction == 1 ? "reverse" : "ask");
+		fprintf(f, "course_weather = %s\n", course_weather == 0 ? "dry" : course_weather == 1 ? "rain" : "ask");
 	}
 
 	void start(host_context &context) override
@@ -173,6 +191,8 @@ public:
 		}
 		set_extended_draw_distance(context.machine, extended);
 		set_lod(context.machine, lod);
+		courses = course_pack_names(context.machine.program_rom());
+		apply_course_choice();
 	}
 
 	std::vector<menu_item> display_quality_menu_items() override
@@ -236,6 +256,35 @@ private:
 			language_choice = *language_before;
 		}
 		std::vector<menu_item> items;
+		if (cabinet && !courses.empty() && !ctx->link_player) {
+			items.push_back({ "Course",
+				"The course of your next race. The game selects it for you on its course screen. Ask: you choose there with the wheel.",
+				[this] { return course_name.empty() || std::find(courses.begin(), courses.end(), course_name) == courses.end() ? std::string("Ask") : course_name; },
+				[this](int d) {
+					const auto at = std::find(courses.begin(), courses.end(), course_name);
+					const int n = int(courses.size()) + 1, i = at == courses.end() ? 0 : int(at - courses.begin()) + 1;
+					const int next = ((i + d) % n + n) % n;
+					course_name = next ? courses[size_t(next - 1)] : std::string();
+					apply_course_choice();
+					ctx->settings_changed();
+				} });
+			items.push_back({ "Direction",
+				"Normal or Reverse for your next race. Ask: you choose on the COURSE DIRECTION screen.",
+				[this] { return std::string(course_direction == 0 ? "Normal" : course_direction == 1 ? "Reverse" : "Ask"); },
+				[this](int d) {
+					course_direction = ((course_direction + 1 + d) % 3 + 3) % 3 - 1;
+					apply_course_choice();
+					ctx->settings_changed();
+				} });
+			items.push_back({ "Weather",
+				"Dry or Rain for your next race. A race in the rain saves no best time. Ask: you choose on the COURSE WEATHER screen.",
+				[this] { return std::string(course_weather == 0 ? "Dry" : course_weather == 1 ? "Rain" : "Ask"); },
+				[this](int d) {
+					course_weather = ((course_weather + 1 + d) % 3 + 3) % 3 - 1;
+					apply_course_choice();
+					ctx->settings_changed();
+				} });
+		}
 		if (shared) items.push_back({ "Language", "The game's own text for all players and the Live Monitor: Japanese or English. Changing it restarts the game when the menu closes.",
 			[this] {
 				return std::string(language_choice < 0 ? "-" : language_choice ? "English" : "Japanese");
@@ -454,6 +503,21 @@ private:
 	host_context *ctx = nullptr;
 	bool extended = true;
 	bool lod = false;
+	// The course, direction and weather chosen in the menu (docs/ROADMAP.md, M3). The course is kept
+	// by its name: the packs' wheels differ. Empty or -1: asked on the game's own screen.
+	std::vector<std::string> courses;      // this set's courses (empty: the arcade's own set)
+	std::string course_name;
+	int course_direction = -1, course_weather = -1;
+	course_chooser chooser;
+	void apply_course_choice()
+	{
+		course_choice choice;
+		const auto at = std::find(courses.begin(), courses.end(), course_name);
+		choice.course = at == courses.end() ? -1 : int(at - courses.begin());
+		choice.direction = course_direction;
+		choice.weather = course_weather;
+		chooser.set(choice, int(courses.size()));
+	}
 	bool default_blue_pending = false;
 	camera_cycle cameras;
 	int arcade_coin = -1;

@@ -557,6 +557,40 @@ bool in_course_selection(model1 &machine)
 		machine.work_ram()[0x1138] == 0x10 && machine.camera() == 0x502150;
 }
 
+// OPTION-B: the course select FC26C8..FC28A7 and the builder's two screens. A C++ course select
+// would take the menu's choice at once; here the host plays the screens with the wheel and pedal.
+// The builder's RAM (extended/vrtools/arcade/dirscreen.py, weather/screen.py): 502295 is the
+// screens' phase (0 the course wheel, 1 the direction being chosen, 3 the weather being chosen).
+void course_chooser::frame(model1 &machine)
+{
+	if (machine.frame_number() == m_frame) return;
+	m_frame = machine.frame_number();
+	m_wheel = m_accelerator = -1;
+	screen now = screen::none;
+	const bool standalone = machine.read8(0x40dc8c) == 0;   // (a linked cabinet has the arcade's own select)
+	if (m_entries >= 4 && standalone && machine.past_boot() && !machine.in_test_menu_mode() && machine.work_ram()[0x1138] == 0x10) {
+		const uint8_t phase = machine.read8(0x502295);
+		now = phase == 1 ? screen::direction : phase == 3 ? screen::weather :
+			phase == 0 && machine.camera() == 0x502150 ? screen::course : screen::none;
+	}
+	if (now != m_screen) { m_screen = now; m_age = 0; } else m_age++;
+	// The wheel is held where the choice is, and the accelerator pressed once the game has read it.
+	// A choice on the right (reverse, rain) counts only after the wheel was at the centre while the
+	// screen was up: measured on a v0.5 pack, 12 frames at the centre are too few and 30 are enough.
+	constexpr int CENTRE_FRAMES = 30, PRESS_AFTER = 90, COURSE_PRESS_AFTER = 36, IDLE = 0x30, PRESSED = 0xff;
+	// the ten-entry wheel's band centres (extended/vrtools/arcade/select.py); a shorter wheel has the middle ones
+	constexpr std::array<int, 10> WHEEL{ 61, 76, 91, 106, 120, 135, 150, 165, 180, 195 };
+	int answer = -1;
+	if (m_screen == screen::course && m_choice.course >= 0 && m_choice.course < m_entries) {
+		m_wheel = WHEEL[size_t(m_choice.course + (10 - std::min(m_entries, 10)) / 2)];
+		answer = 0;
+	} else if (m_screen == screen::direction && m_choice.direction >= 0) answer = m_choice.direction;
+	else if (m_screen == screen::weather && m_choice.weather >= 0) answer = m_choice.weather;
+	if (answer < 0) return;
+	if (m_screen != screen::course) m_wheel = answer && m_age >= CENTRE_FRAMES ? 200 : 128;
+	m_accelerator = m_age >= (m_screen == screen::course ? COURSE_PRESS_AFTER : PRESS_AFTER) ? PRESSED : IDLE;
+}
+
 void camera_cycle::update(model1 &machine, bool pressed)
 {
 	const uint8_t phase = machine.work_ram()[0x1138];

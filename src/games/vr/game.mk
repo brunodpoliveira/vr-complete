@@ -66,6 +66,15 @@ test-vr-course-pack: $(BIN)/vr_course_pack_test
 	$(BIN)/vr_course_pack_test "$(VR_PACK_DIR)" $(VR_PACK_REGIONS)
 .PHONY: test-vr-course-pack
 
+# The menu's course, direction and weather put in through the game's own screens (docs/ROADMAP.md, M3).
+$(BIN)/vr_course_choice_test: $(OBJ)/tests/games/vr/course_choice_test.o $(OBJ)/src/games/vr/romset.o $(call objs,$(ROMSET)) $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+test-vr-course-choice: $(BIN)/vr_course_choice_test
+	@test -n "$(VR_PACK_DIR)" || { echo "Set VR_PACK_DIR to a built course pack's folder" >&2; exit 1; }
+	$(BIN)/vr_course_choice_test "$(VR_PACK_DIR)"
+.PHONY: test-vr-course-choice
+
 $(BIN)/vr_link_test: $(OBJ)/tests/games/vr/link_test.o $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)

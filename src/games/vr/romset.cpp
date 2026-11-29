@@ -139,11 +139,16 @@ const romset::definition &COURSE_PACK = PACK;
 
 std::vector<std::string> course_pack_names(const model1::regions &regions)
 {
+	return course_pack_names(regions.maincpu);
+}
+
+std::vector<std::string> course_pack_names(const std::vector<uint8_t> &maincpu)
+{
 	std::vector<std::string> names;
-	if (regions.maincpu.size() < PACK_DIRECTORY + 10 * 64) return names;
+	if (maincpu.size() < PACK_DIRECTORY + 10 * 64) return names;
 	static constexpr const char *ARCADE[] = { "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" };
 	for (size_t i = 0; i < 10; i++) {
-		const uint8_t *record = regions.maincpu.data() + PACK_DIRECTORY + i * 64;
+		const uint8_t *record = maincpu.data() + PACK_DIRECTORY + i * 64;
 		if (record[0] < 1 || record[0] > 3) return {};          // its data bank
 		std::string name;
 		for (size_t c = 28; c < 64 && record[c]; c++) {

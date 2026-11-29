@@ -50,6 +50,37 @@ bool set_standalone(model1 &machine);
 bool set_live_monitor(model1 &machine);
 bool in_attract_mode(model1 &machine);
 bool in_course_selection(model1 &machine);
+
+// The course screens answered for the player (docs/ROADMAP.md, M3): the course, the direction and
+// the weather chosen in the menu are put in through the game's own screens, as a player would with
+// the wheel and the accelerator. Only in a course pack (the screens are the Extended builder's),
+// and only for a standalone cabinet. -1: the player chooses on that screen.
+struct course_choice
+{
+	int course = -1;      // the entry on the pack's wheel (course_pack_names' index)
+	int direction = -1;   // 0 normal, 1 reverse
+	int weather = -1;     // 0 dry, 1 rain
+};
+
+class course_chooser
+{
+public:
+	// entries: how many courses the pack's wheel has (0: not a pack, the chooser does nothing)
+	void set(const course_choice &choice, int entries) { m_choice = choice; m_entries = entries; }
+	// Once a game frame, before the inputs are read.
+	void frame(model1 &machine);
+	// The raw wheel and accelerator values for this frame; -1: the player's own.
+	int wheel() const { return m_wheel; }
+	int accelerator() const { return m_accelerator; }
+	enum class screen : uint8_t { none, course, direction, weather };
+	screen current() const { return m_screen; }
+
+private:
+	course_choice m_choice;
+	int m_entries = 0, m_age = 0, m_wheel = -1, m_accelerator = -1;
+	screen m_screen = screen::none;
+	uint64_t m_frame = ~uint64_t(0);
+};
 extern const video_traits VIDEO;
 
 }
