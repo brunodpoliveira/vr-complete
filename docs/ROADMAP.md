@@ -341,6 +341,10 @@ The test of step 3 (`/home/pc/vr-sets/tools/m8-cup.sh`, 15 minutes): a test fold
 
 The test of step 4: key events open the Championship page in a hidden run. The pictures show the page with no cup, with a cup in progress, and with a complete cup (`study/pictures/30`). The button "Start the championship" closed the menu, and the first race started on Big Forest.
 
+The program now writes the settings file at once when the settings change while the menu is closed. A test killed the program 70 seconds after the first race of a cup: the settings file had the result of that race.
+
+Windows, 2026-11-30: the Windows package compiles with the M8 code. It is not run yet.
+
 Limits of this version:
 
 - The other drivers finish in almost the same order in each race, because the arcade program gives each one a fixed speed. So the cup result depends on the places of the player only. RELODY (M9) changes this.

@@ -4904,6 +4904,16 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			reset_perf();
 		}
 		if (quit_after < 0 && now >= next_save) { autosave(); next_save = now + 60000000000ull; }
+		// A change of the settings while the menu is closed (the result of a championship race, a pack that a build
+		// ended): the settings file is written at once, so the change stays when the program does not close normally.
+		if (quit_after < 0 && !join_overlay.is_open())
+			for (int p = 0; p < instance_count(); p++) {
+				if (!cabinets[p] || !cabinets[p]->settings_dirty) continue;
+				auto &c = cabinets[p];
+				if (p < cabinet_count) c->config.ctl[0] = bindings[p];
+				if (c->config.save(p == 0 ? data_dir + "/settings.ini" : c->dir + "/settings.ini", *c->game)) c->settings_dirty = false;
+				else { fprintf(stderr, "two cabinets: could not save the settings of %s\n", c->dir.c_str()); c->settings_dirty = false; }
+			}
 		// a course pack's build: done or failed, then the next one waiting
 		if (pack_job.running()) {
 			std::string error;
