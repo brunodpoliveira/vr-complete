@@ -279,7 +279,7 @@ Limits of this version:
 
 - The wheels are the arcade wheel objects, at the sizes of the wheels of each car. Their shape and their colours are the F-1's.
 - In the cockpit camera, a new car shows the front part of its own body below the eye line (`study/pictures/24`). The steering wheel and the hands are the arcade car's. On the Prototype and the Coupe, the front wheels show through the cut wheel arches.
-- A crash and the recovery show the red arcade car.
+- Damage: the arcade program has 18 bodies of the F-1 with bent or lost wings (`docs/OPTION-B.md`). It uses them only when the cell 501934 is 1, which is not the normal race mode. A new car has no such bodies. In a test crash in the normal mode, the model of the car did not change, so a new car stays itself. An earlier note said that a crash shows the red arcade car. That note came from the code only, and the test does not confirm it.
 - The wheels of the cars of the other drivers do not turn.
 - The top speed and the engine force of each new car are estimates. The grip, the brakes, the slide and the weight are the F-1's. Each car sounds as the F-1 does. The project owner must drive each car before the numbers stay.
 - The Go Kart does not complete a lap of Bay Bridge before the time limit of the game ends the race (autopilot: 5,486 frames, top speed 153). A slow car needs a longer time limit.
