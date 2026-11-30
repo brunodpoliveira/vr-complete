@@ -52,7 +52,7 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M4 | The builder is faster and has no Python install. One process for each course, a cache for each course, and a packed builder. | Done for Linux and Windows, see below | |
 | M5 | No interpreter fallback. A pack has a second map for the recompiler, and the strict lockstep test passes on each course. | Done, see below | |
 | M6a | One course list. The Game menu offers the courses of each built pack. A course of another pack changes the pack and starts the race. | Done, see below | |
-| M6b | One pack with all 16 courses. Later, and only if necessary. See "The 16-course pack". | | 10 to 15 |
+| M6b | One unified pack with all 13 courses (3 arcade, 7 Saturn, 3 PS2). In progress. See "The unified pack". | In progress | 10 to 15 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. | | 15 to 25 |
 | M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses M6a to change the pack between two races. | | 8 to 12 |
 | M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. | | 13 to 15 |
@@ -131,7 +131,11 @@ Limit: the test races are short (60 frames each, full throttle). The map has eac
 
 ### M6a: what is done
 
-Decision of 2026-11-30: M6 has two parts. M6a gives the player one course list now, with low risk. M6b stays in the plan for later.
+M6 has two parts. M6a gives the player one course list across two packs. M6b is the unified pack.
+
+Decision of 2026-11-30 (Bruno): the unified pack comes now, before the cars. A change of pack between two races of a championship is a risk for the saved data. The cars go in the same unified pack.
+
+Note: earlier versions of this file said "16 courses". The correct count is 13.
 
 - Menu > Game > Course lists the courses of this pack first, then the courses that only another built pack has. The arcade set lists the courses of each pack.
 - A course of another pack shows a note under the row. When the menu closes, the program saves, starts again with that pack, and presses Start one time (`course_autostart` in `settings.ini`).
@@ -144,7 +148,7 @@ What M6a does not give, and M6b does:
 - Split screen and LAN stay in one pack.
 - Each pack keeps its own best times for the three arcade courses.
 
-### The 16-course pack (M6b)
+### The unified pack (M6b)
 
 The two packs exist because MAME fixes each ROM size. This program does not have that limit:
 
@@ -154,7 +158,7 @@ The two packs exist because MAME fixes each ROM size. This program does not have
 | Course data banks | The bank register has 3 bits. Banks 4 to 7 are empty. |
 | Program ROM | 1 MB at 000000 and 256 KB at F80000 are mapped and empty. |
 | TGP data ROM | The region size is a table entry. The runtime keeps the full base address that the TGP program writes (`data_base` in `src/machine/model1_tgp_lle.cpp`), and masks it only with the ROM size. A run must still show that the TGP program passes addresses above 19 bits. |
-| TGP course slots | 16. Exactly enough for 3 + 13. |
+| TGP course slots | 16. The unified pack uses 13. |
 | Best times | Keep the new tables on the host side. |
 
 The cars (M7) need the larger polygon ROM from this list, but not the other points.

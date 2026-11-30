@@ -8,7 +8,7 @@ Pivot for one subsystem when one of these is true:
 
 1. A feature needs behaviour that the arcade routine cannot give, and a hook on its inputs and outputs is not enough. Example: an opponent that blocks the player.
 2. A feature needs more than three hooks in the same routine.
-3. The 16-course pack or the cars need a table larger than the arcade code can address.
+3. The unified pack or the cars need a table larger than the arcade code can address.
 
 Do not pivot for the full program at one time. The cost is 60 to 100 work days, and option A gives the same game.
 
