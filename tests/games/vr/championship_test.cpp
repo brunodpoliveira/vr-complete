@@ -1,5 +1,7 @@
 // The championship's logic (docs/ROADMAP.md, M8): the cups of a pack, the points, the standings and the settings text.
+// RELODY's logic (M9): the opinions, their settings text, and the pace near the player.
 #include "../../../src/games/vr/championship.h"
+#include "../../../src/games/vr/relody.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -63,7 +65,30 @@ int main()
 	int sum = 0;
 	for (int p : POINTS) sum += p;
 	CHECK(sum == 101);
+	// RELODY
+	relody_opinions o;
+	CHECK(o.text() == "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
+	o.add({ relody_event::kind::hit_from_behind, 3, 100 });
+	o.add({ relody_event::kind::clean_pass, 5, 200 });
+	o.add({ relody_event::kind::clean_pass, 0, 200 });    // (the player has no opinion of the player)
+	o.add({ relody_event::kind::clean_pass, 16, 200 });   // (no such driver)
+	CHECK(o.value[3] == -12 && o.value[5] == 3 && o.value[0] == 0);
+	for (int k = 0; k < 20; k++) o.add({ relody_event::kind::hit_from_behind, 7, k });
+	CHECK(o.value[7] == -100);
+	for (int k = 0; k < 60; k++) o.add({ relody_event::kind::clean_pass, 8, k });
+	CHECK(o.value[8] == 100);
+	const relody_opinions back = relody_opinions::from_text(o.text());
+	CHECK(back.value == o.value && back.text() == o.text());
+	for (const char *bad : { "", "1,2,3", "0,0,0,0,0,0,0,0,0,0,0,0,0,0,x", "0,0,0,0,0,0,0,0,0,0,0,0,0,0,101", "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0" })
+		CHECK(relody_opinions::from_text(bad).text() == relody_opinions{}.text());
+	CHECK(std::string(relody_opinions::word(-100)) == "Hostile" && std::string(relody_opinions::word(0)) == "Neutral" &&
+		std::string(relody_opinions::word(20)) == "Friendly" && std::string(relody_opinions::word(100)) == "Ally");
+	// the pace: 1 far from the player and for a neutral driver; a hostile driver is faster, a friendly driver in front is slower
+	CHECK(relody_pace(-60, 200.0f, 0.0f) == 1.0f && relody_pace(-60, 10.0f, 30.0f) == 1.0f && relody_pace(0, 10.0f, 0.0f) == 1.0f);
+	CHECK(relody_pace(-60, 10.0f, 0.0f) > 1.1f && relody_pace(-60, -10.0f, 0.0f) > relody_pace(-60, 10.0f, 0.0f));
+	CHECK(relody_pace(-20, 10.0f, 0.0f) > 1.0f && relody_pace(-20, 10.0f, 0.0f) < relody_pace(-60, 10.0f, 0.0f));
+	CHECK(relody_pace(60, 10.0f, 0.0f) < 1.0f && relody_pace(60, -10.0f, 0.0f) == 1.0f);
 	if (failures) return 1;
-	printf("the championship's logic: all checks passed\n");
+	printf("the championship's logic and RELODY's logic: all checks passed\n");
 	return 0;
 }

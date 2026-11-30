@@ -813,7 +813,9 @@ private:
 			for (const auto &[driver, points] : cup_state.standings()) {
 				menu_item row{ std::to_string(++rank) + ". " + driver_name(driver), "", {}, {} };
 				row.info = true;
-				row.value = [points] { return std::to_string(points); };
+				// (with RELODY on: what the driver thinks of the player, beside its points)
+				const std::string opinion = relody_on && driver ? std::string(relody_opinions::word(opinions.value[size_t(driver)])) + ", " : std::string();
+				row.value = [points, opinion] { return opinion + std::to_string(points); };
 				page.items.push_back(std::move(row));
 			}
 			page.items.push_back({ complete ? "Close the championship" : "Stop the championship",
