@@ -1,0 +1,193 @@
+"""vr-complete (docs/ROADMAP.md, M7): the cars of the PS2 version as models that the player's car can use.
+
+The arcade program draws a car from a model record: a pointer to a row of 16-byte object records in the program ROM (polygon
+ROM word address, colour table address, record count, 0). The player's own row is at 0x2e0bc0: the near body two times, a
+record of three large quads, the two bodies for a longer distance with that record between them (docs/OPTION-B.md, "Cars and
+opponents"). Its wheels and its cockpit parts are objects of their own, which the game's code places for the arcade car.
+
+This module writes, for each PS2 car after the first (the first one is the arcade car itself, to the vertex):
+
+- one polygon ROM object, from the car's body model `carNN.bin` (no wheels, 546 to 819 triangles), with its colours from the
+  car's swatch texture and vertex colours, as the PS2 courses' faces get theirs;
+- a table of the car's four wheel places, as the arcade's own at 0xfd3856 (left front, right front, left rear, right rear: x, y,
+  z), from the places where the car's full model `lodbNN.bin` touches the ground;
+- a row of six object records as the player's own, with the new object in each body place;
+- an entry in the car directory, a block at CAR_DIRECTORY in the program ROM's second megabyte, which the runtime reads: the
+  car's name and the five model pointers of the game's car table (0xfcd395), with the row in the places of the player's.
+
+The game's code takes the wheel places from its table at WHEEL_SITE. This module points that site at a small routine
+(WHEEL_ROUTINE) that takes the table's address from a cell of the runtime's battery RAM (WHEEL_CELL) when the runtime has set
+one, else the arcade's own. So the arcade's wheel objects turn and steer at the places of the chosen car. They keep the arcade
+car's size. The runtime sets the cell and the five pointers of the player's car record (src/games/vr/gameplay.cpp). The
+opponents, the cockpit camera, the handling and the sound are later steps of M7."""
+from __future__ import annotations
+
+import dataclasses
+import struct
+
+import numpy as np
+
+from vrtools.arcade import colours as C
+from vrtools.arcade.codepatch import patch_span
+from vrtools.arcade.patch import Allocator, PatchError, poly_free_runs, write_colour_entries, write_polygons
+from vrtools.arcade.polyrom import encode_object
+from vrtools.arcade.romset import V60_BOOT, V60_PROGRAM, RomSet
+from vrtools.arcade.v60asm import Block
+from vrtools.convert.geometry import WorldQuad, assign_colours
+
+CAR_DIRECTORY = 0x322000            # in the program ROM's second megabyte, after the storm's lists (carrier.LISTS_MORE)
+CAR_DIRECTORY_BYTES = 0x1000
+MAGIC = b"VRXCARS1"
+ENTRY_BYTES = 48                    # name[16], five model pointers, the row's address, the wheel table's address, 4 zero bytes
+WHEEL_SITE = 0xFF10F1               # movea.w FD3856[PC], R10: the wheel places' table for the player's car (7 bytes)
+WHEEL_SITE_BYTES = bytes.fromhex("442af26527feff")
+WHEEL_TABLE = 0xFD3856              # the arcade's: four places of three floats
+WHEEL_HEIGHTS = (0.27, 0.32)        # the arcade wheel objects' axle heights, front and rear (WHEEL_TABLE's)
+WHEEL_CELL = 0x411FF0               # in the runtime's battery RAM (ranking.EXTRA_RAM's region): the table's address, set by the
+                                    # runtime on each frame; 0xffffffff (never written) or 0: the arcade's own table
+WHEEL_ROUTINE = 0x322F00            # in the car directory's block
+PLAYER_ROW = 0x2E0BC0               # the arcade player's row of object records
+ROW_RECORDS = 6
+COCKPIT_ROW = 0x2E9630              # the third model pointer of each car of the arcade's table: the cockpit camera's nose
+PS2_CARS = ((1, "F-1 70'S"), (2, "PROTOTYPE"), (3, "COUPE"), (4, "CLASSIC"))      # (the disc's car number, the name)
+MAX_RECORDS = 4000
+
+
+def _car_files(disc, car: int) -> dict[str, bytes]:
+    from vrtools.ps2 import pac
+    files = {}
+    for archive in (f"CAR{car:02d}", f"DIVCAR{car:02d}"):
+        files.update(pac.read_pac(disc.read(f"DATA/CAR/{archive}.PAC")))
+    return files
+
+
+def ps2_wheel_places(disc, car: int) -> tuple[tuple[float, float, float], ...]:
+    """The four wheel places of PS2 car `car` in the arcade car's frame and the arcade table's order: where the full model
+    touches the ground on each side, front and rear (the inner end of that line, at the arcade wheel's axle height)."""
+    from vrtools.ps2 import model
+    pts = np.concatenate([m.positions for m in model.meshes(_car_files(disc, car)[f"lodb{car:02d}.bin"])]) * [1.0, -1.0, -1.0]
+    low = pts[pts[:, 1] < 0.02]
+    out = []
+    for front, height in ((True, WHEEL_HEIGHTS[0]), (False, WHEEL_HEIGHTS[1])):
+        for side in (-1.0, 1.0):
+            s = low[(np.sign(low[:, 0]) == side) & ((low[:, 2] > 0) == front)]
+            if len(s) < 2:
+                raise PatchError(f"PS2 car {car}: no ground contact found for a wheel ({'front' if front else 'rear'}, side {side:+.0f})")
+            # (the arcade's table has the wheel's inner edge: the F-1's contact lines start at 0.74 and 0.68, its table's values)
+            out.append((side * float(np.abs(s[:, 0]).min()), height, float((s[:, 2].min() + s[:, 2].max()) / 2)))
+    return tuple(out)
+
+
+def ps2_car_quads(disc, car: int, name: str | None = None) -> list[WorldQuad]:
+    """The body model of PS2 car `car` (0 to 4; `name`: another model of its archives) as coloured faces in the arcade car's
+    frame: x as on the PS2, y up, z to the front (the PS2 has y down and z to the rear; the units are the same)."""
+    from vrtools.ps2 import course as ps2course, model, picture
+    files = _car_files(disc, car)
+    data = files[name or f"car{car:02d}.bin"]
+    names = model.texture_names(data)
+    atlas = None
+    if names and names[0] in files:
+        raw = files[names[0]]
+        for width, bpp in ((64, 8), (32, 8), (32, 4), (16, 4)):       # the swatch textures: 64 x 32 or 32 x 32 with 256 colours,
+            try:                                                      # 32 x 32 with 16
+                atlas = picture.decode(raw, width, bpp)
+                break
+            except picture.PictureError:
+                continue
+    quads = []
+    for m in model.meshes(data):
+        tri = m.positions.reshape(-1, 3, 3)
+        if atlas is not None:
+            rgb = ps2course.swatch_colours(m, atlas, shade=True)
+        else:
+            rgb = np.clip(m.colours[:, :3].reshape(-1, 3, 3).mean(axis=1) * 2, 0, 255).astype(np.uint8)
+        for t, c in zip(tri, rgb):
+            a, b, cc = [(float(p[0]), float(-p[1]), float(-p[2])) for p in t]
+            quads.append(WorldQuad((a, b, cc, cc), tuple(int(v) for v in c)))
+    if not quads:
+        raise PatchError(f"PS2 car {car}: its model {name or f'car{car:02d}.bin'} has no faces")
+    return quads
+
+
+def decode_directory(rs: RomSet) -> list[dict]:
+    """The cars of the set's directory (empty when it has none): name, pointers (five), row."""
+    off = CAR_DIRECTORY - V60_PROGRAM
+    if len(rs.program) < off + 16 or rs.program[off:off + 8] != MAGIC:
+        return []
+    count = struct.unpack_from("<I", rs.program, off + 8)[0]
+    out = []
+    for k in range(count):
+        at = off + 16 + ENTRY_BYTES * k
+        name = rs.program[at:at + 16].split(b"\0")[0].decode("ascii")
+        ptrs = struct.unpack_from("<5I", rs.program, at + 16)
+        row, wheels = struct.unpack_from("<2I", rs.program, at + 36)
+        out.append({"name": name, "pointers": ptrs, "row": row, "wheels": wheels})
+    return out
+
+
+def install_ps2_cars(rs: RomSet, disc) -> tuple[RomSet, list[str]]:
+    """The four other PS2 cars into `rs` (a set with the program ROM's second megabyte), and the car directory. Returns the
+    set and one report line for each car."""
+    off = CAR_DIRECTORY - V60_PROGRAM
+    if len(rs.program) < off + CAR_DIRECTORY_BYTES:
+        raise PatchError("the cars need the program ROM's second megabyte (RomSet.with_room(program=True))")
+    if any(b != 0xFF for b in rs.program[off:off + CAR_DIRECTORY_BYTES]):
+        raise PatchError(f"the car directory's block at {CAR_DIRECTORY:#x} is not erased")
+    out = dataclasses.replace(rs)
+    pal = C.palette_from_rom(rs, 0)
+    row0 = [struct.unpack_from("<4I", rs.program, PLAYER_ROW - V60_PROGRAM + 16 * k) for k in range(ROW_RECORDS)]
+    block = bytearray(MAGIC + struct.pack("<II", len(PS2_CARS), 0))
+    rows_at = CAR_DIRECTORY + 16 + ENTRY_BYTES * len(PS2_CARS)
+    wheels_at = rows_at + 16 * ROW_RECORDS * len(PS2_CARS)
+    rows, tables = bytearray(), bytearray()
+    if rs.boot[WHEEL_SITE - V60_BOOT:WHEEL_SITE - V60_BOOT + len(WHEEL_SITE_BYTES)] != WHEEL_SITE_BYTES:
+        raise PatchError(f"the wheel table's site at {WHEEL_SITE:#x} is not the arcade's")
+    lines = []
+    for k, (car, name) in enumerate(PS2_CARS):
+        quads = ps2_car_quads(disc, car)
+        need = len({q.rgb for q in quads}) + 8
+        runs = [r for r in C.free_runs(C.colour_table(out), min_entries=need)]
+        if not runs:
+            raise PatchError(f"car {name}: no free run of {need} colour table entries")
+        tex = max(runs, key=lambda r: r[1])[0] + 4                   # (the largest run that is left after the courses)
+        coloured, words = assign_colours(quads, pal, tex_start=tex)
+        blob, layout = encode_object(coloured, tex_start=tex, no_cull=True, max_records=MAX_RECORDS)
+        write_colour_entries(out, words)
+        alloc = Allocator(poly_free_runs(out))
+        word = write_polygons(out, blob, alloc.alloc(len(blob), align=4, unit="bytes"))
+        body = (word, tex, layout.record_count, 0)
+        row = rows_at + len(rows)
+        for i, rec in enumerate(row0):
+            rows += struct.pack("<4I", *(rec if rec[2] <= 8 else body))      # (the records of three large quads stay)
+        pointers = (row, row, COCKPIT_ROW, row, row + 0x20)
+        places = ps2_wheel_places(disc, car)
+        table = wheels_at + len(tables)
+        tables += b"".join(struct.pack("<3f", *p) for p in places)
+        block += name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table) + bytes(4)
+        lines.append(f"car {k + 1} {name} (PS2 car {car}): {len(quads)} faces, object at word {word:#x}, {layout.record_count} records, "
+                     f"{len(blob)} bytes, {len(words)} colour entries from {tex:#x}, row at {row:#x}, wheels at "
+                     + ", ".join(f"({p[0]:+.2f}, {p[2]:+.2f})" for p in places[1::2]))
+    image = bytes(block) + bytes(rows) + bytes(tables)
+    b = Block(WHEEL_ROUTINE)                              # R10 = the chosen car's table, else the arcade's
+    b.emit("mov.w abs,reg", WHEEL_CELL, "r10")
+    b.emit("cmp.w imm,reg", 0xFFFFFFFF, "r10")
+    b.branch("be", "arcade")
+    b.emit("cmp.w imm,reg", 0, "r10")
+    b.branch("be", "arcade")
+    b.emit("rsr")
+    b.label("arcade")
+    b.emit("mov.w imm,reg", WHEEL_TABLE, "r10")
+    b.emit("rsr")
+    routine = b.bytes()
+    if len(image) > WHEEL_ROUTINE - CAR_DIRECTORY or WHEEL_ROUTINE + len(routine) > CAR_DIRECTORY + CAR_DIRECTORY_BYTES:
+        raise PatchError(f"the car directory ({len(image)} bytes) and its routine do not fit their block")
+    image += b"\xff" * (WHEEL_ROUTINE - CAR_DIRECTORY - len(image)) + routine
+    if len(image) > CAR_DIRECTORY_BYTES:
+        raise PatchError(f"the car directory ({len(image)} bytes) does not fit its block ({CAR_DIRECTORY_BYTES})")
+    prog = bytearray(out.program)
+    prog[off:off + len(image)] = image
+    object.__setattr__(out, "program", bytes(prog))
+    site = Block(WHEEL_SITE)
+    site.emit("jsr abs", WHEEL_ROUTINE)
+    patch_span(out, WHEEL_SITE, site.bytes(), len(WHEEL_SITE_BYTES))
+    return out, lines

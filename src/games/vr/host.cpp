@@ -155,6 +155,7 @@ public:
 		if (const auto it = settings.find("course_weather"); it != settings.end())
 			course_weather = it->second == "dry" ? 0 : it->second == "rain" ? 1 : -1;
 		if (const auto it = settings.find("course_autostart"); it != settings.end()) autostart_pending = it->second == "1";
+		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
 		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
 			if (it->second == "on" || it->second == "off") lod = it->second == "on";
@@ -193,6 +194,7 @@ public:
 		fprintf(f, "course_direction = %s\n", course_direction == 0 ? "normal" : course_direction == 1 ? "reverse" : "ask");
 		fprintf(f, "course_weather = %s\n", course_weather == 0 ? "dry" : course_weather == 1 ? "rain" : "ask");
 		if (autostart) fprintf(f, "course_autostart = 1\n");
+		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
 	}
 
 	void start(host_context &context) override
@@ -207,6 +209,8 @@ public:
 		set_extended_draw_distance(context.machine, extended);
 		set_lod(context.machine, lod);
 		courses = course_pack_names(context.machine.program_rom());
+		cars = pack_cars(context.machine.program_rom());
+		apply_car();
 		apply_course_choice();
 	}
 
@@ -303,6 +307,18 @@ private:
 					apply_course_choice();
 					ctx->settings_changed();
 				} });
+			if (!cars.empty())
+				items.push_back({ "Car",
+					"Your car. The F-1 is the arcade car. The other cars come from the PS2 disc: for now they change the look of "
+					"your car in the chase cameras, and they drive as the F-1 does.",
+					[this] { return car_index() ? cars[size_t(car_index() - 1)] : std::string("F-1"); },
+					[this](int d) {
+						const int count = int(cars.size()) + 1;
+						const int next = ((car_index() + d) % count + count) % count;
+						car_name = next ? cars[size_t(next - 1)] : std::string();
+						apply_car();
+						ctx->settings_changed();
+					} });
 			items.push_back({ "Weather",
 				"Dry or Rain for your next race. A race in the rain saves no best time. Ask: you choose on the COURSE WEATHER screen.",
 				[this] { return std::string(course_weather == 0 ? "Dry" : course_weather == 1 ? "Rain" : "Ask"); },
@@ -555,6 +571,14 @@ private:
 	std::vector<std::string> courses;      // this set's courses (empty: the arcade's own set)
 	std::string course_name;
 	int course_direction = -1, course_weather = -1;
+	std::vector<std::string> cars;   // the pack's cars for the player (pack_cars); the menu's Car row
+	std::string car_name;            // the chosen one's name; empty: the arcade car
+	int car_index() const
+	{
+		const auto it = std::find(cars.begin(), cars.end(), car_name);
+		return it == cars.end() ? 0 : int(it - cars.begin()) + 1;
+	}
+	void apply_car() { if (ctx) set_car(ctx->machine, car_index()); }
 	course_chooser chooser;
 	// One course list for every built pack (docs/ROADMAP.md, M6a). A course of another pack makes
 	// the program start again with that pack when the menu closes, and then start the race itself.

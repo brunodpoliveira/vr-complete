@@ -86,7 +86,11 @@ Read from the ROM and from a draw log on 2026-11-30 (`VR_LOG_CAR_OBJECTS=1`, Bay
 - With the player's car, each camera also draws 16 objects from 28EB9D to 29D61B (FA2 words apart) and 101DEB, 103194, 106EC4, 1116C5, 111C2B. Their purpose is not known.
 - The host sets the car colour through five pointers of the car record: +18, +AC, +A2, +A8 and +B0 (`gameplay.cpp`, the frame end hook). A car choice can use the same five pointers.
 - Crash and recovery use other model lists (FD377A, 16 pointers, and FD4A39, 3 pointers), with the red arcade car.
- No document has them. M7 needs this reverse engineering, and it is a good first routine set for option B.
+- FE8A91 fills a car record from the car table. The performance number (table +1C) goes to +3C and +48 of the record.
+- A test on 2026-11-30 changed this number for the player (`vr_course_choice_test --performance X`, Surfers Oval, 900 frames at full throttle). The top speed word was 0128 for 2.0, for 2.847 and for 3.5. So the number does not set the player's speed. It is for the other cars.
+- The wheel code of the player's car is at FF10F1. It takes the table of wheel places (FD3856). For each wheel it writes a translation, the steer and spin rotations, and the object record. The front records are 2E05D0 and 2E05F0. The rear records are 2E05C0 and 2E05E0, with a scale of 1.2 in x.
+
+Not known: gear ratios, torque, mass. No document has them. M7 needs this reverse engineering, and it is a good first routine set for option B.
 
 ### Drawing
 

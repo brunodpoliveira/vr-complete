@@ -88,6 +88,7 @@ class Pack:
     # runtime that reads the extension files runs such a set: MAME does not
     room: tuple = ()
     blocks_base: int | None = None
+    cars: bool = False                  # (M7) the four other PS2 cars as models for the player's car (`cars.install_ps2_cars`)
 
     @property
     def entries(self) -> int:
@@ -174,7 +175,7 @@ UNIFIED_MAGIC = b"S-RAM CHECK OK 13\x00"
 UNIFIED = check(Pack("unified", (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(MOUNTAIN_TOP, bank=5, tgp_slot=11),
                                  replace(BELTWAY_TOP, bank=4, tgp_slot=12)),
                      menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                     blocks_base=0x300000))
+                     blocks_base=0x300000, cars=True))
 PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED}
 
 

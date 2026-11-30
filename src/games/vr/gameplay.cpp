@@ -18,6 +18,10 @@ namespace game::vr {
 namespace {
 constexpr uint32_t TRACK_SELECT_CAMERA = 0x00502150;
 constexpr uint32_t SCENERY_COUNT = 0x1cc0;
+constexpr uint32_t CAR_DIRECTORY = 0x322000;   // a course pack's car directory (extended/vrtools/arcade/cars.py)
+constexpr uint32_t CAR_ENTRY_BYTES = 48;
+constexpr uint32_t CAR_WHEEL_CELL = 0x411ff0;  // the wheel table's address for the game's wheel code (cars.py, WHEEL_CELL)
+constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
 constexpr uint32_t SCENERY_READY_PC = 0xff7dc5;
 // Car 0's rank index (record 0x400d00 + 0x123). The boot code clears battery RAM and the first
 // attract race (the medium course) leaves it alone; the next attract race sets it to 15 and every
@@ -276,8 +280,28 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			if (machine.nvram()[CAR0_RANK] == 0) machine.nvram()[CAR0_RANK] = CAR0_ATTRACT_RANK;
 		}
 		const uint8_t phase = machine.work_ram()[0x1138];
-		if (!state->standalone_car_color || (phase != 0x12 && phase != 0x14) ||
-			machine.read8(0x40dc8c) != 0) return;
+		const bool own_race = state->standalone_car_color && (phase == 0x12 || phase == 0x14) && machine.read8(0x40dc8c) == 0;
+		// A car of the pack's directory (M7): its table of wheel places for the game's wheel code
+		// (the pack's routine reads the cell) in the player's own race, else the arcade car's.
+		if (state->cars) {
+			const uint32_t entry = CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * uint32_t(std::max(state->car, 1) - 1);
+			const uint32_t wheels = own_race && state->car > 0 ? machine.read32(entry + 40) : 0;
+			const uint32_t wanted = wheels ? wheels : CAR_WHEEL_TABLE;
+			if (machine.read32(CAR_WHEEL_CELL) != wanted) machine.write32(CAR_WHEEL_CELL, wanted);
+		}
+		if (!own_race) return;
+		// Its five rendering pointers, as the livery's below. The other fields of the record (the
+		// car's ID, its line, its handling) stay.
+		if (state->car > 0) {
+			const uint32_t player = machine.read32(0x501320);
+			if (player < 0x400d00 || player > 0x403280 || (player - 0x400d00) % 0x280) return;
+			const uint32_t table = CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * uint32_t(state->car - 1) + 16;
+			for (const auto &[field, entry] : std::array<std::pair<uint32_t, uint32_t>, 5>{ {
+				{ 0x18, 4 }, { 0xac, 0 }, { 0xa2, 8 }, { 0xa8, 12 }, { 0xb0, 16 }
+			} })
+				machine.write32(player + field, machine.read32(table + entry));
+			return;
+		}
 		const uint32_t color = machine.read8(0x40dca2);
 		if (!color) return;   // Preserve the original standalone red model.
 		const uint32_t player = machine.read32(0x501320);
@@ -374,6 +398,15 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		}
 		if (!state->standalone_car_color || (phase != 0x12 && phase != 0x14) ||
 			machine.read8(0x40dc8c) || owner != machine.read32(0x501320)) return effect;
+		if (state->car > 0) {
+			// A car of the pack's directory with no table of wheel places has its wheels in its
+			// own model: the arcade's wheel objects, which the game's code puts where the arcade
+			// car has them, are not drawn.
+			if (!machine.read32(CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * uint32_t(state->car - 1) + 40))
+				for (const uint32_t wheel : { 0x128794u, 0x128975u, 0x128b56u, 0x128d37u, 0x12a822u })
+					if (polygon == wheel) effect.hidden = true;
+			return effect;
+		}
 		const uint32_t color = machine.read8(0x40dca2);
 		if (!color) return effect;
 		if (color >= 8) {
@@ -463,6 +496,30 @@ void set_extended_draw_distance(model1 &machine, bool extended)
 	auto state = std::static_pointer_cast<gameplay_state>(machine.game_state());
 	state->extended_draw_distance = extended;
 	state->scenery_pending = false;
+}
+
+// The car directory (extended/vrtools/arcade/cars.py): "VRXCARS1", the count, then for each car its
+// name (16 bytes), the five model pointers of the game's car table, and the address of its row.
+constexpr char CAR_MAGIC[] = "VRXCARS1";
+
+std::vector<std::string> pack_cars(const std::vector<uint8_t> &maincpu)
+{
+	std::vector<std::string> names;
+	if (maincpu.size() < CAR_DIRECTORY + 16 || std::memcmp(maincpu.data() + CAR_DIRECTORY, CAR_MAGIC, 8)) return names;
+	const uint32_t count = maincpu[CAR_DIRECTORY + 8] | maincpu[CAR_DIRECTORY + 9] << 8;
+	for (uint32_t k = 0; k < count && k < 16 && CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * (k + 1) <= maincpu.size(); k++) {
+		const char *name = reinterpret_cast<const char *>(maincpu.data() + CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * k);
+		names.emplace_back(name, strnlen(name, 16));
+	}
+	return names;
+}
+
+void set_car(model1 &machine, int car)
+{
+	const auto state = std::static_pointer_cast<gameplay_state>(machine.game_state());
+	const int count = int(pack_cars(machine.program_rom()).size());
+	state->cars = count;
+	state->car = car >= 1 && car <= count ? car : 0;
 }
 
 void set_lod(model1 &machine, bool enabled)

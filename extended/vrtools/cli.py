@@ -275,6 +275,12 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                     import pickle
                     stage.write_bytes(pickle.dumps((patched, converted)))
             patched = packs.pack_set(patched, converted, plan, weather=weather, tunes=weather_tunes)
+            car_lines = []
+            if plan.cars:                                            # vr-complete (M7): the PS2 cars, after each course writer
+                from vrtools.arcade import cars
+                from vrtools.ps2.disc import Ps2Disc
+                print("progress: adding the cars", flush=True)
+                patched, car_lines = cars.install_ps2_cars(patched, Ps2Disc(ps2))
         except (PatchError, ConvertError, packs.PackError, Ps2ReadError, IsoError) as e:      # a course that does not fit, or the
             print(f"build failed: {e}")                                                     # disc's files not as this build reads
             return 2
@@ -286,6 +292,7 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
         lines = [f"the {'PS2' if name == 'ps2' else name} courses' set (--pack {name}): a wheel of {plan.menu} entries, battery RAM "
                  f"tag {plan.magic.rstrip(bytes(1)).decode('ascii')!r}"] + report_lines(before, tgp_budget(patched), converted, list(plan.slots), poly_left=poly_budget(patched),
                                                 directory=decode_directory(patched))
+        lines += car_lines
         lines.append(run_line(out, name))
         (out / "build-report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         print("\n".join(lines))
