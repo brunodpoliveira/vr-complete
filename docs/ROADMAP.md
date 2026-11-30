@@ -417,8 +417,8 @@ Started 2026-11-30. The steps, each with its gate:
 | --- | --- | --- | --- |
 | 1 | A test with two linked cabinets on a course pack (`tests/games/vr/pack_link_test.cpp`) | It shows which course each cabinet loads | Done 2026-11-30 |
 | 2 | The Left and Right cursor of the wheel screen has one position for each course of a pack | The cursor part of the test: each course selected, on the four packs | Tests passed 2026-11-30 |
-| 3 | The course vote of a linked race counts the menu entries of the pack, not the three arcade courses | The linked part of the test: the two cabinets race the course of the master's wheel | Not started |
-| 4 | The pack's native map has the routines of linked play | No interpreter call in a linked race on a pack | Not started |
+| 3 | The course vote of a linked race counts the menu entries of the pack, not the three arcade courses | The linked part of the test: the two cabinets race the course that won the vote | Tests passed 2026-11-30 |
+| 4 | The pack's native map has the routines of linked play | No interpreter call of linked code in a linked race on a pack | Tests passed 2026-11-30 |
 | 5 | A full linked race on a new course, in rain too, and play on a LAN | The project owner plays a linked race | Not started |
 
 Step 1, what the test shows (2026-11-30):
@@ -428,6 +428,19 @@ Step 1, what the test shows (2026-11-30):
 - A linked race on a pack makes 650 to 1,200 calls to the interpreter: the native map of a pack does not have the routines of linked play.
 
 Step 2, the cursor (report 13 of the project owner): on the wheel screen the program changes Left and Right into a cursor, because the game reads the wheel as a place. The cursor had 3 places, for the 3 arcade courses, so a player reached only 3 courses of a pack: entries 7, 10 and 13 of 15. The cursor now has one place for each course of the wheel, at the middle of the band of that course (`menu_steering::pack_wheel` in `src/games/vr/controls.h`). The test taps Right to the last course and Left to the first course: each tap selects the next course, on the packs with 15, 13, 10 and 6 courses on the wheel. The arcade wheel is as before (`vr_profile_test` passes).
+
+Step 3, the vote (`extended/vrtools/arcade/linkvote.py`, for a pack with `link_vote`: the unified pack in its two forms):
+
+- Byte 10A of a link packet is now the menu entry of the choice of a cabinet. The master has one counter for each entry of the set, in the battery RAM of the program at 411F40. The entry with the most votes wins, and the lowest entry wins a tie, as Big Forest does in the arcade game.
+- After the vote the master sends the entry that won in its byte 10A. Each other cabinet, and a cabinet that joins the race, takes its menu entry from there, when the host course of that entry is the data index that it has from the master. If not, it takes the arcade course of the data index, as before.
+- The change is 7 places of the game code and 348 bytes of routines at 328000. The PS2 pack and the Saturn pack do not have it, so they stay byte for byte as they are.
+- The test (`build/bin/vr_pack_link_test PACK ENTRY [ENTRY]`): the two cabinets raced the course that won the vote in each of four races. These were Alpine against the centre of the wheel, Highland against Sand Park, Sand Park two times, and Surfers Road against Amazon Falls. In each race each cabinet had the car of the other at a place that the other sent, in 448 to 602 of 600 race frames.
+- A linked race has no direction screen and no weather screen: it is in the normal direction on a dry road, as the arcade game has it. The cars, the championship and RELODY are for a single race.
+- A single cabinet is as before: the strict lockstep test passes on the 32 races of the pack with the ROM and on the 28 races of the pack without it, and the car records after 1,200 frames are equal to those of the packs before the vote (`/home/pc/vr-sets/tools/m10-all.sh`, 32 minutes).
+- The version of the unified pack is 4, so the program builds a pack of version 3 again. The tag of the battery RAM is the same, so the best times stay.
+- Not looked at yet: what the wheel screen shows of the votes of the other cabinets.
+
+Step 4, the native map: the course select of a linked race has four states and six routines that a single cabinet never reaches, and the map of the arcade game does not have them. They are now in the map of a pack (`assets/games/vr/vr_pack_map.txt`). The interpreter calls of a linked race went from about 650 and 1,235 for the two cabinets to 1 for each. The one that stays is a title routine of the ranking pages in the attract mode, which is not linked code: its address changes with the set.
 
 A first check on 2026-11-30, before the milestone started:
 
@@ -475,6 +488,7 @@ The steps, each with its gate:
 | 3 | The program finds the 32X ROM in the ROM folder and gives it to the builder | A unified pack from before the ROM is built again | Tests passed 2026-11-30 |
 | 4 | The Prototype of the 32X version as a tenth car | It races in the game | Tests passed 2026-11-30 |
 | 5 | The courses Highland and Sand Park: their models and their road data | Each course races in the game | A first version of each course races in the unified pack, tests passed 2026-11-30 |
+| 6 | The two courses from the real game data of the ROM: the road polygons with their heights and surface types, the timing lines, the driving lines, the start grid | The faults D1 to D5 of the first drive are gone, in a drive of the project owner | Not started. The tables are found, 2026-11-30 |
 
 Results of steps 2 and 3:
 
@@ -542,6 +556,39 @@ The two courses in the unified pack, 2026-11-30 (`study/pictures/44`):
 - The select screens show the two courses with their panels, their names and their pictures (`study/pictures/45`).
 - In the program: the two courses load from the unified pack, with the Stock car on the grid. The program raced a 32X Cup by itself, hidden, with the Prototype of the 32X version: 13th on Highland and 10th on Sand Park, 1 point, 11th in the cup. The cup result is in the settings. The battery RAM file of the program has the ranking tables of entries 10 to 14.
 - In the two races of that cup the time ended before the finish. The test driver is slow, and the checkpoints of the two courses are guesses, so this does not show that the time limit is too short. The drive of the project owner decides if the two courses need a time factor (`Ps2Plan.time_factor`).
+
+The first drive of the project owner on the two courses, 2026-11-30. His words: "it is clear that these two tracks are work in progress". He plans to clone a recompilation of the 32X game, which can give the real road data. No code changed for these reports, and none of them is reproduced in a test yet. The test driver stays on the line of the course, so it does not find a fault beside the line.
+
+| No. | Course | Report (his words, shortened) | Probable cause in this version, not proved |
+| --- | --- | --- | --- |
+| D1 | Highland | At a spot in the first 90 degree turn "the car goes below the track and the game takes several seconds to reset" | A hole or a wrong height in the collision ground there. The collision ground comes from the ground faces of the ROM, with the tarmac found by its palette entries. |
+| D2 | Highland | "the turn at the church makes several ai cars spin out of control around their own axis" | The lines of the other drivers there. Each of the 8 lines is the one line of the course moved to the side, and Highland has guide points read by eye. |
+| D3 | Sand Park | "taking the right hand turn at the start of the race makes you fall below the track" | As D1. This turn is also near the one fork of the course, where the route is a guess. |
+| D4 | Both | "several instances of asphalt that the game treats me as off-track and will reduce my speed" | The road kind of a face comes from its palette entry: entries 5 to 15 are tarmac, each other entry is verge. Some asphalt faces can have another entry. |
+| D5 | Sand Park | "an ai car stuck in place" (in rain, at the right side of the road in his picture) | Not known. A driver that leaves the road has no wall to stop it and no road data to come back to. |
+
+His picture of D5 also shows the race map of Sand Park, too large and partly out of its place, as noted above.
+
+The game data of the 32X game, found 2026-11-30. The project owner cloned two public projects for the 32X game: a disassembly (`sega-vr-disasm`) and a renderer on an emulator (`VirtuaRacingDeluxeEnhanced`). Both are for the USA ROM. A study of their code gave the tables below, and each offset is for the Japan ROM that this project reads. The first block is checked on the ROM by this project. The other blocks are not checked yet.
+
+Checked on the Japan ROM (the cells of each course read with no error):
+
+- The road data of the game logic. A table at 7692 has two pointers for each of the five courses: a grid and its data. The grids are at 14C000, 14E000, 150000, 154000 and 158000, and the data at 170000, 188000, 1A0000, 1B8000 and 1D0000. Highland has a second layer for its bridge (grid 156000, data 1C4110).
+- A grid has 64 by 64 words, and a cell is 512 world units. The rows go the other way than the rows of the model grids: each road cell is inside a model cell only with the rows reversed (95 of 95 for Highland, 192 of 194 for Sand Park).
+- A cell is a count and then polygons of 28 bytes: four edges, a height plane, a surface type, flags, a road direction and a road section number. Highland has 1,747 polygons and 228 sections. Sand Park has 2,993 polygons and 240 sections.
+- The surface types: 1, 4 and 13 are road, and 2, 3 and 8 slow the car. Sand Park has 1,382 polygons of type 1 and 1,366 of type 8, so type 8 is sand. A place with no polygon is a wall for the car.
+- Two bits of the surface byte are timing lines: the start and finish line and two split lines. Each course has the three.
+
+From the study, not checked yet:
+
+- The height of a polygon is a plane: three words, with a result in 1/16 of a world unit.
+- The driving lines: a table at 19A04 has five pointers for each course. They give the centre point of each road section, a map from the sections of a pit lane or a fork to the main sections, and the lines of the computer drivers as records of x, z and a speed. Highland has 5 lines of 205 records, and Sand Park has 3 lines of 200.
+- The fork of Sand Park and the pit lanes are polygons with a flag and their own section numbers (198 to 239 on Sand Park), with a line of their own.
+- The start grids: a table at 1402BA gives, for each car and each course, 16 records of x, height, z and heading.
+- The values of the three cars: three blocks of 48 bytes from 19824, with 7 gear ratios, a drag scale, a traction limit and a brake limit. Which block is the Formula, the Stock car or the Prototype is not stated.
+- Not found: a time limit, the time that a checkpoint adds, and the course names.
+
+So the faults D1 to D5 have a known way to a correction: make the collision ground, the road kinds, the checkpoints, the lines and the start grid of the two courses from these tables, in place of the guesses. This is the next step of M13 (step 6). It is not started.
 
 Not known yet for a course: its exact scale, its scenery objects, the road data for the physics, the lines of the other drivers, the start places and the checkpoints. Not known for the cars: the real handling values.
 

@@ -297,6 +297,10 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                     except (OSError, deluxe32x.DeluxeError) as e:
                         print(f"note: the 32X ROM is not used: {e}")
                 patched, car_lines = cars.install_cars(patched, Ps2Disc(ps2), _disc(saturn) if saturn is not None else None, deluxe)
+            if plan.link_vote:                                       # vr-complete (M10): a linked race votes for the set's entries
+                from vrtools.arcade import linkvote
+                patched, vote_line = linkvote.install_link_vote(patched)
+                car_lines = car_lines + [vote_line]
         except (PatchError, ConvertError, packs.PackError, Ps2ReadError, IsoError) as e:      # a course that does not fit, or the
             print(f"build failed: {e}")                                                     # disc's files not as this build reads
             return 2

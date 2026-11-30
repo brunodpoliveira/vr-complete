@@ -46,3 +46,17 @@ entry ffff5a
 entry ffff86
 entry ffffad
 entry ffffd4
+# Linked play (docs/ROADMAP.md, M10). The course select of a linked race has states that a single cabinet
+# never reaches: the wait for the votes, the count of the votes and the result (states 2 to 5 of the state
+# table at FE3CB9), with their own display routines. The game's own map (vr_map.txt) does not have them.
+# Found with tests/games/vr/pack_link_test.cpp and REC_RUNTIME_ENTRIES.
+edge fe3cb5 fe3cbf
+edge fe3cb5 fe3cc2
+edge fe3cb5 fe3cc5
+edge fe3cb5 fe3cc8
+entry fc206e
+entry fc209c
+entry fc20ef
+entry fee900
+entry fee92f
+entry ff49ac

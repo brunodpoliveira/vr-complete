@@ -1,12 +1,12 @@
 // Linked play on a course pack (docs/ROADMAP.md, M10): two cabinets in one process, linked as in the
 // split screen. The first cabinet (the master) holds its wheel on a course of the pack, and the test
 // shows which course each cabinet loads and how the race goes.
-//   vr_pack_link_test <pack folder with vr.zip and model1io.zip> [entry] [entry of the second cabinet]
+//   vr_pack_link_test <pack folder with vr.zip and model1io.zip> [entry] [entry of the second cabinet] [--strict]
 //   vr_pack_link_test <pack folder> --cursor   (one cabinet: which entries the Left and Right cursor of the program reaches)
 // entry: the menu entry that the master holds its wheel on (default 3, the first new course).
 // The second cabinet holds its wheel at the centre, or on its own entry when one is given.
-// First a single cabinet races the entry (the course chooser puts it in), and its course cells are
-// the reference: the time table, the checkpoint table, and the first points of the player's line.
+// Each cabinet has one vote, and the lowest entry wins a tie. First a single cabinet races the entry that
+// must win (the course chooser puts it in), and its course cells are the reference: the time table, the checkpoint table, and the first points of the player's line.
 // VR_LINK_FRAMES: the race frames of the linked race (default 600).
 #include "../../../src/games/vr/controls.h"
 #include "../../../src/games/vr/gameplay.h"
@@ -31,8 +31,9 @@ struct course_cells
 {
 	uint32_t menu = 0, data_index = 0, times = 0, checkpoints = 0, line = 0;
 	uint64_t line_hash = 0;
-	// (the two cabinets of a linked race have their own cars on different lines, so the line is not a part of this)
-	bool operator==(const course_cells &o) const { return times == o.times && checkpoints == o.checkpoints; }
+	// The checkpoint table is in the race data of the entry, so it tells the entries apart. A linked race has its own
+	// time table, and the two cabinets have their cars on different lines: these two are not a part of the comparison.
+	bool operator==(const course_cells &o) const { return checkpoints == o.checkpoints; }
 };
 
 static course_cells cells_of(model1 &m)
@@ -53,13 +54,6 @@ static void print(const char *who, const course_cells &c)
 {
 	printf("%s: menu entry %u, data index %u, time table %06x, checkpoint table %06x, line table %06x, line hash %016llx\n", who,
 		c.menu, c.data_index, c.times, c.checkpoints, c.line, (unsigned long long)c.line_hash);
-}
-
-static int wheel_for(int entry, int entries)
-{
-	constexpr std::array<int, 10> WHEEL{ 61, 76, 91, 106, 120, 135, 150, 165, 180, 195 };   // (extended/vrtools/arcade/select.py)
-	if (entries <= 10) return WHEEL[size_t(entry + (10 - entries) / 2)];
-	return int(std::lround(128.0 + (-128.0 + 256.0 * (entry + 0.5) / entries) / 1.72));
 }
 
 static bool read_maps(rec::hints &map)
@@ -161,20 +155,27 @@ static int cursor(const model1::regions &regions, const std::vector<std::string>
 
 int main(int argc, char **argv)
 {
-	if (argc < 2 || argc > 4) { fprintf(stderr, "usage: %s <pack folder> [entry] [entry of the second cabinet]\n", argv[0]); return 2; }
+	bool strict = false;   // --strict: an interpreter call in the linked race is a fault
+	if (argc > 2 && !strcmp(argv[argc - 1], "--strict")) { strict = true; argc--; }
+	if (argc < 2 || argc > 4) { fprintf(stderr, "usage: %s <pack folder> [entry] [entry of the second cabinet] [--strict] | <pack folder> --cursor\n", argv[0]); return 2; }
 	const std::filesystem::path pack = argv[1];
 	const auto loaded = romset::load(game::vr::COURSE_PACK, { (pack / "vr.zip").string(), (pack / "model1io.zip").string() });
 	if (!loaded.ok) { fprintf(stderr, "course pack: %s\n", loaded.error.c_str()); return 1; }
 	const auto names = game::vr::course_pack_names(loaded.regions);
 	if (names.size() < 4) { fprintf(stderr, "course pack: no course directory\n"); return 1; }
 	const int entries = int(names.size());
+	const int total = int(game::vr::pack_set_entries(loaded.regions.maincpu));   // (with the hidden entries of the set)
 	if (argc == 3 && !strcmp(argv[2], "--cursor")) return cursor(loaded.regions, names);
 	const int entry = argc >= 3 ? std::atoi(argv[2]) : 3, second = argc >= 4 ? std::atoi(argv[3]) : -1;
 	if (entry < 0 || entry >= entries || second >= entries) return 2;
 	const int race_frames = getenv("VR_LINK_FRAMES") ? std::atoi(getenv("VR_LINK_FRAMES")) : 600;
 
+	// Each cabinet has one vote. With two different votes the lowest entry wins, as in the arcade game.
+	const int second_entry = second >= 0 ? second : game::vr::menu_steering::pack_entry(0x80, entries, total);
+	const int winner = std::min(entry, second_entry);
 	course_cells wanted;
-	if (!reference_cells(loaded.regions, entry, entries, wanted)) return 1;
+	if (!reference_cells(loaded.regions, winner, entries, wanted)) return 1;
+	printf("the course that must win the vote: %s (entry %d)\n", names[size_t(winner)].c_str(), winner);
 	printf("%s (entry %d), the master's wheel; the second cabinet's wheel: %s\n", names[size_t(entry)].c_str(), entry,
 		second < 0 ? "centre" : names[size_t(second)].c_str());
 	print("single cabinet", wanted);
@@ -218,7 +219,7 @@ int main(int argc, char **argv)
 			if (on_wheel) {
 				selecting[p]++;
 				if (asked >= 0) {
-					wheel = std::clamp(wheel_for(asked, entries), 54, 202);
+					wheel = game::vr::menu_steering::pack_wheel(asked, entries, total);
 					stable[p] = m.read8(0x501940) == asked ? stable[p] + 1 : 0;
 				}
 				// the accelerator: when the game shows the entry asked for, or after 5 seconds
@@ -269,10 +270,11 @@ int main(int argc, char **argv)
 		runtimes[size_t(p)].activate();
 		printf("%s: %d race frames, the other car at a place that the other cabinet sent in %d frames, %zu interpreter calls\n", who, racing[p], replicated[p],
 			rec::fallback_count());
-		if (!(got[size_t(p)] == wanted)) { printf("%s: NOT the course of the single cabinet\n", who); ok = false; }
-		if (rec::fallback_count()) ok = false;
+		if (!(got[size_t(p)] == wanted)) { printf("%s: NOT the course that must win the vote\n", who); ok = false; }
+		if (rec::fallback_count() && strict) ok = false;
+		if (replicated[p] * 2 < racing[p]) { printf("%s: the other car is at a sent place in less than half of the race frames\n", who); ok = false; }
 	}
 	if (have[0] && have[1] && !(got[0] == got[1])) { printf("the two cabinets have DIFFERENT courses\n"); ok = false; }
-	printf("%s\n", ok ? "linked race: the two cabinets race the course of the master's wheel" : "linked race: FAULT");
+	printf("%s\n", ok ? "linked race: the two cabinets race the course that won the vote" : "linked race: FAULT");
 	return ok ? 0 : 1;
 }

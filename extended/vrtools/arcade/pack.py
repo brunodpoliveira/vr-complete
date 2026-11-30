@@ -96,6 +96,7 @@ class Pack:
     room: tuple = ()
     blocks_base: int | None = None
     cars: bool = False                  # (M7) the four other PS2 cars as models for the player's car (`cars.install_ps2_cars`)
+    link_vote: bool = False             # (M10) the course vote of a linked race counts the set's menu entries (`linkvote.py`)
 
     @property
     def entries(self) -> int:
@@ -197,10 +198,10 @@ UNIFIED_COURSES = (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(M
                    replace(BELTWAY_TOP, bank=4, tgp_slot=12))
 UNIFIED = check(Pack("unified", (*UNIFIED_COURSES, Hidden(9), Hidden(9)),
                      menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                     blocks_base=0x300000, cars=True))
+                     blocks_base=0x300000, cars=True, link_vote=True))
 UNIFIED_DELUXE = check(Pack("unified", (*UNIFIED_COURSES, replace(HIGHLAND, bank=5, tgp_slot=13), replace(SAND_PARK, bank=7, tgp_slot=14)),
                             menu=15, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                            blocks_base=0x300000, cars=True))
+                            blocks_base=0x300000, cars=True, link_vote=True))
 PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
 
 
