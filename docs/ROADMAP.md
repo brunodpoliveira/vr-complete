@@ -455,16 +455,17 @@ The steps, each with its gate:
 | 1 | The model format and the palette | A drawing of each car from the ROM | Done 2026-11-30 |
 | 2 | The Stock car in the unified pack: a reader in the builder (`extended/vrtools/deluxe32x.py`), and a ninth car in the car directory | The Stock car races in the game, and the strict lockstep test passes | Tests passed 2026-11-30 |
 | 3 | The program finds the 32X ROM in the ROM folder and gives it to the builder | A unified pack from before the ROM is built again | Tests passed 2026-11-30 |
-| 4 | The Prototype of the 32X version as a tenth car | It races in the game | |
+| 4 | The Prototype of the 32X version as a tenth car | It races in the game | Tests passed 2026-11-30 |
 | 5 | The courses Highland and Sand Park: their models and their road data | Each course races in the game | |
 
 Results of steps 2 and 3:
 
 - The reader splits a car model into its connected parts. A part with tyre faces only is a wheel, and a flat part beside a wheel is its hub cap. The wheels of the 32X Formula are at the places of the wheel table of the arcade F-1 (0.75 and 0.70 against 0.74 and 0.68), which confirms the scale and the frame.
-- The Stock car has 110 body faces. Its wheels are 0.28 and 0.30 in radius. It races on Bay Bridge in a hidden run of the program (`study/pictures/36`), and the test driver needs 3,124 frames for the second lap. Its handling values are estimates: top speed 0.90 of the arcade car, engine force 0.82, grip -10, brake share 0.85.
+- The 32X Formula is the arcade car again and is left out. The Stock car has 110 body faces. Its wheels are 0.28 and 0.30 in radius. It races on Bay Bridge in a hidden run of the program (`study/pictures/36`), and the test driver needs 3,124 frames for the second lap. Its handling values are estimates: top speed 0.90 of the arcade car, engine force 0.82, grip -10, brake share 0.85.
 - The builder takes the ROM from the option `--deluxe` or from the variable `VR_DELUXE_ROM`. Without the ROM the pack has 8 cars, as before.
 - The program looks for a file of 3 MB with the ending `.32x` in the ROM folder. The version file of the unified pack records that the build had the ROM. A pack from before the ROM is built again with no question.
-- The handling tables have room for 9 cars. Step 4 needs more room first.
+- Step 4: the handling tables now have room for 12 cars (323000 to 327000). The car code block is at 327000. The directory block has room for 10 cars.
+- The tenth car is the Prototype of the 32X version. Its name is PROTOTYPE 32X, because the PS2 disc has a Prototype too. It shows on the grid (`study/pictures/37`). The test driver needs 2,992 frames for its second lap on Bay Bridge. The strict lockstep test passes with it.
 
 Not known yet: the models of the two courses, their road data, and the real handling values of the Stock car.
 

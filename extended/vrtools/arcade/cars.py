@@ -69,7 +69,7 @@ HANDLING_SITES = ((0xFED073, "torque"), (0xFED092, "torque manual"), (0xFED07C, 
                   (0xFEDB29, "shift factor"), (0xFEDB95, "shift factor"), (0xFEDC3C, "shift factor"), (0xFEDC84, "shift factor"))
 HANDLING_CELLS = 0x411FD0           # six cells, in ARCADE_TABLES' order (the wheel cell is at 0x411ff0)
 HANDLING_AT = 0x323000              # the cars' tables, after the car directory's block
-HANDLING_BYTES = 0x3000
+HANDLING_BYTES = 0x4000              # (12 cars)
 HANDLING_CAR_BYTES = sum(4 * n for _, _, n, _ in ARCADE_TABLES)
 SHIFT_UP_AT, NEVER = 15000, 50000   # the arcade's shift up engine speed, and its top gear's
 # What each car's tables are made from: its top speed and its engine force against the arcade car's, and its gear ratios (None:
@@ -81,6 +81,7 @@ HANDLING = {
     "GO KART": (0.45, 0.14, (1.407, 0.703, 0.459)), "F-160": (0.925, 0.95, (3.058, 1.835, 1.099, 0.879, 0.715)),
     "SATURN COUPE": (0.925, 0.90, (1.709, 1.207, 0.947, 0.559, 0.417)), "GTP": (1.15, 1.75, (2.637, 1.867, 1.241, 0.894, 0.713, 0.578)),
     "STOCK": (0.90, 0.82, None),            # (the 32X Stock car: slower than the Formula, as that version's manual says)
+    "PROTOTYPE 32X": (1.05, 1.30, None),
 }
 # The grip (docs/OPTION-B.md, "Grip"). The game makes a car's grip (+164 of its record, 64 to 255) from a base (392 in a
 # single race) and the loads on the car. The steering turns the car by the grip's share of what the wheel asks. A car of the
@@ -88,7 +89,7 @@ HANDLING = {
 # (`add.w R18, R20; cmp.w #40, R20`) at a routine, which adds the value of GRIP_CELL for the player's car. The runtime
 # sets the cell (src/games/vr/gameplay.cpp). These numbers are estimates too: the project owner must drive each car.
 GRIP = {"F-1 70'S": -12, "PROTOTYPE": 8, "COUPE": -16, "CLASSIC": -24, "GO KART": 16, "F-160": -6, "SATURN COUPE": -14, "GTP": 10,
-        "STOCK": -10}
+        "STOCK": -10, "PROTOTYPE 32X": 6}
 GRIP_SITE = 0xFEB48A
 GRIP_SITE_BYTES = bytes.fromhex("845274bc34f440000000")
 GRIP_CELL = 0x411FE8                # in the runtime's battery RAM, after the six handling cells: the chosen car's grip change
@@ -103,7 +104,7 @@ CLOCK_SITE_BYTES = bytes.fromhex("d4f2abc951ff")
 TIME_LEFT = 0x50116C
 CLOCK_CELL = 0x411FEC               # in the runtime's battery RAM: the share of the clock's steps to skip, in 1/256
 CLOCK_SUM = 0x411FC8                # the routine's sum of shares: a step is skipped each time it passes 256
-CAR_CODE = 0x326000                 # the block of the cars' wheel tables and routines, after the handling tables
+CAR_CODE = 0x327000                 # the block of the cars' wheel tables and routines, after the handling tables
 CAR_CODE_BYTES = 0x1000
 CLOCK_FULL = 0.9
 
@@ -114,7 +115,8 @@ CLOCK_FULL = 0.9
 # ENGINE[name] is (factor in 1/64, shift). The runtime sets ENGINE_CELL (the shift in the high half). These numbers are
 # estimates by ear of the car types, not measured values: the project owner must hear each car.
 ENGINE = {"F-1 70'S": (58, -4), "PROTOTYPE": (54, 0), "COUPE": (48, 0), "CLASSIC": (40, 0),
-          "GO KART": (64, 28), "F-160": (64, 8), "SATURN COUPE": (48, 0), "GTP": (54, 0), "STOCK": (44, 0)}
+          "GO KART": (64, 28), "F-160": (64, 8), "SATURN COUPE": (48, 0), "GTP": (54, 0), "STOCK": (44, 0),
+          "PROTOTYPE 32X": (54, 0)}
 ENGINE_SITE = 0xFFA3E6
 ENGINE_SITE_BYTES = bytes.fromhex("a220f47f008a20f400c0")
 ENGINE_CELL = 0x411FC4              # in the runtime's battery RAM: the factor (low half) and the shift (high half); 0: none
@@ -126,7 +128,7 @@ ENGINE_CELL = 0x411FC4              # in the runtime's battery RAM: the factor (
 # locks the wheels there, so a force above the arcade's only locks the wheels sooner: BRAKE[name] is a share of 1820, at
 # most 1. These numbers are estimates too.
 BRAKE = {"F-1 70'S": 0.90, "PROTOTYPE": 1.0, "COUPE": 0.85, "CLASSIC": 0.75, "GO KART": 0.70, "F-160": 0.95, "SATURN COUPE": 0.85,
-         "GTP": 1.0, "STOCK": 0.85}
+         "GTP": 1.0, "STOCK": 0.85, "PROTOTYPE 32X": 1.0}
 BRAKE_FORCE = 1820.0
 BRAKE_SITE = 0xFED153
 BRAKE_SITE_BYTES = bytes.fromhex("2d80f40080e34478")
@@ -390,23 +392,28 @@ def decode_directory(rs: RomSet) -> list[dict]:
     return out
 
 
-def deluxe_stock_car(deluxe: bytes):
-    """The Stock car of the 32X version (`deluxe`: the ROM's bytes, `deluxe32x.load`) as a source for install_cars: its
-    faces with no wheels, its wheel places and sizes, and its faces with the wheels for another driver. The car moves
-    along z so that the middle of its two axles is where the arcade car has its own."""
+# The cars of the 32X version in the directory: (the reader's key, the name, where from). The 32X Formula is the arcade
+# car again and is left out. The PS2 disc has a Prototype too: the 32X one keeps its own name.
+DELUXE_CARS = (("STOCK", "STOCK", "32X Stock car"), ("PROTOTYPE", "PROTOTYPE 32X", "32X Prototype"))
+
+
+def deluxe_car(deluxe: bytes, key: str, name: str, origin: str):
+    """A car of the 32X version (`deluxe`: the ROM's bytes, `deluxe32x.load`) as a source for install_cars: its faces with
+    no wheels, its wheel places and sizes, and its faces with the wheels for another driver. The car moves along z so
+    that the middle of its two axles is where the arcade car has its own."""
     from vrtools import deluxe32x
-    stock = deluxe32x.car(deluxe, "STOCK")
+    stock = deluxe32x.car(deluxe, key)
     front, rear = stock.wheels[0], stock.wheels[2]
     shift = sum(ARCADE_AXLES) / 2 - (front.z + rear.z) / 2
     moved = lambda quads: [WorldQuad(tuple((p[0], p[1], p[2] + shift) for p in q.p), q.rgb) for q in quads]
     places = tuple((-w.inner if w.left else w.inner, w.radius, w.z + shift) for w in stock.wheels)
     sizes = ((front.radius, front.width), (rear.radius, rear.width))
-    return ("STOCK", "32X Stock car", (lambda: moved(stock.body)), (lambda: (places, sizes)), (lambda: (moved(stock.whole), None)))
+    return (name, origin, (lambda: moved(stock.body)), (lambda: (places, sizes)), (lambda: (moved(stock.whole), None)))
 
 
 def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | None = None) -> tuple[RomSet, list[str]]:
     """The four other PS2 cars (from `ps2_disc`, a `ps2.disc.Ps2Disc`), the Saturn's cars (from `saturn_disc`, a
-    `saturn.iso.Iso2352`) and the Stock car of the 32X version (from `deluxe`, the ROM's bytes) into `rs` (a set with the
+    `saturn.iso.Iso2352`) and the two cars of the 32X version (from `deluxe`, the ROM's bytes) into `rs` (a set with the
     program ROM's second megabyte), and the car directory. Returns the set and one report line for each car."""
     # (name, where from, its faces, its wheel places, for another driver's car: the faces at the middle distance and far away)
     sources = []
@@ -421,7 +428,7 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
                      (lambda file=file, row=row: (saturn_rival_quads(saturn_disc, file, row, 2), saturn_rival_quads(saturn_disc, file, row, 3))))
                     for file, row, name in SATURN_CARS]
     if deluxe is not None:
-        sources.append(deluxe_stock_car(deluxe))
+        sources += [deluxe_car(deluxe, key, name, origin) for key, name, origin in DELUXE_CARS]
     if not sources:
         return rs, []
     off = CAR_DIRECTORY - V60_PROGRAM
