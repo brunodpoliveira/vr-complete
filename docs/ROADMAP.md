@@ -469,6 +469,10 @@ Results of steps 2 and 3:
 
 A scan of the ROM finds 426 models in this format, with 13,500 faces in all. Four of the largest are small models of whole courses, for the course select screen. About 300 smaller models from 240000 to 2B0000 are the pieces of the courses and their scenery.
 
+The ROM has two grids of pointers. The grid at 15C000 has 64 by 64 cells, and its used cells draw eight course outlines: its targets are from 096000 to 239454. The grid at 161000 has 32 by 32 cells with targets from 240000 to 25AD4E, where the models are. So a grid cell gives the data of one piece of a course.
+
+Windows, 2026-11-30: the Windows builder and the Windows package compile with the M13 code. They are not run yet.
+
 Not known yet: how a course places its pieces, the road data, the lines of the other drivers, and the real handling values of the two cars.
 
 ## Rules for this repository
