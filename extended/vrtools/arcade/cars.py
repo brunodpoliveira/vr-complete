@@ -127,10 +127,19 @@ COCKPIT_FRONT, COCKPIT_TOP = -0.2, 0.55    # the cockpit object: the body's face
 WHEEL_SITE = 0xFF10F1               # movea.w FD3856[PC], R10: the wheel places' table for the player's car (7 bytes)
 WHEEL_SITE_BYTES = bytes.fromhex("442af26527feff")
 WHEEL_TABLE = 0xFD3856              # the arcade's: four places of three floats
-WHEEL_HEIGHTS = (0.27, 0.32)        # the arcade wheel objects' axle heights, front and rear (WHEEL_TABLE's)
 WHEEL_CELL = 0x411FF0               # in the runtime's battery RAM (ranking.EXTRA_RAM's region): the table's address, set by the
                                     # runtime on each frame; 0xffffffff (never written) or 0: the arcade's own table
 WHEEL_ROUTINE = 0x322F00            # in the car directory's block
+# The wheel sizes (docs/ROADMAP.md, M7). The arcade's wheel objects have the F-1's sizes: (radius, width) of a front and of a
+# rear wheel, the rear one with the factor 1.2 that the game's code gives its width. A wheel object starts at its place and
+# extends to the car's outer side. A car's table has, after its four places, four scales (x, y, z) for the same wheels: the
+# pack points each call of the game's object routine in the wheel code (WHEEL_DRAW_SITES) at WHEEL_SCALE_ROUTINE, which
+# writes the wheel's scale to the TGP before the object when the table is a car's own.
+ARCADE_WHEELS = ((0.27, 0.30), (0.324, 0.43))
+WHEEL_DRAW = 0xFF84A2               # the game's routine: draw the object record in R0
+WHEEL_DRAW_SITES = (0xFF1165, 0xFF11AC, 0xFF1208, 0xFF1264, 0xFF12B8, 0xFF1310, 0xFF135D, 0xFF13AA)   # jsr WHEEL_DRAW[PC]
+WHEEL_SCALE_ROUTINE = 0x322F40      # in the car directory's block
+TGP_SCALE = 0x09800000              # the TGP's scale command: three floats follow (the game's own, for the rear wheels)
 PLAYER_ROW = 0x2E0BC0               # the arcade player's row of object records
 ROW_RECORDS = 6
 COCKPIT_ROW = 0x2E9630              # the third model pointer of each car of the arcade's table: the cockpit camera's nose
@@ -146,14 +155,26 @@ def _car_files(disc, car: int) -> dict[str, bytes]:
     return files
 
 
+def ps2_wheel_sizes(disc, car: int) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The (radius, width) of a front and of a rear wheel of PS2 car `car`, from its wheel models."""
+    from vrtools.ps2 import model
+    files = _car_files(disc, car)
+    out = []
+    for part in ("fl", "rl"):
+        pts = np.concatenate([m.positions for m in model.meshes(files[f"car{car:02d}_{part}.bin"])])
+        out.append((float(np.abs(pts[:, 1]).max()), float(pts[:, 0].max() - pts[:, 0].min())))
+    return out[0], out[1]
+
+
 def ps2_wheel_places(disc, car: int) -> tuple[tuple[float, float, float], ...]:
     """The four wheel places of PS2 car `car` in the arcade car's frame and the arcade table's order: where the full model
-    touches the ground on each side, front and rear (the inner end of that line, at the arcade wheel's axle height)."""
+    touches the ground on each side, front and rear (the inner end of that line, at the height of the wheel's radius)."""
     from vrtools.ps2 import model
     pts = np.concatenate([m.positions for m in model.meshes(_car_files(disc, car)[f"lodb{car:02d}.bin"])]) * [1.0, -1.0, -1.0]
     low = pts[pts[:, 1] < 0.02]
     out = []
-    for front, height in ((True, WHEEL_HEIGHTS[0]), (False, WHEEL_HEIGHTS[1])):
+    sizes = ps2_wheel_sizes(disc, car)
+    for front, height in ((True, sizes[0][0]), (False, sizes[1][0])):          # (the axle is at the wheel's radius)
         for side in (-1.0, 1.0):
             s = low[(np.sign(low[:, 0]) == side) & ((low[:, 2] > 0) == front)]
             if len(s) < 2:
@@ -219,13 +240,35 @@ def _saturn_shift(disc, row: int) -> tuple[float, list[tuple[float, float, float
     return sum(ARCADE_AXLES) / 2 - middle, places
 
 
-def saturn_wheel_places(disc, row: int) -> tuple[tuple[float, float, float], ...]:
-    """The four wheel places of a Saturn car in the arcade car's frame and the arcade table's order, at the arcade wheel's
-    axle heights."""
+def _saturn_wheel_boxes(disc, file: str) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """For the front left and the rear left wheel of a Saturn car, from its most detailed wheel meshes: the radius, the
+    width, and how far the wheel extends from its place to the car's middle."""
+    from vrtools.saturn.course import _decode_mesh
+    data = disc.read(f"VRSRCDIR/CARS0000/{file}")
+    out = []
+    for wheel in (0, 2):
+        pointer = struct.unpack_from(">I", data, 4 * (4 * wheel))[0]
+        v = np.array(_decode_mesh(data, 4 * wheel, pointer - SATURN_CAR_BASE, len(data)).vertices) * SATURN_SCALE
+        out.append((float(np.abs(v[:, 1]).max()), float(v[:, 0].max() - v[:, 0].min()), float(v[:, 0].max())))
+    return out[0], out[1]
+
+
+def saturn_wheel_sizes(disc, file: str) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The (radius, width) of a front and of a rear wheel of a Saturn car."""
+    front, rear = _saturn_wheel_boxes(disc, file)
+    return front[:2], rear[:2]
+
+
+def saturn_wheel_places(disc, file: str, row: int) -> tuple[tuple[float, float, float], ...]:
+    """The four wheel places of a Saturn car in the arcade car's frame and the arcade table's order: the inner side of each
+    wheel (the left wheels are at -x, so a left wheel's mesh reaches the car's middle at its largest x), at the height of the
+    wheel's radius."""
     shift, places = _saturn_shift(disc, row)
     rear, front = places[0], places[2]
-    return ((-abs(front[0]), WHEEL_HEIGHTS[0], front[2] + shift), (abs(front[0]), WHEEL_HEIGHTS[0], front[2] + shift),
-            (-abs(rear[0]), WHEEL_HEIGHTS[1], rear[2] + shift), (abs(rear[0]), WHEEL_HEIGHTS[1], rear[2] + shift))
+    fbox, rbox = _saturn_wheel_boxes(disc, file)
+    fx, rx = abs(front[0]) - fbox[2], abs(rear[0]) - rbox[2]
+    return ((-fx, fbox[0], front[2] + shift), (fx, fbox[0], front[2] + shift),
+            (-rx, rbox[0], rear[2] + shift), (rx, rbox[0], rear[2] + shift))
 
 
 def saturn_car_quads(disc, file: str, row: int) -> list[WorldQuad]:
@@ -288,11 +331,11 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     if ps2_disc is not None:
         # (for another driver: the disc's lightest model with wheels, `lodcNN.bin`, 189 triangles, at each distance)
         sources += [(name, f"PS2 car {car}", (lambda car=car: ps2_car_quads(ps2_disc, car)),
-                     (lambda car=car: ps2_wheel_places(ps2_disc, car)),
+                     (lambda car=car: (ps2_wheel_places(ps2_disc, car), ps2_wheel_sizes(ps2_disc, car))),
                      (lambda car=car: (ps2_car_quads(ps2_disc, car, f"lodc{car:02d}.bin"), None))) for car, name in PS2_CARS]
     if saturn_disc is not None:
         sources += [(name, f"Saturn {file}", (lambda file=file, row=row: saturn_car_quads(saturn_disc, file, row)),
-                     (lambda row=row: saturn_wheel_places(saturn_disc, row)),
+                     (lambda file=file, row=row: (saturn_wheel_places(saturn_disc, file, row), saturn_wheel_sizes(saturn_disc, file))),
                      (lambda file=file, row=row: (saturn_rival_quads(saturn_disc, file, row, 2), saturn_rival_quads(saturn_disc, file, row, 3))))
                     for file, row, name in SATURN_CARS]
     if not sources:
@@ -361,9 +404,11 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
             rival_note = f", for another driver {mid_rec[2]} and {far_rec[2]} records"
         else:
             rows += b"\xff" * (16 * ROW_RECORDS)
-        places = places_of()
+        places, sizes = places_of()
         table = wheels_at + len(tables)
         tables += b"".join(struct.pack("<3f", *p) for p in places)
+        for (radius, width), (radius0, width0) in ((sizes[0], ARCADE_WHEELS[0]),) * 2 + ((sizes[1], ARCADE_WHEELS[1]),) * 2:
+            tables += struct.pack("<3f", width / width0, radius / radius0, radius / radius0)
         drive = 0
         if name in HANDLING:
             drive = HANDLING_AT + len(handling)
@@ -373,7 +418,8 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
         lines.append(f"car {k + 1} {name} ({origin}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
                      f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
                      f"({seat_size} bytes){rival_note}, wheels at "
-                     + ", ".join(f"({p[0]:+.2f}, {p[2]:+.2f})" for p in places[1::2]))
+                     + ", ".join(f"({p[0]:+.2f}, {p[2]:+.2f})" for p in places[1::2])
+                     + ", radius and width " + ", ".join(f"{r:.2f} and {w:.2f}" for r, w in sizes))
     image = bytes(block) + bytes(rows) + bytes(tables)
     b = Block(WHEEL_ROUTINE)                              # R10 = the chosen car's table, else the arcade's
     b.emit("mov.w abs,reg", WHEEL_CELL, "r10")
@@ -386,9 +432,23 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     b.emit("mov.w imm,reg", WHEEL_TABLE, "r10")
     b.emit("rsr")
     routine = b.bytes()
-    if len(image) > WHEEL_ROUTINE - CAR_DIRECTORY or WHEEL_ROUTINE + len(routine) > CAR_DIRECTORY + CAR_DIRECTORY_BYTES:
-        raise PatchError(f"the car directory ({len(image)} bytes) and its routine do not fit their block")
+    # Draw a wheel: R10 is after the wheel's place in the table, so its scale is at 36[R10]. The arcade's table has no scales.
+    b = Block(WHEEL_SCALE_ROUTINE)
+    for plain in (0xFFFFFFFF, 0, WHEEL_TABLE):
+        b.emit("cmp.w imm,abs", plain, WHEEL_CELL)
+        b.branch("be", "plain")
+    b.emit("mov.w imm,[reg]", TGP_SCALE, "r24")
+    for k in range(3):
+        b.emit("mov.w disp[reg],[reg]", 36 + 4 * k, "r10", "r24")
+    b.label("plain")
+    b.emit("jsr abs", WHEEL_DRAW)
+    b.emit("rsr")
+    scale_routine = b.bytes()
+    if (len(image) > WHEEL_ROUTINE - CAR_DIRECTORY or len(routine) > WHEEL_SCALE_ROUTINE - WHEEL_ROUTINE
+            or WHEEL_SCALE_ROUTINE + len(scale_routine) > CAR_DIRECTORY + CAR_DIRECTORY_BYTES):
+        raise PatchError(f"the car directory ({len(image)} bytes) and its routines do not fit their block")
     image += b"\xff" * (WHEEL_ROUTINE - CAR_DIRECTORY - len(image)) + routine
+    image += b"\xff" * (WHEEL_SCALE_ROUTINE - CAR_DIRECTORY - len(image)) + scale_routine
     if len(image) > CAR_DIRECTORY_BYTES:
         raise PatchError(f"the car directory ({len(image)} bytes) does not fit its block ({CAR_DIRECTORY_BYTES})")
     prog = bytearray(out.program)
@@ -399,4 +459,10 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     site = Block(WHEEL_SITE)
     site.emit("jsr abs", WHEEL_ROUTINE)
     patch_span(out, WHEEL_SITE, site.bytes(), len(WHEEL_SITE_BYTES))
+    for at in WHEEL_DRAW_SITES:
+        if out.boot[at - V60_BOOT:at - V60_BOOT + 6] != b"\xe8\xf2" + struct.pack("<i", WHEEL_DRAW - at):
+            raise PatchError(f"the wheel code at {at:#x} does not call the object routine as the arcade's code does")
+        site = Block(at)
+        site.emit("jsr abs", WHEEL_SCALE_ROUTINE)
+        patch_span(out, at, site.bytes(), 6)
     return out, lines

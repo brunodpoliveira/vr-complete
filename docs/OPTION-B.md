@@ -89,6 +89,9 @@ Read from the ROM and from a draw log on 2026-11-30 (`VR_LOG_CAR_OBJECTS=1`, Bay
 - FE8A91 fills a car record from the car table. The performance number (table +1C) goes to +3C and +48 of the record.
 - A test on 2026-11-30 changed this number for the player (`vr_course_choice_test --performance X`, Surfers Oval, 900 frames at full throttle). The top speed word was 0128 for 2.0, for 2.847 and for 3.5. So the number does not set the player's speed. It is for the other cars.
 - The wheel code of the player's car is at FF10F1. It takes the table of wheel places (FD3856). For each wheel it writes a translation, the steer and spin rotations, and the object record. The front records are 2E05D0 and 2E05F0. The rear records are 2E05C0 and 2E05E0, with a scale of 1.2 in x.
+- The words that the wheel code writes to the TGP for one wheel: 2800000 first and 3000000 last (probably the save and the restore of the matrix). Between them: 9000000 with three floats (the translation), A800000 and A000000 with an angle each (the steer and the spin), 9800000 with three floats (a scale).
+- The routine at FF84A2 draws the object record in R0. The wheel code calls it at eight places: four for a whole car, and four for a car that lost wheels.
+- The arcade wheel objects: a front wheel has a radius of 0.27 and a width of 0.30. A rear wheel has 0.324 and 0.358. Each wheel starts at its place and extends to the outer side.
 - The drive train of the player's car (read on 2026-11-30). The physics code from FED038 reads six tables by the gear (+156 of the car record, 0 to 6) or by the engine speed (+15A, 0 to 18,000) divided by 128:
 
 | Table | Address | Content |

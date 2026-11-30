@@ -271,10 +271,13 @@ First results, 2026-11-30:
 - The lap measure: `vr_course_choice_test PACK COURSE --drive 20000 --autopilot --car N` drives the car of the player by itself until the race ends. It prints the frames of each lap. The autopilot follows the line of the other drivers (car record +DD). It brakes before each bend, and it goes to the side of a slower car.
 - Bay Bridge, the second lap, in frames: GTP 2932, Prototype 2938, F-1 70's 2984, Classic 3008, F-1 3014, Coupe 3068, Saturn Coupe 3116, F-160 3284. A lap with no contact repeats within 6 frames (F-1: 3014 and 3018). The autopilot is slower than a good driver: the lap of the F-1 is about 50 seconds. It uses the same corner speeds for each car. Thus the differences come from the engine and the gears only.
 - Not examined: the third lap of the GTP is 3064 frames, and the lap of the F-160 is slower than its top speed suggests.
+- Wheel sizes, 2026-11-30: the wheel models of each disc give the radius and the width of a front wheel and of a rear wheel. PS2: `carNN_fl.bin` and `carNN_rl.bin`. Saturn: the first and the third wheel mesh of the car file. The wheel table of a car now has four scales after its four places.
+- The pack points the eight calls of the object routine in the wheel code (FF1165 to FF13AA) at a routine at 322F40. For a car of the directory, the routine writes a TGP scale command before the wheel object. The arcade car gets no command, and its car records are the same as before.
+- A wheel place is now the inner side of the wheel, at the height of its radius. Before, a Saturn car had its wheels too far out. Radius of a front wheel: Go Kart 0.21, Classic 0.26, Coupe 0.29, GTP 0.30, F-1 70's 0.31, F-160 0.32, Saturn Coupe 0.32, Prototype 0.33. The arcade F-1 has 0.27. The picture `study/pictures/29` shows each car before and after.
 
 Limits of this version:
 
-- The wheels are the arcade wheel objects. They have the size of the F-1 wheels on each car, also on the Go Kart.
+- The wheels are the arcade wheel objects, at the sizes of the wheels of each car. Their shape and their colours are the F-1's.
 - In the cockpit camera, a new car shows the front part of its own body below the eye line (`study/pictures/24`). The steering wheel and the hands are the arcade car's. On the Prototype and the Coupe, the front wheels show through the cut wheel arches.
 - A crash and the recovery show the red arcade car.
 - The wheels of the cars of the other drivers do not turn.
