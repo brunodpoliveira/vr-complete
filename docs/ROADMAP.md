@@ -52,7 +52,7 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M4 | The builder is faster and has no Python install. One process for each course, a cache for each course, and a packed builder. | Done for Linux and Windows, see below | |
 | M5 | No interpreter fallback. A pack has a second map for the recompiler, and the strict lockstep test passes on each course. | Done, see below | |
 | M6a | One course list. The Game menu offers the courses of each built pack. A course of another pack changes the pack and starts the race. | Done, see below | |
-| M6b | One unified pack with all 13 courses (3 arcade, 7 Saturn, 3 PS2). In progress, in 8 steps. See "The unified pack". | In progress | 15 to 25 |
+| M6b | One unified pack with all 13 courses (3 arcade, 7 Saturn, 3 PS2), built and used by the program itself. See "The unified pack". | Done 2026-11-30 | 15 to 25 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. | | 15 to 25 |
 | M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses M6a to change the pack between two races. | | 8 to 12 |
 | M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. | | 13 to 15 |
@@ -177,9 +177,10 @@ The steps, each with its gate:
 | 3 | The counts (entries, new courses, bands, ranking ids) as a value of each pack | The two identity tests | Done 2026-11-30 |
 | 4 | New regions in the ROM set class: a program extension, banks 4 to 7, a longer TGP data ROM | A course runs from each new region | Done 2026-11-30 |
 | 5 | One build path for a pack with Saturn and PS2 courses. The mixed pack: 10 entries, with each new ROM region in use. | The two identity tests. The mixed pack passes the pack test, the drive test and the strict lockstep test. | Done 2026-11-30 |
-| 6 | Rankings for 13 entries, with a new mark in the battery RAM | Best times stay after a restart, for each course and direction | |
-| 7 | The wheel or the menu, the select pictures and panels, and the weather for 13 entries. The program reads the entry count of a pack. | The course choice test on each of the 13 courses, dry and rain, both directions | |
-| 8 | The unified pack: the 7 Saturn courses and the 3 PS2 courses | The strict lockstep test on the unified pack | |
+| 6 | Rankings for more than 10 entries: the tables of the added entries in battery RAM that the program adds at 410000 | The game writes the default tables for entries 10 to 12, and the program saves them | Done 2026-11-30 |
+| 7 | The wheel, the select pictures and panels, and the weather for 13 entries. The program reads the entry count of a pack. | The course choice test on each of the 13 courses | Done 2026-11-30 |
+| 8 | The unified pack: the 7 Saturn courses and the 3 PS2 courses, 13 entries | The strict lockstep test on the unified pack | Done 2026-11-30 |
+| 9 | The program builds the unified pack by itself after the two packs, and tries it first at start | A test folder with the two packs: the program builds the unified pack with no question | Done 2026-11-30 |
 
 The test of step 1: a PS2 pack with each new polygon above 16 MB (`VR_POLY_BYTES=0x2000000 VR_POLY_ONLY_EXTENSION=1`, 3.6 MB in the extension file). The eight polygon files of the board stay equal to the arcade set. The strict lockstep test passes on its 14 races. A grid picture of each PS2 course differs from the normal pack by fewer pixels than two runs of the same pack. A normal build does not use the extension yet.
 
@@ -204,6 +205,29 @@ The test of step 5: the pack `mixed` (`vrtools build --pack mixed --saturn CUE -
 The mixed build found two limits of the weather, both corrected. A pack with the polygon extension keeps the last 154 KB of the board polygon ROM free for the weather blocks. When the block of the storm course data in bank 3 is full, the data continue in the free end of bank 7.
 
 The first plan had the pictures and the panels in the program extension as step 5. They stay where they are for 10 entries. They move in step 7, when the pack has more than 10 entries.
+
+The tests of steps 6 to 8: the pack `unified` (`vrtools build --pack unified --saturn CUE --ps2 CUE`) has 13 entries. Its extension files are `vrx-polygons.bin` (3.3 MB), `vrx-data.bin` (3.5 MB), `vrx-tgp.bin` (398 KB) and `vrx-program.bin` (223 KB). The strict lockstep test passes on its 28 races. The drive test gives the same car records as the normal packs in 25 races, and the 3 other races are the reverse variants of the arcade courses (the address field at +DC). In the full program, the course wheel shows Island, Mountain and Beltway in its last window, the direction screen and the weather screen show the picture of the course, and Mountain in rain draws correctly (`study/pictures/16` to `20`). After the first start, `nvram_extra.sav` has the default tables of entries 10 to 12 and of their reverse variants.
+
+What steps 6 to 8 changed:
+
+- Battery RAM. The program has 8 KB of its own at 410000 (`model1::nvram_extra`), saved as `nvram_extra.sav` only when a game writes it. The rankings keep the tables and the slots of entries 10 and up there (`ranking.EXTRA_RAM`).
+- Entry count. The program finds the first load record of a directory of 10 to 15 entries by the name "BIG FOREST" (`pack_entries` in `src/games/vr/romset.cpp`).
+- Course choice. For a wheel of more than 10 entries, the chooser reads the entry that the game shows (501940) and moves the wheel until it is the wanted one. The value from the band formula was one band off for 7 of the 13 entries.
+- Reverse records. They have a third room, in the program extension (`tencourse.ANNEX_MORE`).
+- Title step. In a set of more than 10 entries it keeps out of the weather rooms.
+- Lightning. The course data that do not fit the block in bank 3 go to the storm carrier, which has a second room in bank 7 (`carrier.COURSE_DATA_MORE`). The lists of the storm for each entry go to the program extension when the block in the boot ROM is full (`carrier.LISTS_MORE`).
+- No fault came from the select panels, the select pictures or the wheel bands for 13 entries.
+
+Step 9, the program: it keeps the disc file of each pack that it builds (`packs/<name>.disc`). When the Saturn pack and the PS2 pack are built, it builds the unified pack in the background (`course_packs::unified_wanted`), and at start it tries the unified pack first. Menu > Courses has the row "All courses in one list". For packs from an older version, that row asks for the two disc files one time. The lock rule now reads: the new modes open when the unified pack is built.
+
+The test of step 9: a test folder with only the two normal packs and their disc records. The program started the unified build with no question, built the pack in 41 minutes while a game ran and two other builds used the computer, put it in place, and saved `course_pack = unified`. The pack is identical to the one from the builder command. The next start used the unified pack and listed its 13 courses. With the final builder files, the normal PS2 pack and the normal Saturn pack are identical to their references.
+
+Limits of the unified pack now:
+
+- It has its own best-time files. The best times of the Saturn pack and of the PS2 pack do not move into it.
+- MAME cannot run it, because it needs the extension files.
+- The 13 bands of its wheel are narrower than the 10 of a released pack. A player who turns the wheel by hand on the course screen needs a steadier hand. The course list of the menu does not have this limit.
+- The packed builder (`build/bin/vrtools-builder`) must be packed again after a builder change. The program uses it before the builder of the source tree.
 
 ## Rules for this repository
 

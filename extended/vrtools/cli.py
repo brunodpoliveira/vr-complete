@@ -352,7 +352,7 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument("--roms", type=Path, help="directory with vr.zip, model1io.zip, m1comm.zip (default: $VR_ROMDIR)")
         s.add_argument("--saturn", type=Path, help="the Saturn courses' set only: the Saturn 'Virtua Racing (Europe).cue', its "
                                                    ".bin beside it (default: $VR_SATURN_CUE)")
-        s.add_argument("--pack", choices=("saturn", "ps2", "mixed"), default="saturn",
+        s.add_argument("--pack", choices=("saturn", "ps2", "mixed", "unified"), default="saturn",
                        help="which set: saturn (the Saturn courses' set, the default) or ps2 (the PS2 courses' set: Island, "
                             "Mountain and Beltway with the arcade's three; needs --ps2, not --saturn)")
         s.add_argument("--ps2", type=Path, help="the PS2 courses' set only: the PS2 disc 'Sega Ages 2500 Series Vol. 8: Virtua "

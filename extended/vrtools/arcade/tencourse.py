@@ -1263,6 +1263,9 @@ ANNEX_MARGIN = 16           # erased bytes left at each end of a run (as picture
 COLOUR_RUN_TAIL = (0x2B1842, 0x2C0000)    # the colour-table run, erased in the original (59 326 bytes)
 
 
+ANNEX_MORE = (0x330000, 0x400000)
+
+
 def annex_regions() -> list[tuple[int, int]]:
     """Phase 26 stage 2 (plan D1, recon §1): program-ROM [start, end) the annex may take, in order: the code area past the
     directory image (`directory_layout()["end"]`) up to the originals' picture block (Phase 33, `origpic_address`; above it
@@ -1271,7 +1274,10 @@ def annex_regions() -> list[tuple[int, int]]:
     colour-table run's tail up to the direction screen's block (stage 3, `dirscreen_block`). Computed when called, not at
     import, so a layout that overflows raises where the annex is placed (PatchError from `start_gantry_address`), not on every
     import of this module."""
-    return [(directory_layout()["end"], origpic_address()), (COLOUR_RUN_TAIL[0], dirscreen_block()[0])]
+    regions = [(directory_layout()["end"], origpic_address()), (COLOUR_RUN_TAIL[0], dirscreen_block()[0])]
+    if shape.blocks_base() is not None:      # vr-complete (M6b): a set with the program ROM's second megabyte has room there,
+        regions.append(ANNEX_MORE)           # above the per-course blocks and the storm's lists (carrier.LISTS_MORE)
+    return regions
 
 
 def reverse_annex(rs: RomSet, count: int) -> dict[str, int]:
@@ -1395,6 +1401,9 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     if reserve_weather:
         from vrtools.arcade.weather import layout as weather_layout
         held = [(b.start, b.size) for b in weather_layout.blocks() if b.space in ("bank0", "program")]
+        if len(rs.program) > 0x100000:                                  # (M6b) the storm's second room for its lists
+            from vrtools.arcade.weather.carrier import LISTS_MORE
+            held.append(LISTS_MORE)
     if panels:
         pool = free_chars(rs)
         rendered = [render_panel(rs, pool, outlines[k], entries[k].name, HOST_OF_BANK[entries[k].bank]) for k in shown]
@@ -1431,7 +1440,8 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
         from vrtools.arcade.origrev import install_origrev
         check_reserved_blocks()
         install_origrev(out, origrev_address(), lay["hudname"], lay["hudrev"])
-    out = install_title(out)                                        # the attract logo's "Extended"
+    out = install_title(out, exclude=held if shape.entries() != 10 else ())   # the attract logo's "Extended" (M6b: a longer set
+                                                                    # keeps it out of the storm's blocks; the released packs' as before)
     for c in converted:
         if c.far_cells:                                             # Phase 31 (prototype): after every other writer
             out, c.report["far_installed"] = install_far(out, c)

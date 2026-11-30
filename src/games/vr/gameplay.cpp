@@ -573,7 +573,7 @@ void course_chooser::frame(model1 &machine)
 		now = phase == 1 ? screen::direction : phase == 3 ? screen::weather :
 			phase == 0 && machine.camera() == 0x502150 ? screen::course : screen::none;
 	}
-	if (now != m_screen) { m_screen = now; m_age = 0; } else m_age++;
+	if (now != m_screen) { m_screen = now; m_age = 0; m_trim = m_moved = m_stable = 0; } else m_age++;
 	// The wheel is held where the choice is, and the accelerator pressed once the game has read it.
 	// A choice on the right (reverse, rain) counts only after the wheel was at the centre while the
 	// screen was up: measured on a v0.5 pack, 12 frames at the centre are too few and 30 are enough.
@@ -582,7 +582,23 @@ void course_chooser::frame(model1 &machine)
 	constexpr std::array<int, 10> WHEEL{ 61, 76, 91, 106, 120, 135, 150, 165, 180, 195 };
 	int answer = -1;
 	if (m_screen == screen::course && m_choice.course >= 0 && m_choice.course < m_entries) {
-		m_wheel = WHEEL[size_t(m_choice.course + (10 - std::min(m_entries, 10)) / 2)];
+		if (m_entries > 10) {
+			// A longer wheel (docs/ROADMAP.md, M6b) has equal bands over the same travel (select.py,
+			// wheel_values), and narrower ones: the value its formula gives is one band off for some
+			// entries (measured on the 13-entry pack). So the wheel starts there and is then moved
+			// until the game shows the entry asked for (0x501940), and one step more, away from the
+			// band's edge. The accelerator waits until the entry has been the right one for a while.
+			const int shown = machine.read8(0x501940);
+			if (shown == m_choice.course) {
+				if (m_moved) { m_trim += 2 * m_moved; m_moved = 0; }
+				m_stable++;
+			} else {
+				m_stable = 0;
+				if (m_age % 4 == 3) { m_moved = shown < m_choice.course ? 1 : -1; m_trim += 2 * m_moved; }
+			}
+			m_wheel = std::clamp(int(std::lround(128.0 + (-128.0 + 256.0 * (m_choice.course + 0.5) / m_entries) / 1.72)) + m_trim, 54, 202);
+			if (m_stable < 20) m_age = std::min(m_age, COURSE_PRESS_AFTER - 1);   // (the press below waits)
+		} else m_wheel = WHEEL[size_t(m_choice.course + (10 - m_entries) / 2)];
 		answer = 0;
 	} else if (m_screen == screen::direction && m_choice.direction >= 0) answer = m_choice.direction;
 	else if (m_screen == screen::weather && m_choice.weather >= 0) answer = m_choice.weather;

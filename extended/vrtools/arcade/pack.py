@@ -168,7 +168,14 @@ MIXED_MAGIC = b"S-RAM CHECK OK MX\x00"
 MIXED = check(Pack("mixed", (*COURSES[:4], replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(MOUNTAIN_TOP, bank=5, tgp_slot=11),
                              replace(BELTWAY_TOP, bank=4, tgp_slot=12)),
                    magic=MIXED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"), blocks_base=0x300000))
-PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED}
+# The unified pack (docs/ROADMAP.md, M6b step 8): each course of the two discs in one set, 13 entries on the wheel. The Saturn
+# courses are where pack 1 has them. The PS2 courses are as in the mixed pack.
+UNIFIED_MAGIC = b"S-RAM CHECK OK 13\x00"
+UNIFIED = check(Pack("unified", (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(MOUNTAIN_TOP, bank=5, tgp_slot=11),
+                                 replace(BELTWAY_TOP, bank=4, tgp_slot=12)),
+                     menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
+                     blocks_base=0x300000))
+PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED}
 
 
 def _hidden(c, of: int):
@@ -233,7 +240,7 @@ def pack_tunes(pack: Pack, tunes=None):
     from dataclasses import replace
     from vrtools.arcade.weather.tune import Tunes
     tunes = Tunes() if tunes is None else tunes
-    if pack.name == "saturn":
+    if pack.name in ("saturn", "unified"):               # (the unified pack's entries 3 to 9 are pack 1's)
         return tunes
     return replace(tunes, lightning=replace(tunes.lightning, aim_by_entry=()))
 

@@ -230,7 +230,8 @@ BUDGET = 0x5011B0                       # the frame's record budget (budget.BUDG
 MODE = 0x501138                         # the game's mode byte (weather.RAIN_MODES)
 MENU = 0x501940                         # the menu entry 0..9
 LINKED = 0x40DC8C                       # nonzero in linked play
-COURSE_DATA_MORE = (7, 0x1F0000, 0x200000)   # vr-complete (M6b): bank, start, end of the course data's second room (`install`)
+LISTS_MORE = (0x320000, 0x2000)              # vr-complete (M6b): start, size of the entries' lists' second room (`install`)
+COURSE_DATA_MORE = (7, 0x140000, 0x200000)   # vr-complete (M6b): bank, start, end of the course data's second room (`install`)
 BANKREG = 0xE00004                      # (bank << 4) | 1 maps data bank `bank` at the window 0x100000
 XLAT = 0x910000                         # the colour-translation RAM
 HOOK_SITE = 0xFEE144                    # `jsr FF8450[PC]`: the scenery routine, the race scene's last emitter
@@ -897,12 +898,24 @@ def build(rs: RomSet, modules: list[Module], table: list | None = None, test_loa
     for e in range(len(dirs)):
         lists[e] = pos
         pos += len(per_entry[e])
-    if pos > sb.start + sb.size:
+    lists_more = False
+    if pos > sb.start + sb.size and len(parts["program"]) > 0x100000 and slay["common"] + len(common_blob) <= sb.start + sb.size:
+        # vr-complete (docs/ROADMAP.md, M6b): the block in the boot ROM holds the lists of the released packs' entries. A set
+        # with the program ROM's second megabyte keeps the entries' lists there (LISTS_MORE): the stub reaches each list
+        # through its address in the directory, and the program ROM is mapped at each moment.
+        lists_more, pos = True, LISTS_MORE[0]
+        for e in range(len(dirs)):
+            lists[e] = pos
+            pos += len(per_entry[e])
+        if pos > LISTS_MORE[0] + LISTS_MORE[1]:
+            raise PatchError(f"the storm's lists ({pos - LISTS_MORE[0]} bytes) do not fit their second room ({LISTS_MORE[1]})")
+        _put(parts, "program", LISTS_MORE[0], b"".join(per_entry[e] for e in range(len(dirs))))
+    elif pos > sb.start + sb.size:
         raise PatchError(f"the storm stub and its lists ({pos - sb.start} bytes) do not fit their block ({sb.size})")
     stub = code.bytes()
     blob = (stub + b"\xff" * (slay["copydir"] - sb.start - len(stub)) + struct.pack(f"<{len(dirs)}I", *(lists[e] for e in range(len(dirs))))
             + bytes((d.bank << 4) | 1 for d in dirs))
-    blob += b"\xff" * (slay["common"] - sb.start - len(blob)) + common_blob + b"".join(per_entry[e] for e in range(len(dirs)))
+    blob += b"\xff" * (slay["common"] - sb.start - len(blob)) + common_blob + (b"" if lists_more else b"".join(per_entry[e] for e in range(len(dirs))))
     _put(parts, "boot", sb.start, blob)
     hb = Block(HOOK_SITE)
     hb.emit("jsr abs", sb.start)

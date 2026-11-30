@@ -59,7 +59,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			reference->set_analog_input(1, uint8_t(chooser.accelerator() >= 0 ? chooser.accelerator() : phase == 0x14 ? 0xff : 0x30));
 			reference->set_analog_input(2, 0x30);
 			reference->run_frame();
-			if (reference->work_ram() != m.work_ram() || reference->nvram() != m.nvram()) {
+			if (reference->work_ram() != m.work_ram() || reference->nvram() != m.nvram() || reference->nvram_extra() != m.nvram_extra()) {
 				fprintf(stderr, "%s frame %d: the native code and the interpreter differ\n", names[size_t(course)].c_str(), frame);
 				ok = false;
 			}

@@ -624,6 +624,10 @@ hotkey read_inputs(model1 &m, SDL_Gamepad *pads[2], pad_state ps[2], const playe
 
 // A save is used only if it's the right size (a short one, from a power cut mid-write in an old
 // version, would leave the game's backup half old data).
+// The save file of model1::nvram_extra: written only when a game wrote that RAM, so the saves of a
+// game that does not use it are as before.
+constexpr const char *NVRAM_EXTRA_FILE = "nvram_extra.sav";
+
 bool load_blob(const std::string &path, uint8_t *dst, size_t n)
 {
 	FILE *f = fopen(path.c_str(), "rb");
@@ -838,8 +842,11 @@ static bool copy_whole(const std::filesystem::path &from, const std::filesystem:
 // The builder is the Extended project's vrtools (extended/): Python for now, run as a process.
 namespace course_packs {
 
+// The pack with each course of the two discs in one set (docs/ROADMAP.md, M6b): built from the two
+// discs when both other packs are there, with no question to the player.
+inline constexpr const char *UNIFIED = "unified";
 // the packs there are, in the order the game tries them
-inline constexpr const char *NAMES[] = { "saturn", "ps2" };
+inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2" };
 
 std::vector<std::string> built(const std::string &data)
 {
@@ -887,7 +894,39 @@ std::vector<std::string> courses_of(const std::string &data, const std::string &
 // every course. The arcade game itself and each built pack are never locked.
 bool all_built(const std::string &data)
 {
-	return built(data).size() == std::size(NAMES);
+	std::error_code ec;
+	return std::filesystem::is_regular_file(std::filesystem::path(data) / "packs" / UNIFIED / "vr.zip", ec);
+}
+
+// The disc image a pack was last built from, kept as <data folder>/packs/<name>.disc so that the
+// unified pack can be built later with no new question. Empty: not known, or no longer there.
+std::string disc_of(const std::string &data, const std::string &name)
+{
+	std::ifstream in(std::filesystem::path(data) / "packs" / (name + ".disc"));
+	std::string disc;
+	std::getline(in, disc);
+	std::error_code ec;
+	return !disc.empty() && std::filesystem::is_regular_file(disc, ec) ? disc : std::string();
+}
+
+void keep_disc(const std::string &data, const std::string &name, const std::string &disc)
+{
+	std::ofstream out(std::filesystem::path(data) / "packs" / (name + ".disc"));
+	out << disc << "\n";
+}
+
+// True when the unified pack can be built now and is missing or older than one of the two packs.
+bool unified_wanted(const std::string &data)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path packs = fs::path(data) / "packs";
+	const fs::path saturn = packs / "saturn" / "vr.zip", ps2 = packs / "ps2" / "vr.zip", unified = packs / UNIFIED / "vr.zip";
+	if (!fs::is_regular_file(saturn, ec) || !fs::is_regular_file(ps2, ec)) return false;
+	if (disc_of(data, "saturn").empty() || disc_of(data, "ps2").empty()) return false;
+	if (!fs::is_regular_file(unified, ec)) return true;
+	const auto made = fs::last_write_time(unified, ec);
+	return fs::last_write_time(saturn, ec) > made || fs::last_write_time(ps2, ec) > made;
 }
 
 // Where the builder is: VR_BUILDER_PATH, else the source tree's extended/ (a development build),
@@ -997,9 +1036,11 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 {
 	namespace fs = std::filesystem;
 	std::error_code ec;
-	const bool ps2 = name == "ps2";
-	if (!find_pack(name)) { error = "No such course pack: " + name + " (saturn or ps2)."; return false; }
+	const bool ps2 = name == "ps2", unified = name == UNIFIED;   // (the unified pack: `disc` is the Saturn disc)
+	if (!unified && !find_pack(name)) { error = "No such course pack: " + name + " (saturn, ps2 or unified)."; return false; }
 	if (!fs::is_regular_file(disc, ec)) { error = "No such disc image: " + disc; return false; }
+	const std::string ps2_disc = unified ? disc_of(data, "ps2") : std::string();
+	if (unified && ps2_disc.empty()) { error = "The PS2 disc image is not where it was. Add the PS2 courses again."; return false; }
 	const std::string packed = packed_builder();
 	const std::string builder = packed.empty() ? builder_path() : std::string();
 	if (packed.empty() && builder.empty()) { error = "The course builder (vrtools-builder) was not found beside the program."; return false; }
@@ -1025,7 +1066,8 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	SDL_setenv_unsafe("VR_BUILD_CACHE", (fs::path(data) / "packs" / "cache").string().c_str(), 1);
 	std::vector<std::string> words = packed.empty() ? std::vector<std::string>{ python, "-m", "vrtools", "build" } :
 		std::vector<std::string>{ packed, "build" };
-	if (ps2) words.insert(words.end(), { "--pack", "ps2", "--ps2", disc });
+	if (unified) words.insert(words.end(), { "--pack", UNIFIED, "--saturn", disc, "--ps2", ps2_disc });
+	else if (ps2) words.insert(words.end(), { "--pack", "ps2", "--ps2", disc });
 	else words.insert(words.end(), { "--saturn", disc });
 	words.insert(words.end(), { "--roms", roms, "--out", j.work.string() });
 	std::vector<const char *> args;
@@ -1056,6 +1098,7 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 		return false;
 	}
 	j.started = SDL_GetTicks();
+	if (!unified) keep_disc(data, name, disc);
 	fprintf(stderr, "course pack %s: building from %s (its report: %s)\n", name.c_str(), disc.c_str(), j.log.string().c_str());
 	return true;
 }
@@ -1600,6 +1643,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			return true;
 		};
+		// (the runtime's own battery RAM, a course pack's added rankings: only when a game wrote it)
+		load_blob(c.save_dir + "/" + NVRAM_EXTRA_FILE, c.machine.nvram_extra().data(), c.machine.nvram_extra().size());
 		if (!load_save("nvram.sav", c.machine.nvram().data(), c.machine.nvram().size()) ||
 			!load_save(c.machine.real_ioboard() ? "eeprom_93c46.sav" : "eeprom.sav",
 				c.machine.eeprom(), model1::EEPROM_SIZE, true)) return false;
@@ -2288,7 +2333,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	uint64_t pack_refresh = 0;
 	if (course_packs::session.asked) cabinets[0]->config.courses_asked = true;
 	auto pack_title = [](const std::string &name) -> std::string {
-		return name == "saturn" ? "Arcade and Saturn (10 courses)" : name == "ps2" ? "Arcade and PS2 (6 courses)" : "Arcade (3 courses)";
+		return name == course_packs::UNIFIED ? "All courses (13 courses)" :
+			name == "saturn" ? "Arcade and Saturn (10 courses)" : name == "ps2" ? "Arcade and PS2 (6 courses)" : "Arcade (3 courses)";
 	};
 	auto pack_choices = [&] {
 		std::vector<std::string> names{ "arcade" };
@@ -2324,6 +2370,13 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 		}
 	};
+	// The unified pack follows the two packs with no question (the discs are the ones they were built from).
+	auto queue_unified = [&] {
+		if (!has_course_packs || pack_job.running() || !pack_queue.empty() || !course_packs::unified_wanted(data_dir)) return;
+		pack_queue.push_back({ course_packs::UNIFIED, course_packs::disc_of(data_dir, "saturn") });
+		start_next_pack();
+	};
+	queue_unified();
 	std::array<uint64_t, 5> next_picture{};
 	lan_picture_grace lan_picture_wait;
 	bool shape_restart = false;
@@ -3125,12 +3178,51 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			};
 			page.items.push_back(std::move(row));
 		}
-		// the lock rule: the new modes need every pack
+		// The unified pack: built by the program itself from the two packs' discs.
+		{
+			const std::string name = course_packs::UNIFIED;
+			menu_item row{"All courses in one list",
+				"When the Saturn and the PS2 courses are added, the program joins them with the arcade courses in one set of 13. "
+				"It builds this set by itself, while you play. Press Enter to build it again.",
+				[&, name]() -> std::string {
+					if (pack_job.running() && pack_job.name == name) return "Building: " + std::to_string(pack_job.minutes()) + " min";
+					for (const auto &waiting : pack_queue) if (waiting.first == name) return "Waiting";
+					if (course_packs::all_built(data_dir)) return "Added";
+					return course_packs::unified_wanted(data_dir) ? "Not built" : "Press Enter";
+				},
+				{},
+				[&, name] {
+					if (pack_job.running() || !pack_queue.empty()) { join_overlay.toast("A build is running."); return; }
+					const auto built = course_packs::built(data_dir);
+					auto has = [&](const char *pack) { return std::find(built.begin(), built.end(), pack) != built.end(); };
+					if (!has("saturn") || !has("ps2")) { join_overlay.toast("Add the Saturn and the PS2 courses first."); return; }
+					// a pack added by an earlier version has no record of its disc: ask one time
+					for (const course_packs::pack_info &pack : course_packs::PACKS) {
+						if (!course_packs::disc_of(data_dir, pack.name).empty()) continue;
+						const std::string disc = course_packs::pick_disc(pack, cabinets[0]->display->window);
+						if (disc.empty()) return;
+						course_packs::keep_disc(data_dir, pack.name, disc);
+					}
+					pack_queue.push_back({ name, course_packs::disc_of(data_dir, "saturn") });
+					start_next_pack();
+					join_overlay.refresh();
+				}};
+			row.below = [&, name]() -> std::string {
+				if (pack_job.running() && pack_job.name == name) return course_packs::last_progress(pack_job.log);
+				const auto why = pack_errors.find(name);
+				return why == pack_errors.end() ? "" : why->second;
+			};
+			page.items.push_back(std::move(row));
+		}
+		// the lock rule: the new modes need every course, so the unified pack
 		menu_item modes{"Championship and new modes",
-			"Championship and the other new modes use every course. They open when both the Saturn and the PS2 courses are added.",
+			"Championship and the other new modes use every course. They open when both the Saturn and the PS2 courses are added "
+			"and the program has joined them in one list.",
 			[&]() -> std::string {
-				const size_t have = course_packs::built(data_dir).size(), all = std::size(course_packs::NAMES);
-				return have == all ? "Unlocked" : "Locked: " + std::to_string(have) + " of " + std::to_string(all) + " added";
+				if (course_packs::all_built(data_dir)) return "Unlocked";
+				size_t have = 0;
+				for (const std::string &built : course_packs::built(data_dir)) have += built != course_packs::UNIFIED;
+				return have < 2 ? "Locked: " + std::to_string(have) + " of 2 added" : "Locked: the one list is not built yet";
 			},
 			{},
 			[&] {
@@ -3245,6 +3337,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			auto &c = *cabinets[p];
 			const auto nvram = nvram_for_save(p);
 			saver.put(c.save_dir + "/nvram.sav", nvram.data(), nvram.size());
+			if (c.machine.nvram_extra_used())
+				saver.put(c.save_dir + "/" + NVRAM_EXTRA_FILE, c.machine.nvram_extra().data(), c.machine.nvram_extra().size());
 			saver.put(c.save_dir + (c.machine.real_ioboard() ? "/eeprom_93c46.sav" : "/eeprom.sav"),
 					  p == 0 && !lan_saved_eeprom.empty() ? lan_saved_eeprom.data() : c.machine.eeprom(), model1::EEPROM_SIZE);
 			if (!c.sidecar_path.empty()) {
@@ -3263,7 +3357,9 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (!join_overlay.is_open() && lan_saved_eeprom.empty()) c->game->keep_arcade_settings();
 			if (p < cabinet_count) c->config.ctl[0] = bindings[p];
 			const auto nvram = nvram_for_save(p);
-			const bool nv = save_blob(c->save_dir + "/nvram.sav", nvram.data(), nvram.size());
+			const bool nv = save_blob(c->save_dir + "/nvram.sav", nvram.data(), nvram.size()) &&
+				(!c->machine.nvram_extra_used() ||
+				 save_blob(c->save_dir + "/" + NVRAM_EXTRA_FILE, c->machine.nvram_extra().data(), c->machine.nvram_extra().size()));
 			const bool ee = save_blob(c->save_dir + (c->machine.real_ioboard() ? "/eeprom_93c46.sav" : "/eeprom.sav"),
 									  p == 0 && !lan_saved_eeprom.empty() ? lan_saved_eeprom.data() : c->machine.eeprom(), model1::EEPROM_SIZE);
 			const std::string settings_path = p == 0 ? data_dir + "/settings.ini" : c->dir + "/settings.ini";
@@ -4812,13 +4908,18 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			const std::string name = pack_job.name;
 			const int state = course_packs::poll(pack_job, false, error);
 			if (state == 0) tell_variants();   // (the Game page's course list has the new courses at once)
+			const bool unified = name == course_packs::UNIFIED;
+			const std::string title = unified ? "13 courses in one list" : course_packs::find_pack(name)->title;
+			if (state == 0 && unified && cabinets[0]->config.course_pack != "arcade")
+				cabinets[0]->config.course_pack = course_packs::UNIFIED;   // (the next start has them, unless the player chose the arcade set)
 			if (state == 0 && join_overlay.ready())
-				join_overlay.toast(std::string("The ") + course_packs::find_pack(name)->title + " are ready. Choose them in Menu > Courses.", 15);
+				join_overlay.toast("The " + title + " are ready. Choose them in Menu > Courses.", 15);
 			else if (state == 1) {
 				pack_errors[name] = error;
-				if (join_overlay.ready()) join_overlay.toast(std::string("The ") + course_packs::find_pack(name)->title + " were not built. See Menu > Courses.", 15);
+				if (join_overlay.ready()) join_overlay.toast("The " + title + " were not built. See Menu > Courses.", 15);
 			}
 			if (state >= 0) start_next_pack();
+			if (state == 0 && !unified) queue_unified();
 			if (join_overlay.ready() && join_overlay.is_open() && (state >= 0 || now >= pack_refresh)) {
 				join_overlay.refresh();
 				pack_refresh = now + 5000000000ull;
@@ -5329,6 +5430,7 @@ int main(int argc, char **argv)
 		ee_path = save_dir + (m.real_ioboard() ? "/eeprom_93c46.sav" : "/eeprom.sav");
 	if (!replay_mode) {
 		load_blob(nv_path, m.nvram().data(), m.nvram().size());
+		load_blob(save_dir + "/" + NVRAM_EXTRA_FILE, m.nvram_extra().data(), m.nvram_extra().size());
 		if (!load_blob(ee_path, m.eeprom(), model1::EEPROM_SIZE)) {
 			const auto fresh = game_part.new_eeprom(m);   // (no saves yet: a new player's settings)
 			if (fresh.size() == model1::EEPROM_SIZE) memcpy(m.eeprom(), fresh.data(), fresh.size());
@@ -5339,6 +5441,7 @@ int main(int argc, char **argv)
 	auto backup_hash = [&] {
 		uint64_t h = 1469598103934665603ull;
 		for (uint8_t b : m.nvram()) h = (h ^ b) * 1099511628211ull;
+		for (uint8_t b : m.nvram_extra()) h = (h ^ b) * 1099511628211ull;
 		for (size_t i = 0; i < model1::EEPROM_SIZE; i++) h = (h ^ m.eeprom()[i]) * 1099511628211ull;
 		return h;
 	};
@@ -8048,6 +8151,8 @@ int main(int argc, char **argv)
 				const uint64_t h = backup_hash();
 				if (h != saved_hash) {
 					saver.put(nv_path, m.nvram().data(), m.nvram().size());
+					if (m.nvram_extra_used())
+						saver.put(save_dir + "/" + NVRAM_EXTRA_FILE, m.nvram_extra().data(), m.nvram_extra().size());
 					saver.put(ee_path, m.eeprom(), model1::EEPROM_SIZE);
 					saved_hash = h;
 				}
@@ -8130,6 +8235,7 @@ int main(int argc, char **argv)
 	game_part.keep_arcade_settings();
 	saver.finish();   // (an autosave still being written, done before the last save: the same files)
 	save_blob(nv_path, m.nvram().data(), m.nvram().size());
+	if (m.nvram_extra_used()) save_blob(save_dir + "/" + NVRAM_EXTRA_FILE, m.nvram_extra().data(), m.nvram_extra().size());
 	save_blob(ee_path, m.eeprom(), model1::EEPROM_SIZE);
 	save_rank_names(true);
 	if (cfg_dirty) {

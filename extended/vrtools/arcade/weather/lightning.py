@@ -106,6 +106,7 @@ DIM_LEVEL = 6
 SKY_K = (0.40, 0.80, 0.95)              # the flash skies: the grey sky blended toward SKY_WHITE by these
 SKY_WHITE = (31.0, 30.0, 28.0)          # a very slightly warm white (spike 53)
 WHITEOUT_K = 0.85                       # the white-out: the overcast table's output blended toward 255 (spike 51's WASH_K[2])
+AIM_ROOM = 0x1000                       # vr-complete (M6b): kept in the data block for the aim tables, which come after the blobs
 BANDS = (467.0, 633.0)                  # strike_band 1 under the first, 2 under the second, 3 beyond (spec 5.6)
 # ---- the bolt (spike 56/60/62) ---------------------------------------------------------------------------------------------------
 NSH3, BOLT_SEED = 6, 56                 # shapes, each also built mirrored (objects 0..5 as built, 6..11 mirrored)
@@ -1329,6 +1330,10 @@ def module(rs: RomSet, tune: LightningTune, patterns=PATTERNS, fault: tuple = ()
     white = rain.table_bytes(whiteout_table())
     data = bytearray(white)
     course_at, placed = {}, {}
+    # vr-complete (docs/ROADMAP.md, M6b): the block holds the released packs' courses. In a set with the data banks 4 to 7, a
+    # course whose blob does not fit is the carrier's to store as that entry's course data (`Module.course_data`: the carrier
+    # has a second room in bank 7), copied to the same place of the module's data as the others.
+    more, MORE, long_data = {}, "more", len(rs.data) > 0x400000
     metro = rain.metropolis_entry(rs)
     for e in range(nent):
         bank, src, n, cols = rain.course_sky(rs, e)
@@ -1343,7 +1348,14 @@ def module(rs: RomSet, tune: LightningTune, patterns=PATTERNS, fault: tuple = ()
         blob = course_blob(skies, g)
         at = carrier.shared_with(e, blob, copies, placed)    # Phase 90 (pack 2): a hidden entry of the plan shares its course's blob
         if at is not None:
-            course_at[e] = at
+            if at == MORE:
+                more[e] = blob
+            else:
+                course_at[e] = at
+            continue
+        if long_data and len(data) + len(blob) > dblk.size - AIM_ROOM:
+            more[e] = blob
+            placed[e] = (blob, MORE)
             continue
         course_at[e] = (dblk.start + len(data), len(blob))
         placed[e] = (blob, course_at[e])
@@ -1360,7 +1372,7 @@ def module(rs: RomSet, tune: LightningTune, patterns=PATTERNS, fault: tuple = ()
         raise PatchError(f"the lightning's data ({len(data)} bytes) do not fit their block ({dblk.size})")
 
     def course_copies(e):
-        out = {"course": (3, *course_at[e])}
+        out = {"course": (3, *course_at[e])} if e in course_at else {}
         if e in aim_at:
             out[carrier.TABLE_COPY + "dirs"] = (3, *aim_at[e])
         return out
@@ -1368,6 +1380,7 @@ def module(rs: RomSet, tune: LightningTune, patterns=PATTERNS, fault: tuple = ()
         name="lightning", code=lambda lay: Lightning(lay, k, tune, fault, measure).block(), cells=cells(),
         tables=(("patterns", pattern_table(patterns)), ("dirs", dtab), ("turns", jt), ("bolts", struct.pack(f"<{len(words)}I", *words))),
         course_copies=course_copies, copies=(("whiteout", (3, dblk.start, len(white))),),
+        course_data=(lambda e: {"course": more[e]} if e in more else {}) if more else None,
         rom=(("lightning objects", packed), ("lightning colours", struct.pack("<8H", *(key_colour_words(rs) if measure else bolt_colour_words(rs)))),
              ("lightning data", bytes(data))),
         frame="frame", release="release")

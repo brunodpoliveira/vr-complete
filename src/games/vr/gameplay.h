@@ -78,6 +78,7 @@ public:
 private:
 	course_choice m_choice;
 	int m_entries = 0, m_age = 0, m_wheel = -1, m_accelerator = -1;
+	int m_trim = 0, m_moved = 0, m_stable = 0;   // a wheel of more than ten entries: see frame()
 	screen m_screen = screen::none;
 	uint64_t m_frame = ~uint64_t(0);
 };

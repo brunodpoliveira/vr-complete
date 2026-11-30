@@ -19,6 +19,7 @@ model1::model1(regions &&r)
 	: m_regions(std::move(r))
 	, m_maincpu(*this, 0xfffffff0)
 	, m_ram_a(0x10000, 0xff)                 // MAME: NVRAM default all 1s (VF's rankings need it)
+	, m_ram_x(0x2000, 0xff)
 	, m_ram_b(0x40000, 0)
 	, m_display_list0_ram(0x8000), m_display_list1_ram(0x8000)
 	, m_paletteram16_ram(0x2000), m_color_xlat_ram(0x6000)
@@ -110,6 +111,7 @@ bool model1::save_simulation_state(simulation_state &saved) const
 	saved.tgp_cycles = m_tgp_cycles;
 	saved.cpu_owed = m_cpu_owed;
 	saved.ram_a = m_ram_a;
+	saved.ram_x = m_ram_x;
 	saved.ram_b = m_ram_b;
 	saved.display_list0 = m_display_list0_ram;
 	saved.display_list1 = m_display_list1_ram;
@@ -184,6 +186,7 @@ bool model1::load_simulation_state(const simulation_state &saved)
 		saved.copro_ram.size() != 0x8000) return false;
 
 	std::copy(saved.ram_a.begin(), saved.ram_a.end(), m_ram_a.begin());
+	if (saved.ram_x.size() == m_ram_x.size()) m_ram_x = saved.ram_x;
 	std::copy(saved.ram_b.begin(), saved.ram_b.end(), m_ram_b.begin());
 	std::copy(saved.display_list0.begin(), saved.display_list0.end(), m_display_list0_ram.begin());
 	std::copy(saved.display_list1.begin(), saved.display_list1.end(), m_display_list1_ram.begin());
@@ -622,6 +625,7 @@ uint16_t model1::bus_read16(uint32_t a)
 	case 0xf: return a >= 0xf80000 ? rd(rom + a) : 0xffff;              // ROM0
 	}
 	if (a >= 0x400000 && a < 0x410000) return rd(&m_ram_a[a - 0x400000]);
+	if (a >= 0x410000 && a < 0x412000) return rd(&m_ram_x[a - 0x410000]);
 	if (a >= 0x500000 && a < 0x540000) return rd(&m_ram_b[a - 0x500000]);
 	if (a >= 0x600000 && a < 0x610000) return m_display_list0[(a - 0x600000) >> 1];
 	if (a >= 0x610000 && a < 0x620000) return m_display_list1[(a - 0x610000) >> 1];
@@ -668,6 +672,7 @@ void model1::bus_write16(uint32_t a, uint16_t v, uint16_t mask)
 	};
 	auto combine = [&](uint16_t &d) { d = (d & ~mask) | (v & mask); };
 	if (a >= 0x400000 && a < 0x410000) { wr(&m_ram_a[a - 0x400000]); return; }
+	if (a >= 0x410000 && a < 0x412000) { wr(&m_ram_x[a - 0x410000]); return; }
 	if (a >= 0x500000 && a < 0x540000) {
 		wr(&m_ram_b[a - 0x500000]);
 		if (a == m_gameplay.work_ram_watch && m_gameplay.work_ram_written) m_gameplay.work_ram_written(mask);

@@ -61,7 +61,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from vrtools.arcade import dirgfx
+from vrtools.arcade import dirgfx, shape
 from vrtools.arcade.course import DIRECTION_RAM
 from vrtools.arcade.hudname import ATTR as HUD_ATTR, PRINTER as HUD_PRINTER
 from vrtools.arcade.origpic import A_HOME, FIRST_WAIT, ORIGINALS_BELOW
@@ -344,9 +344,9 @@ def build_data(rs: RomSet, lay: dict[str, int]) -> tuple[dict[str, Blob], list[s
         return _piece(at.get("piece_conv", 0), phases, [[grey], [normal], [grey], [normal]],
                       (tile_address(2, PIC_ROW, PIC_COLS[0]), tile_address(2, PIC_ROW, PIC_COLS[1]), 0, 0, 0, 0, 0, 0))
     add("piece_conv", conv_piece)
-    pieces = ["piece_conv"] * 10
+    pieces = ["piece_conv"] * shape.entries()
     sp = select_palette(rs)
-    pictures = [_u32(rs, lay["pictures"] + 4 * k) for k in range(10)]
+    pictures = [_u32(rs, lay["pictures"] + 4 * k) for k in range(shape.entries())]
     a_dst = [0x900000 + 32 * (A_HOME[k] >> 7) for k in range(ORIGINALS)]
     a_src = [sp["ptr"] + 8 + (a_dst[k] - sp["dst"]) for k in range(ORIGINALS)]     # each art's A palettes, normal (bank 0)
     starts = [{k: _boot_u32(rs, ad + 4 * art) for k, ad in START_TABLES.items()} for art in range(ORIGINALS)]
@@ -402,7 +402,7 @@ def build_data(rs: RomSet, lay: dict[str, int]) -> tuple[dict[str, Blob], list[s
     addrs = struct.unpack_from(f"<{2 * ORIGINALS_BELOW}I", rs.program, tab - V60_PROGRAM)
     draw_at, lock_at = addrs[:ORIGINALS_BELOW], addrs[ORIGINALS_BELOW:]
     add("dpiece_conv", lambda at: struct.pack("<8I", *[at.get("dpiece_conv", 0) + 32] * 8) + bytes(4))
-    dpieces = ["dpiece_conv"] * 10
+    dpieces = ["dpiece_conv"] * shape.entries()
     for art in range(ORIGINALS):
         if pictures[art] == 0:
             continue
@@ -436,8 +436,8 @@ class Inputs:
     orows: int
     osel: int
     hudorig: int
-    pieces: tuple[int, ...] = field(default=(0,) * 10)
-    dpieces: tuple[int, ...] = field(default=(0,) * 10)
+    pieces: tuple[int, ...] = field(default_factory=lambda: (0,) * shape.entries())     # (vr-complete, M6b: a word for each
+    dpieces: tuple[int, ...] = field(default_factory=lambda: (0,) * shape.entries())    # entry of the set in the build)
 
     @staticmethod
     def placeholder() -> "Inputs":
@@ -766,8 +766,8 @@ def routines(base: int, lay: dict[str, int], inputs: Inputs, tune: ScreenTune = 
     out["wxsides"] = b"".join(struct.pack("<2f", *s) for s in SIDES)
     t = _text(tune)
     out["wxtext"] = t + bytes((-len(t)) % 4)
-    out["wxpieces"] = struct.pack("<10I", *inputs.pieces)
-    out["wxdpieces"] = struct.pack("<10I", *inputs.dpieces)
+    out["wxpieces"] = struct.pack(f"<{shape.entries()}I", *inputs.pieces)
+    out["wxdpieces"] = struct.pack(f"<{shape.entries()}I", *inputs.dpieces)
     assert tuple(out) == ROUTINES + TABLES
     return out
 

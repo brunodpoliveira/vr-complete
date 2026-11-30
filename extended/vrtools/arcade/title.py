@@ -113,16 +113,18 @@ def boot_uploads(rs: RomSet) -> list[tuple[int, int, int]]:
         off += 8
 
 
-def _free_bank0_run(rs: RomSet, size: int) -> int:
-    """A 16-aligned bank-0 offset with `size` erased (0xff) bytes, 16 bytes clear of anything before it."""
+def _free_bank0_run(rs: RomSet, size: int, exclude=()) -> int:
+    """A 16-aligned bank-0 offset with `size` erased (0xff) bytes, 16 bytes clear of anything before it. `exclude` (vr-complete,
+    M6b): (start, size) spans it must not take (the storm's blocks, placed later; with more than ten entries the pictures fill
+    the earlier runs, and the first run left is the one that holds a storm block)."""
     from vrtools.arcade.picture import free_runs
-    for at, n in free_runs(rs, [], min_size=size):
+    for at, n in free_runs(rs, list(exclude), min_size=size):
         if at < BANK0 + 0x100000 and n >= size:
             return at - BANK0
     raise PatchError(f"no free run of {size} bytes in bank 0 for the title lettering")
 
 
-def install_title(rs: RomSet) -> RomSet:
+def install_title(rs: RomSet, exclude=()) -> RomSet:
     """A copy of `rs` whose attract logo says "Extended" under "Racing". PatchError when the set's logo or boot list
     is not the one this was drawn for."""
     base, mode, rows, cols = struct.unpack_from("<HHII", rs.program, LOWER_MAP - 0x200000)
@@ -157,12 +159,12 @@ def install_title(rs: RomSet) -> RomSet:
 
     out = dataclasses.replace(rs)
     blob = struct.pack("<I", len(chars)) + b"".join(chars)
-    at = _free_bank0_run(out, len(blob))
+    at = _free_bank0_run(out, len(blob), exclude)
     write_data(out, at, blob)
     old = _boot_list(rs)
     pairs = rs.data[old:old + 8 * len(uploads)] + struct.pack("<2I", BANK0 + at, CHAR_RAM + FREE_CHARS[0] * 32)
     new_list = pairs + bytes(8)                                                # src 0 ends the list
-    lst = _free_bank0_run(out, len(new_list))
+    lst = _free_bank0_run(out, len(new_list), exclude)
     write_data(out, lst, new_list)
     write_data(out, _boot_entry(rs), struct.pack("<I", BANK0 + lst))
     from vrtools.arcade.codepatch import patch_span

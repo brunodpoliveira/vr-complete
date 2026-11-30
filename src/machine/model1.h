@@ -58,7 +58,7 @@ public:
 		uint64_t frame = 0, tgp_cycles = 0;
 		int scanline = 0;
 		double cpu_owed = 0;
-		std::vector<uint8_t> ram_a, ram_b;
+		std::vector<uint8_t> ram_a, ram_b, ram_x;
 		std::vector<uint16_t> display_list0, display_list1, palette, colour_xlat, tgp_ram;
 		std::vector<uint32_t> poly_ram, copro_ram;
 		segas24_tile::memory_state tile_memory;
@@ -183,6 +183,11 @@ public:
 	// Battery-backed RAM (0x400000-0x40ffff) and the I/O board's EEPROM (the real board's 93C46,
 	// or the stand-in's image in the dual-port RAM at 0x100-0x17f).
 	std::vector<uint8_t> &nvram() { return m_ram_a; }
+	// Battery RAM of the runtime's own at 410000-411fff, where the board has nothing: a course pack
+	// with more than ten entries keeps the best times of the added courses there (docs/ROADMAP.md,
+	// M6b step 6; extended/vrtools/arcade/ranking.py, EXTRA_RAM). All 0xff until a game writes it.
+	std::vector<uint8_t> &nvram_extra() { return m_ram_x; }
+	bool nvram_extra_used() const { for (uint8_t b : m_ram_x) if (b != 0xff) return true; return false; }
 	std::vector<uint8_t> &work_ram() { return m_ram_b; }   // 500000-53ffff
 	uint16_t tile_word(uint32_t o) const { return m_tiles.tile_r(o); }   // 700000 + 2*o
 	// For the games' own code (src/games): their ROM patches, tiles, characters, colours, state
@@ -852,6 +857,7 @@ private:
 
 	// Memory
 	std::vector<uint8_t> m_ram_a;      // 400000-40ffff (battery-backed)
+	std::vector<uint8_t> m_ram_x;      // 410000-411fff (the runtime's own, battery-backed: nvram_extra)
 	std::vector<uint8_t> m_ram_b;      // 500000-53ffff
 	std::vector<uint16_t> m_display_list0_ram, m_display_list1_ram;
 	uint64_t m_list_written[2] = { ~0ull, ~0ull };   // the game frame each display list was last written in

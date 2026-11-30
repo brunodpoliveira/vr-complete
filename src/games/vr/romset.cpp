@@ -115,9 +115,23 @@ const auto PACK_ROMS = [] {
 	return roms;
 }();
 
-// The directory the builder writes: ten 64-byte records, the course's name at +28 (the wheel of a
-// pack with fewer courses repeats its last entry). The arcade's own three always come first.
-constexpr size_t PACK_DIRECTORY = 0x278d70 + 10 * 24;
+// The directory the builder writes at 0x278d70: for each entry a select record of 24 bytes, then for
+// each entry a load record of 64 bytes, the course's name at +28 (the wheel of a pack with fewer
+// courses repeats its last entry). The arcade's own three always come first. A released pack has
+// ten entries; a pack with more (docs/ROADMAP.md, M6b) has up to PACK_ENTRIES_MOST, and the place
+// of the first load record shows the count: only there is the first name "BIG FOREST".
+constexpr size_t PACK_SELECT = 0x278d70;
+constexpr size_t PACK_ENTRIES_MOST = 15;
+
+size_t pack_entries(const std::vector<uint8_t> &maincpu)
+{
+	static constexpr char FIRST[] = "BIG FOREST";
+	for (size_t entries = 10; entries <= PACK_ENTRIES_MOST; entries++) {
+		const size_t load = PACK_SELECT + entries * 24;
+		if (maincpu.size() >= load + entries * 64 && !std::memcmp(maincpu.data() + load + 28, FIRST, sizeof FIRST)) return entries;
+	}
+	return 0;
+}
 
 bool validate_pack(const model1::regions &regions, std::string &error)
 {
@@ -157,10 +171,11 @@ std::vector<std::string> course_pack_names(const model1::regions &regions)
 std::vector<std::string> course_pack_names(const std::vector<uint8_t> &maincpu)
 {
 	std::vector<std::string> names;
-	if (maincpu.size() < PACK_DIRECTORY + 10 * 64) return names;
+	const size_t entries = pack_entries(maincpu);
+	if (!entries) return names;
 	static constexpr const char *ARCADE[] = { "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" };
-	for (size_t i = 0; i < 10; i++) {
-		const uint8_t *record = maincpu.data() + PACK_DIRECTORY + i * 64;
+	for (size_t i = 0; i < entries; i++) {
+		const uint8_t *record = maincpu.data() + PACK_SELECT + entries * 24 + i * 64;
 		if (record[0] < 1 || record[0] > 7) return {};          // its data bank (4 to 7: a pack with vrx-data.bin)
 		std::string name;
 		for (size_t c = 28; c < 64 && record[c]; c++) {

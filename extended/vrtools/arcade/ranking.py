@@ -156,6 +156,46 @@ REVERSE_IDS = len(REVERSE_TABLES) + len(ORIG_REVERSE_TABLES)   # ids 10..19
 IDS = COURSES + REVERSE_IDS                        # the setter's arrays: ranking ids 0..19
 
 
+# vr-complete (docs/ROADMAP.md, M6b step 6): the battery RAM of the board has room for the released packs' tables only (seven
+# tables of 24 entries, seven of 4, their slots). A set with more than 10 entries keeps the tables of its entries 10 and up in the
+# runtime's own battery RAM, 0x410000..0x411fff: the board has nothing there, the game never reads or writes it, and the runtime
+# saves it beside the board's (src/machine/model1.h, `nvram_extra`). MAME does not have it. Its layout, for up to five entries:
+EXTRA_RAM = 0x410000
+EXTRA_ENTRIES = 5
+EXTRA_TABLES = EXTRA_RAM                                             # five tables of 24 entries
+EXTRA_REVERSE_TABLES = EXTRA_TABLES + EXTRA_ENTRIES * TABLE_BYTES    # five tables of SHORT_ENTRIES
+EXTRA_SLOTS = EXTRA_REVERSE_TABLES + EXTRA_ENTRIES * 24 * SHORT_ENTRIES    # five slot words
+EXTRA_REVERSE_SLOTS = EXTRA_SLOTS + 4 * EXTRA_ENTRIES                # five slot words
+EXTRA_END = EXTRA_REVERSE_SLOTS + 4 * EXTRA_ENTRIES
+
+
+def _extra() -> int:
+    """The entries past the released packs' ten, whose tables are in the runtime's battery RAM."""
+    n = shape.entries() - COURSES
+    if n > EXTRA_ENTRIES:
+        raise PatchError(f"a set of {shape.entries()} entries: the rankings have tables for {COURSES + EXTRA_ENTRIES} at most")
+    return max(0, n)
+
+
+def new_tables() -> tuple[int, ...]:
+    """NEW_TABLES for the set in the build: the table of each entry from 3 up."""
+    return NEW_TABLES + tuple(EXTRA_TABLES + TABLE_BYTES * k for k in range(_extra()))
+
+
+def new_slot(entry: int) -> int:
+    """The slot word of entry `entry` (3 and up)."""
+    return NEW_SLOTS + 4 * entry if entry < COURSES else EXTRA_SLOTS + 4 * (entry - COURSES)
+
+
+def reverse_tables() -> tuple[int, ...]:
+    """REVERSE_TABLES for the set in the build: the reverse table of each entry from 3 up."""
+    return REVERSE_TABLES + tuple(EXTRA_REVERSE_TABLES + 24 * SHORT_ENTRIES * k for k in range(_extra()))
+
+
+def reverse_slots() -> list[int]:
+    return [REVERSE_SLOTS + 4 * k for k in range(len(REVERSE_TABLES))] + [EXTRA_REVERSE_SLOTS + 4 * k for k in range(_extra())]
+
+
 def orig_reverse_shift() -> int:
     """vr-complete (M6b): ORIG_REVERSE_SHIFT for the set in the build (`shape`): the ranking ids of the originals' reverse tables
     come after the entries' ids and the new courses' reverse ids."""
@@ -422,7 +462,7 @@ def _routines(lay: dict[str, int], bases: list[int], slots: list[int]) -> dict[s
     setter = _setter(lay).bytes()
     b = Block(lay["slot_init"])
     b.emit("push reg", "r0"); b.emit("push reg", "r1")
-    for k, table in enumerate(NEW_TABLES):                                    # the new entries' +0xc word: -1 as the originals'
+    for k, table in enumerate(new_tables()):                                  # the new entries' +0xc word: -1 as the originals'
         b.emit("mov.w imm,reg", table + 0xC, "r1")                            # (a fresh battery RAM is 0xff there already)
         b.emit("mov.w imm,reg", TABLE_BYTES // 24, "r0")
         b.label(f"fill{k}")
@@ -532,8 +572,8 @@ def _routines(lay: dict[str, int], bases: list[int], slots: list[int]) -> dict[s
         b.emit("rsr")
         return b.bytes()
 
-    revinit = tables(lay["revinit"], 0, len(REVERSE_TABLES), REVERSE_TAG_BYTES, REVERSE_TAG)
-    originit = tables(lay["originit"], len(REVERSE_TABLES), reverse_id_count(), ORIG_TAG_BYTES, ORIG_TAG)
+    revinit = tables(lay["revinit"], 0, len(reverse_tables()), REVERSE_TAG_BYTES, REVERSE_TAG)
+    originit = tables(lay["originit"], len(reverse_tables()), reverse_id_count(), ORIG_TAG_BYTES, ORIG_TAG)
     b = Block(lay["revtag"])                                                  # TAG_SITE: the reverse block made once, then the
     b.emit("cmp.w imm,abs", struct.unpack("<I", REVERSE_TAG_BYTES)[0], REVERSE_TAG)   # instruction replaced (absolute)
     b.branch("be", "made")
@@ -579,7 +619,7 @@ def _arrays(rs: RomSet, d) -> dict[str, list[int]]:
             out["records"].append(boot(TIME_TABLES[0] + 4 * r)); out["records_oper"].append(boot(TIME_TABLES[1] + 4 * r))
         else:
             e = d[r]
-            out["bases"].append(NEW_TABLES[r - 3]); out["slots"].append(NEW_SLOTS + 4 * r)
+            out["bases"].append(new_tables()[r - 3]); out["slots"].append(new_slot(r))
             if e.race:
                 out["counts"].append(e.race + CHECKPOINTS_OFFSET)
                 out["records"].append(e.race); out["records_oper"].append(e.race + 16)
@@ -594,8 +634,8 @@ def ranking_image(rs: RomSet, d, base: int, magic: bytes | None = None) -> bytes
     """The image at `base` in the program ROM: the arrays, the pairs, the magic, the groups, the titles and the routines."""
     lay = ranking_layout(base)
     arr = _arrays(rs, d)
-    reverse = {"bases": REVERSE_TABLES + ORIG_REVERSE_TABLES,                                                   # ids 10..16, 17..19
-               "slots": [REVERSE_SLOTS + 4 * k for k in range(len(REVERSE_TABLES))] + [ORIG_REVERSE_SLOTS + 4 * r for r in range(3)]}
+    reverse = {"bases": reverse_tables() + ORIG_REVERSE_TABLES,                                                 # ids 10..16, 17..19
+               "slots": reverse_slots() + [ORIG_REVERSE_SLOTS + 4 * r for r in range(3)]}
     img = b"".join(struct.pack(f"<{id_count()}I", *arr[k], *reverse[k]) for k in ("bases", "slots"))
     img += b"".join(struct.pack(f"<{shape.entries()}I", *arr[k]) for k in ("counts", "records", "records_oper"))
     img += b"".join(struct.pack("<II", DEFAULT_NAMES, b) for b in arr["bases"])
