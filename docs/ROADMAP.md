@@ -477,6 +477,18 @@ Windows, 2026-11-30: the Windows builder and the Windows package compile with th
 
 Not known yet for a course: its exact scale, its scenery objects, the road data for the physics, the lines of the other drivers, the start places and the checkpoints. Not known for the cars: the real handling values.
 
+## Stretch goals from the project owner (2026-11-30, not for now)
+
+The project owner gave this list on 2026-11-30 and said: "none of that is for now". No work starts on these before he says so.
+
+| Goal | His words | What exists today |
+| --- | --- | --- |
+| More opponents | "edit how many opponents on track (to add up to 40)" | The arcade program has 16 car records. Each feature of this project reads 16. |
+| Full racing rules | "full racing rules (yellow flags, etc)" | Nothing. |
+| Championship saves | "champioship saves (points, relody, team etc stays when you choose to resume)" | The cup and its points, and the RELODY opinions, are in the settings file and stay. There are no teams and no save slots. |
+| Names for the opponents | "names for the opponents that'll appear in..." (the message ends there) | The drivers are "Driver 2" to "Driver 16". Ask him where the names must appear. |
+| On-screen timings | "on-screen timings" | The arcade lap time and total time only. |
+
 ## Rules for this repository
 
 - No game data in the repository. The builder and the program read the player's own files.
