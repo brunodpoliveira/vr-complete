@@ -238,7 +238,9 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
     report = check_inputs(roms, saturn, out, saturn_plans)
     lines = list(report.lines)
     ok = report.ok
-    if ps2 is None:
+    if not any(isinstance(p, packs.Ps2Plan) and not isinstance(p, packs.PlainPlan) for p in plan.slots):
+        pass                                                         # (vr-complete, M11: a pack with no course of the PS2 disc)
+    elif ps2 is None:
         ok, lines = False, lines + ["problem: the PS2 courses' set needs the PS2 disc (--ps2 or $VR_PS2_DISC)"]
     else:
         problems, notes = packs.check_ps2(ps2, plan)
@@ -358,7 +360,7 @@ def _paths(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple[P
     roms = args.roms or config.rom_dir()
     saturn = args.saturn or config.saturn_cue()
     out = args.out or config._env_path("VR_OUT") or Path.cwd() / "out"
-    ps2 = getattr(args, "pack", "saturn") in ("ps2", "deluxe-test")   # these sets read no Saturn disc
+    ps2 = getattr(args, "pack", "saturn") in ("ps2", "deluxe-test", "custom")   # these sets read no Saturn disc
     missing = [n for n, v in (("--roms (VR_ROMDIR)", roms),) + ((("--saturn (VR_SATURN_CUE)", saturn),) if not ps2 else ())
                if v is None]
     if missing:
@@ -379,7 +381,9 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument("--roms", type=Path, help="directory with vr.zip, model1io.zip, m1comm.zip (default: $VR_ROMDIR)")
         s.add_argument("--saturn", type=Path, help="the Saturn courses' set only: the Saturn 'Virtua Racing (Europe).cue', its "
                                                    ".bin beside it (default: $VR_SATURN_CUE)")
-        s.add_argument("--pack", choices=("saturn", "ps2", "mixed", "unified", "deluxe-test"), default="saturn",
+        s.add_argument("--custom", type=Path, help="the custom pack only (--pack custom): the folder with the custom tracks, a "
+                                                   "folder for each track (docs/CUSTOM-TRACKS.md)")
+        s.add_argument("--pack", choices=("saturn", "ps2", "mixed", "unified", "deluxe-test", "custom"), default="saturn",
                        help="which set: saturn (the Saturn courses' set, the default) or ps2 (the PS2 courses' set: Island, "
                             "Mountain and Beltway with the arcade's three; needs --ps2, not --saturn)")
         s.add_argument("--ps2", type=Path, help="the PS2 courses' set only: the PS2 disc 'Sega Ages 2500 Series Vol. 8: Virtua "
@@ -407,6 +411,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if getattr(args, "deluxe", None):                          # vr-complete (M13): the car step of the build reads it
         os.environ["VR_DELUXE_ROM"] = str(args.deluxe)
+    if getattr(args, "pack", "saturn") == "custom":             # vr-complete (M11): the plan comes from the folder of tracks
+        from vrtools.arcade import pack as packs
+        if not args.custom:
+            parser.error("--pack custom needs --custom FOLDER, the folder with the custom tracks")
+        try:
+            packs.PACKS["custom"] = packs.custom_pack(args.custom)
+        except packs.PackError as e:
+            print(f"build failed: {e}")                         # (as each other reason of a build that cannot start)
+            return 2
     roms, saturn, out = _paths(args, parser)
     if args.command == "check" and args.pack != "saturn":
         from vrtools.arcade import pack as packs

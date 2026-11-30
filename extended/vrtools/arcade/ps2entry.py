@@ -264,9 +264,12 @@ def reverse_pit_of(conv):
     return reverse_pit_in(conv.collision, conv.centreline, conv.pit.line, polys, conv.pit_quad, conv.pit.box, conv.lanes)
 
 
-def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None) -> tuple[RomSet, T.Converted]:
+def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None,
+                       avoid: frozenset[int] = frozenset()) -> tuple[RomSet, T.Converted]:
     """The PS2 course `course` (a `vrtools.ps2.course.Ps2Course`) into slot `k` (tile table, race blob and spawn list k) as the plan
-    says; `gantry_list`: the start gantry's list for the spawn list (None: the host's own). Returns the set and the Converted."""
+    says; `gantry_list`: the start gantry's list for the spawn list (None: the host's own). Returns the set and the Converted.
+    `avoid` (vr-complete, M11): the header addresses of the courses before, which the header of this course does not take: two
+    copies of one bank have the same free runs (`blob.place_blob`, `tencourse.check_backdrop_markers`)."""
     host = T.HOST_OF_BANK[plan.bank]
     frame = PC.Frame.for_host(rs, host)
     if hasattr(course, "arcade_frame"):                  # vr-complete (M13): a 32X course has its own place on the map
@@ -287,7 +290,8 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     out, image = T.place_blob(out, plan.bank, lambda b: T.encode_panorama(pano, b)[0])
     blob, gfx_dir = T.encode_panorama(pano, image)
     brep["bytes"] = len(blob)
-    out, base = T.place_blob(out, plan.bank, lambda b: T.build_course_blob(out, host, tables, cell_map, col.surface, b, gfx_dir))
+    out, base = T.place_blob(out, plan.bank, lambda b: T.build_course_blob(out, host, tables, cell_map, col.surface, b, gfx_dir),
+                             avoid=avoid)
     T.write_tile_table(out, tile_table)
     cps = gate_checkpoints(conv.gates, len(cl))
     picture = course_picture(None, lap, None, None, faces=PC.picture_faces(course, frame), sea=PC.is_water)

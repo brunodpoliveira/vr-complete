@@ -69,10 +69,21 @@ class Ps2Plan:
 
 
 @dataclass(frozen=True)
-class DeluxePlan(Ps2Plan):
-    """vr-complete (docs/ROADMAP.md, M13): a course of the 32X ROM of Virtua Racing Deluxe, converted through the PS2 course
-    path. `source` is its name in `deluxe32x.COURSES`. `index` is not used. The ROM is the file that VR_DELUXE_ROM names."""
+class PlainPlan(Ps2Plan):
+    """vr-complete: a course that is not on the PS2 disc and goes through the PS2 course path (`coursekit.make_course`
+    makes its source). `source` says where it comes from. `index` is not used."""
     source: str = ""
+
+
+@dataclass(frozen=True)
+class DeluxePlan(PlainPlan):
+    """vr-complete (docs/ROADMAP.md, M13): a course of the 32X ROM of Virtua Racing Deluxe. `source` is its name in
+    `deluxe32x.COURSES`. The ROM is the file that VR_DELUXE_ROM names."""
+
+
+@dataclass(frozen=True)
+class CustomPlan(PlainPlan):
+    """vr-complete (docs/ROADMAP.md, M11): a custom track of the player. `source` is its folder (`custom.course_source`)."""
 
 
 @dataclass(frozen=True)
@@ -205,6 +216,51 @@ UNIFIED_DELUXE = check(Pack("unified", (*UNIFIED_COURSES, replace(HIGHLAND, bank
 PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
 
 
+# vr-complete (docs/ROADMAP.md, M11): the custom pack. It has the three arcade courses and the custom tracks of a folder,
+# one track for each folder in it that has a track.obj, in the order of the folder names. It is a set of the program of
+# this project, as the unified pack: its courses are in the copies of the data banks, and a linked race votes for them.
+CUSTOM_MAGIC = b"S-RAM CHECK OK CU\x00"
+CUSTOM_MOST = shape.MOST - shape.ORIGINALS            # 12: the TGP has slots for 12 new courses
+CUSTOM_BANKS = {0: (4, 7), 1: (5,), 2: (6,)}          # for each host (0 Bay Bridge, 1 Acropolis, 2 Big Forest): its bank copies
+
+
+def custom_tracks(folder) -> list:
+    """The track folders in `folder`, in the order of their names."""
+    from pathlib import Path
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise PackError(f"custom: {folder} is not a folder")
+    return sorted(d for d in folder.iterdir() if d.is_dir() and (d / "track.obj").is_file())
+
+
+def custom_pack(folder) -> Pack:
+    """The plan of the custom pack for the tracks in `folder`. PackError when the folder has no track or too many, or when
+    the settings of a track cannot be read."""
+    from vrtools import custom
+    tracks = custom_tracks(folder)
+    if not tracks:
+        raise PackError(f"custom: {folder} has no track. A track is a folder with a track.obj in it (docs/CUSTOM-TRACKS.md)")
+    if len(tracks) > CUSTOM_MOST:
+        raise PackError(f"custom: {folder} has {len(tracks)} tracks, and a pack has room for {CUSTOM_MOST}")
+    slots, used = [], {host: 0 for host in CUSTOM_BANKS}
+    for k, path in enumerate(tracks):
+        try:
+            t = custom.read_settings(path)
+        except (OSError, custom.CustomError) as e:
+            raise PackError(f"custom: {e}") from None
+        banks = CUSTOM_BANKS[t.host]
+        bank = banks[used[t.host] % len(banks)]
+        used[t.host] += 1
+        slots.append(CustomPlan(0, t.name, bank, 3 + k, t.host, t.level, laps=t.laps, source=str(path), tiers=DELUXE_TIERS,
+                                frame_records=6500, poly_budget=930000,
+                                **({"reverse_pairs": BANK_ONE_PAIRS, "reverse_grid": BANK_ONE_GRID} if t.host == 0 else {})))
+    # (a set has seven new entries or more. A hidden entry copies the last track: the program finds the end of the wheel
+    # at the first name that comes two times, `course_pack_names` in src/games/vr/romset.cpp)
+    slots += [Hidden(len(tracks) - 1)] * max(0, NEW_COURSES - len(slots))
+    return check(Pack("custom", tuple(slots), menu=3 + len(tracks), magic=CUSTOM_MAGIC, reserve_weather=True,
+                      room=("polygons", "copro", "program", "data"), blocks_base=0x300000, link_vote=True))
+
+
 def _hidden(c, of: int):
     """A Converted for a hidden slot: slot `of`'s entry (its tables, tile table, race blob and spawn list) under `hidden`, without
     a reverse variant or far copies of its own."""
@@ -257,6 +313,18 @@ def build_pack(rs, pack: Pack, ps2_disc=None, saturn_cue=None):
                 raise PackError(f"{pack.name}: {p.name} cannot be read from the 32X ROM: {e}") from None
             out, c = convert_ps2_course(out, course, p, k, gantry_list)
             c.report["deluxe"] = course.deluxe_report
+            converted.append(c)
+            continue
+        if isinstance(p, CustomPlan):                                   # vr-complete (M11): a custom track of the player
+            from vrtools import custom
+            from vrtools.arcade.precompute import progress
+            progress(f"converting the custom track {p.name}")
+            try:
+                course = custom.course_source(p.source)
+            except (OSError, custom.CustomError) as e:
+                raise PackError(f"{pack.name}: the custom track {p.name} cannot be read: {e}") from None
+            out, c = convert_ps2_course(out, course, p, k, gantry_list, avoid=frozenset(e.entry.header_base for e in converted))
+            c.report["custom"] = course.custom_report
             converted.append(c)
             continue
         from vrtools.ps2.course import load_from_disc
@@ -323,7 +391,7 @@ def check_ps2(path, pack: Pack = PS2) -> tuple[list[str], list[str]]:
     notes.append(f"{track.name}: Sega Ages 2500 Vol. 8: Virtua Racing FlatOut (Japan), {PS2_EXECUTABLE}")
     from vrtools.ps2.course import load_from_disc
     for p in pack.slots:
-        if isinstance(p, Ps2Plan) and not isinstance(p, DeluxePlan):
+        if isinstance(p, Ps2Plan) and not isinstance(p, PlainPlan):
             try:
                 load_from_disc(disc, p.index)
                 notes.append(f"{track.name}: course {p.index} ({p.name}) read")

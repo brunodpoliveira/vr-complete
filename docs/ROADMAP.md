@@ -56,8 +56,8 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. See "The cars". | In progress | 15 to 25 |
 | M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses the unified pack of M6b, so no race needs a new start of the program. See "The championship". | In progress | 8 to 12 |
 | M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. See "RELODY, level 1". | In progress | 13 to 15 |
-| M10 | Linked play on the new courses (split screen and LAN). | | 10 to 20 |
-| M11 | Custom tracks: an importer from a model file and a line file. | | 10 to 15 |
+| M10 | Linked play on the new courses (split screen and LAN). | Steps 1 to 4 have tests that pass, 2026-11-30. Open: a linked race of the project owner | 10 to 20 |
+| M11 | Custom tracks: an importer from a model file and a line file. | Steps 1 to 4 have tests that pass, 2026-11-30. Open: a track of the project owner | 10 to 15 |
 | M12 | RELODY level 2: the opponent routine in C++. This is the first real piece of option B. | | 15 to 30 |
 | M13 | The 32X version (Virtua Racing Deluxe): a reader for its ROM, the Stock car, and its two own courses, Highland and Sand Park. The unified pack then has 15 courses. See "The 32X version". | In progress: the Stock car is in | 15 to 25 |
 
@@ -448,6 +448,38 @@ A first check on 2026-11-30, before the milestone started:
 - In linked play the players choose the course with the wheel. The Course row of the menu, the cars, the championship and RELODY are for a single race only.
 - Not tested: each new course in linked play, a race in rain, a full race to its end, and play on a LAN.
 - A fault that is not from this project: with two cabinets in a hidden run, the program ends with a segmentation fault in the display code at its close. The unchanged upstream program (commit 557d632) does the same with the arcade set. The saves are complete before that point.
+
+### Custom tracks (M11)
+
+Started 2026-11-30. The guide for the player is `docs/CUSTOM-TRACKS.md`. The steps, each with its gate:
+
+| Step | Work | Gate | State |
+| --- | --- | --- | --- |
+| 1 | One module that makes a course from plain data: a picture, a ground, walls, a line, checkpoints (`extended/vrtools/coursekit.py`). The 32X courses use it too | The test pack of the 32X courses is byte for byte the same | Done 2026-11-30 |
+| 2 | The file format of a custom track and its importer (`extended/vrtools/custom.py`) | A sample track is read, and each fault of a track gives a sentence that says what to change | Done 2026-11-30 |
+| 3 | The custom pack: the arcade courses and the tracks of a folder (`pack.custom_pack`, `vrtools build --pack custom --custom FOLDER`) | The pack is built and its tests pass | Tests passed 2026-11-30 |
+| 4 | The program builds the custom pack by itself from its tracks folder and offers it on the Courses page | A hidden run builds the pack, and the game starts on it | Tests passed 2026-11-30 |
+| 5 | The project owner makes or imports a track of his own | He races on it | Not started |
+
+How it works:
+
+- A track is a folder with a model (`track.obj` with its materials), a line (`line.txt`, or an object `line` in the model) and settings (`track.ini`). The name of a material says what a face is for the cars: road, slow ground, or picture only. The colour of a face is the colour of its material.
+- The importer makes the same things as for a course of the 32X ROM: the ground from the road faces, a wall at each edge of the ground, a round line, and checkpoints at parts of the lap. The PS2 course path of the builder then makes the arcade course, with its reverse direction and its rain.
+- The custom pack has the three arcade courses and up to 12 tracks. A set has 10 entries or more, so a pack with few tracks has hidden entries, and its wheel has 4 courses or more. The courses are in the copies of the data banks, so the pack is for the program of this project. It has the arcade car only, and it does not need a disc.
+- The program looks in the folder `tracks` of its data folder. With a track there, it builds the pack by itself at its start, and again when a file of a track is newer than the pack. The Courses page has a row "Custom tracks" with the state, the progress and the reason of a failure.
+- The names of courses can now have each letter and each digit: the select panel got the letters J, Q and X and the digits.
+
+A sample track comes from numbers only (`tools/vr/custom/sample_track.py`): a road of 12 metres over low hills, with trees, three buildings and a ring of mountains (`study/pictures/49` and `50`).
+
+Tests (`/home/pc/vr-sets/tools/m11-tests.sh`, 6 minutes, with two sample tracks of 2,229 and 3,344 metres on the hosts Bay Bridge and Acropolis): the pack test passes, and the strict lockstep test passes on the 12 races of the pack. The test driver completes its laps on the line and 4 units to each side. The other drivers do not stand, but for 76 frames in one race. Three linked races pass, with a vote between the two tracks. The cursor selects each of the 5 courses. In a hidden run the program built the pack from its tracks folder in 3 minutes (`/home/pc/vr-sets/tools/m11-auto.sh`), and it then started on that pack and raced the two tracks.
+
+Limits found with the sample:
+
+- The lap must be 2,100 metres or longer. With a lap of 1,810 metres or less, a driver of the arcade game completes its first lap and then drives in small circles near the start line, and its line counter runs ahead. With 2,020 metres or more this does not occur. The cause in the arcade program is not known. The importer refuses a shorter lap.
+- A checkpoint must be 560 metres or more from the start line, in each direction: the builder does not keep a gate that is nearer. So a lap below 3,000 metres gets one checkpoint in its middle.
+- The host course Big Forest gives a wrong view at the start of the race. The guide says not to use it. Bay Bridge and Acropolis are correct.
+- Two tracks on one host course are in two copies of one data bank, and they got the same header address. A new course now does not take the header address of an earlier course (`ps2entry.convert_ps2_course`, `avoid`).
+- The hidden entries of the pack must copy the last track. The program finds the end of the wheel at the first course name that comes two times.
 
 ### The 32X version (M13): sources
 

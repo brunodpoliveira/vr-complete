@@ -306,10 +306,6 @@ LOGIC_HEIGHTS = 256.0      # height units of a road polygon for one unit of the 
 LINE_TABLES = 0x19A04      # for each course five pointers: the section centres, the section map, a table that is not read
                            # here, the line of the other route, and the lines of the computer drivers
 START_GRIDS = 0x1402BA     # for each car a table of pointers, one for each course: 16 records of x, height, z, heading
-LINE_STEP = 3.0            # the step of the course line that the builder gets, in arcade units
-LINE_ROUND = 26            # the length of line that makes one point of the rounded line, in arcade units
-WALL_STEP = 2.0            # the wall finder looks at the edge of a road polygon in pieces of this length
-WALL_HEIGHT = 4.0
 
 
 def _rom(address: int) -> int:
@@ -348,57 +344,9 @@ def racing_line(data: bytes, name: str) -> list[tuple[int, int, int]]:
     return [struct.unpack_from(">hhh", data, block + 6 * k) for k in range(sum(1 for k in range(len(centres)) if owner[k] == k))]
 
 
-def _closed_curve(points, step: float):
-    """A smooth closed line through `points` (a Catmull-Rom curve), as points about `step` apart."""
-    import numpy as np
-    p = np.asarray(points, dtype=float)
-    out = []
-    for k in range(len(p)):
-        a, b, c, d = p[k - 1], p[k], p[(k + 1) % len(p)], p[(k + 2) % len(p)]
-        for t in np.arange(0.0, 1.0, 1.0 / max(1, int(round(float(np.hypot(*(c - b))) / step)))):
-            out.append(0.5 * ((2 * b) + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
-    return np.array(out)
-
-
-def _road_walls(tris, index):
-    """The edges of the road ground `tris` (triangles in arcade units) where no other road triangle goes on, at about the
-    same height: there the car of the 32X game cannot go, so a wall stands there. Wall triangles, two for each piece."""
-    import numpy as np
-    walls = []
-
-    def ground_at(x: float, z: float, h: float) -> bool:
-        return any(abs(y - h) < 3.0 for _, y in index.at(x, z))
-    for t in tris:
-        area = (t[1][0] - t[0][0]) * (t[2][2] - t[0][2]) - (t[2][0] - t[0][0]) * (t[1][2] - t[0][2])
-        for k in range(3):
-            a, b = t[k], t[(k + 1) % 3]
-            length = float(np.hypot(b[0] - a[0], b[2] - a[2]))
-            if length < 1e-6:
-                continue
-            ex, ez = (b[0] - a[0]) / length, (b[2] - a[2]) / length
-            nx, nz = (ez, -ex) if area > 0 else (-ez, ex)          # away from the triangle
-            pieces = max(1, int(round(length / WALL_STEP)))
-            run = None
-            for i in range(pieces + 1):
-                free = False
-                if i < pieces:
-                    m = a + (b - a) * ((i + 0.5) / pieces)
-                    # (two places beyond the edge: a small gap between two polygons is not an edge of the road)
-                    free = not ground_at(m[0] + 0.15 * nx, m[2] + 0.15 * nz, m[1]) and not ground_at(m[0] + 0.6 * nx, m[2] + 0.6 * nz, m[1])
-                if free and run is None:
-                    run = i
-                if not free and run is not None:
-                    p, q = a + (b - a) * (run / pieces), a + (b - a) * (i / pieces)
-                    top = np.array([0.0, WALL_HEIGHT, 0.0])
-                    walls += [(p, q, q + top), (p, q + top, p + top)]
-                    run = None
-    return np.array(walls, dtype=float).reshape(-1, 3, 3)
-
-
 def course_source(data: bytes, name: str):
     """The course `name` (a name of COURSES) in the shape of a `ps2.course.Ps2Course`, for `convert.ps2course.convert` and
-    `arcade.ps2entry.convert_ps2_course`. Its points are in the PS2 frame's sense: the start at the origin, the arcade
-    point = the frame's translation - the point.
+    `arcade.ps2entry.convert_ps2_course` (`coursekit.make_course` makes it).
 
     What the cars see is the game's own road data (docs/ROADMAP.md, M13 step 6): the ground is the road polygons of the
     main route with their heights and surface types, a wall stands at each edge of that ground, the line is the racing
@@ -406,9 +354,8 @@ def course_source(data: bytes, name: str):
     pit lanes and the other route of a fork are not a part of the ground: the arcade game has one road. What the player
     sees is the ground models, as before."""
     import numpy as np
+    from vrtools import coursekit
     from vrtools.convert.ps2course import _TriIndex
-    from vrtools.ps2 import model, picture, vcp
-    from vrtools.ps2.course import Ps2Course
     _, grid, pal = next(c for c in COURSES if c[0] == name)
     tris, entries = [], []
     for cell in struct.unpack_from(">1024I", data, grid):
@@ -422,110 +369,42 @@ def course_source(data: bytes, name: str):
                     tris.append((p[0], p[k], p[k + 1]))
                     entries.append(entry)
     tris, entries = np.array(tris, dtype=float), np.array(entries)
-    # the ground of the cars: the road polygons of the main route
+    # the ground of the cars: the road polygons
     scale = np.array([1 / LOGIC_UNITS, 1 / LOGIC_HEIGHTS, 1 / LOGIC_UNITS])
     every = road_polygons(data, name)
 
     def triangles(polygons):
-        out, kind, section = [], [], []
+        out, road, section = [], [], []
         for p in polygons:
             c = np.array(p.corners) * scale
             for k in range(1, len(c) - 1):
                 if abs(float(np.cross((c[k] - c[0])[[0, 2]], (c[k + 1] - c[0])[[0, 2]]))) > 1e-6:
                     out.append((c[0], c[k], c[k + 1]))
-                    kind.append(vcp.KIND_TARMAC if p.surface in SURFACE_ROAD else vcp.KINDS_VERGE[0])
+                    road.append(p.surface in SURFACE_ROAD)
                     section.append(p.section)
-        return np.array(out), np.array(kind, dtype=np.uint32), np.array(section)
+        return np.array(out), np.array(road, dtype=bool), np.array(section)
     # The line: the racing line of the game, from the start and finish line, along +z there. (The centres of the road
-    # sections are not a line to drive: where a pit lane joins, a centre is in the middle of the two roads.) The line of
-    # the ROM has one point for each section, about 25 units apart. A curve through them turns very fast in a tight
-    # corner, and a driver of the arcade game that follows it turns about its own axis. So the curve is made round:
-    # each point is the mean of the curve over LINE_ROUND units.
+    # sections are not a line to drive: where a pit lane joins, a centre is in the middle of the two roads.)
     centres, owner = course_sections(data, name)
     main = [k for k in range(len(centres)) if owner[k] == k]
-    racing = np.array([(x, z) for x, z, _ in racing_line(data, name)]) / LOGIC_UNITS
-    fine = _closed_curve(racing, 1.0)
-    half = LINE_ROUND // 2
-    wide = np.concatenate([fine[-half:], fine, fine[:half]])
-    fine = np.stack([np.convolve(wide[:, j], np.ones(2 * half + 1) / (2 * half + 1), mode="valid") for j in range(2)], 1)
-    line = fine[::int(LINE_STEP)]
+    line, fine = coursekit.round_line(np.array([(x, z) for x, z, _ in racing_line(data, name)]) / LOGIC_UNITS)
     # The ground: the polygons of the main route, and a second route (a flag of the polygon) only where the racing line
     # goes over it. Highland has such a lane beside its long straight. A pit lane and the other route of a fork stay out.
     all_tris, _, all_sections = triangles(every)
     all_index = _TriIndex(all_tris)
     used = {int(all_sections[i]) for x, z in fine for i, _ in all_index.at(float(x), float(z))}
     polygons = [p for p in every if not p.flags & 6 or p.section in used]
-    ground, kinds, _ = triangles(polygons)
-    index = _TriIndex(ground)
-    heights = []
-    for x, z in line:
-        hits = [y for _, y in index.at(float(x), float(z))]
-        if not hits:
-            heights.append(heights[-1] if heights else 0.0)
-        elif not heights:
-            heights.append(start_grid(data, name)[0][1] / LOGIC_HEIGHTS if len(hits) > 1 else hits[0])
-        else:
-            heights.append(min(hits, key=lambda y: abs(y - heights[-1])))       # (under a bridge: the road it is on)
-    off_road = sum(1 for x, z in line if not index.at(float(x), float(z)))
-    tarmac_index = _TriIndex(ground[kinds == vcp.KIND_TARMAC])
-    off_tarmac = sum(1 for x, z in line if not tarmac_index.at(float(x), float(z)))
-    step = np.roll(line, -1, axis=0) - line
-    heading = np.arctan2(step[:, 0], step[:, 1])
-    turn = np.degrees(np.abs((np.roll(heading, -1) - heading + np.pi) % (2 * np.pi) - np.pi)) / LINE_STEP
-    origin = np.array([line[0][0], heights[0], line[0][1]])
-    road = vcp.CollisionSet((0, 0, 0, 0), 6.0, (-(ground - origin)).astype(np.float32), kinds, 0)
-    wall_tris = _road_walls(ground, index)
-    walls = vcp.CollisionSet((0, 0, 0, 0), 6.0, (-(wall_tris - origin)).astype(np.float32), np.zeros(len(wall_tris), np.uint32), 0)
-    path = -(np.stack([line[:, 0], np.array(heights), line[:, 1]], 1) - origin)
-    q = -(tris - origin)                                 # the scenery, in the PS2 frame's sense
-    # the scenery: one mesh, each triangle with the texture place of its palette entry in a 16 by 16 atlas
-    uv = np.stack([((entries % 16) + 0.5) / 16.0, ((entries // 16) + 0.5) / 16.0], 1)
-    count = len(tris) * 3
-    mesh = model.Mesh(0, 0, q.reshape(-1, 3).astype(np.float32), np.zeros((count, 3), np.float32),
-                      np.repeat(uv, 3, axis=0).astype(np.float32), np.full((count, 4), 128, np.uint8), 0, "cous00")
-    colours = np.array([(*rgb, 255) for rgb in palette(data, pal)], dtype=np.uint8)
-    atlas = picture.Picture(np.arange(256, dtype=np.uint8).reshape(16, 16), colours)
-    sky_pal = np.array([(int(70 + 150 * k / 255), int(120 + 110 * k / 255), int(200 + 50 * k / 255), 255) for k in range(256)], dtype=np.uint8)
-    sky = picture.Picture(np.repeat(np.arange(256, dtype=np.uint8)[:, None], 256, axis=1), sky_pal)
-
-    low, high = tris[:, :, [0, 2]].reshape(-1, 2).min(0), tris[:, :, [0, 2]].reshape(-1, 2).max(0)
-    middle = (low + high) / 2
-
-    class DeluxeCourse(Ps2Course):
-        @property
-        def name(self) -> str:
-            return name
-
-        @property
-        def prefix(self) -> str:
-            return name[:3]
-
-        def arcade_frame(self, frame):
-            """The frame for this course: the host's height, and the middle of the course's ground at the middle of the
-            arcade's map. A 32X course is larger than the room around the host's start (the map is 2048 units wide)."""
-            return type(frame)(float(origin[0] - middle[0]), frame.ty, float(origin[2] - middle[1]))
-    # The checkpoints: the two split lines of the game (a gate is two triangles whose middle is on the line). A split
-    # line of the other route of a fork is not on the line.
-    splits = [sorted({owner[p.section] for p in polygons if p.timing == t and owner[p.section] == p.section}) for t in (TIMING_SPLIT_ONE, TIMING_SPLIT_TWO)]
+    ground, tarmac, _ = triangles(polygons)
+    # The checkpoints: the two split lines of the game. A split line of the other route of a fork is not on the line.
+    splits = [sorted({p.section for p in polygons if p.timing == t and owner[p.section] == p.section}) for t in (TIMING_SPLIT_ONE, TIMING_SPLIT_TWO)]
     if not all(splits):
         raise DeluxeError(f"{name}: a split line of the game is not on the main route")
-    gate_points, gate_sections = [], [found[0] for found in splits]
-    for section in gate_sections:
-        target = np.array(centres[section]) / LOGIC_UNITS
-        c = path[int(np.argmin(np.hypot(line[:, 0] - target[0], line[:, 1] - target[1])))]
-        gate_points += [c + (-5, 0, 0), c + (5, 0, 0), c + (5, -4, 0), c + (-5, 0, 0), c + (5, -4, 0), c + (-5, -4, 0)]
-    gates = np.array(gate_points, dtype=np.float32)
-    gate_mesh = model.Mesh(0, 0, gates, np.zeros((len(gates), 3), np.float32), np.zeros((len(gates), 2), np.float32),
-                           np.full((len(gates), 4), 128, np.uint8), 0, "cous00")
-    course = DeluxeCourse(index=0, road=[road], walls=[walls], paths={"NORMAL": path}, checkpoints=gate_mesh, sections=[mesh], props=[],
-                          tunnels=[], shadows=[], split_sections=[mesh], split_props=[], atlases={"cous00": atlas},
-                          skies={"sky0a": sky, "sky0b": sky})
-    course.deluxe_report = {"triangles": len(tris), "road_polygons": len(polygons), "road_triangles": len(ground),
-                            "tarmac_triangles": int((kinds == vcp.KIND_TARMAC).sum()), "wall_pieces": len(wall_tris) // 2,
-                            "sections": len(main), "split_sections": gate_sections, "line_points": len(line),
-                            "line_points_off_the_road": off_road, "line_points_off_the_tarmac": off_tarmac,
-                            "largest_turn_degrees_for_a_unit": round(float(turn.max()), 1),
-                            "lap_units": round(float(np.hypot(*np.diff(np.vstack([line, line[:1]]), axis=0).T).sum()), 1),
-                            "start_32x": tuple(round(float(v) * COURSE_UNITS) for v in origin),
-                            "ground_size": tuple(round(float(v), 1) for v in high - low)}
+    gate_sections = [found[0] for found in splits]
+    try:
+        course = coursekit.make_course(name, tris, entries, palette(data, pal), ground, tarmac, line,
+                                       [np.array(centres[k]) / LOGIC_UNITS for k in gate_sections],
+                                       start_height=start_grid(data, name)[0][1] / LOGIC_HEIGHTS)
+    except coursekit.CourseError as e:
+        raise DeluxeError(str(e)) from None
+    course.deluxe_report = {**course.source_report, "road_polygons": len(polygons), "sections": len(main), "split_sections": gate_sections}
     return course

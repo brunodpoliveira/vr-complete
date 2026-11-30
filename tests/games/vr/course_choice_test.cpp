@@ -136,6 +136,17 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		if (m.work_ram()[0x1138] == 0x14) {
 			const uint32_t player = m.read32(0x501320);
 			if (player >= 0x400d00 && player < 0x400d00 + 16 * 0x280) {
+				if (const char *e = getenv("VR_LOG_RIVAL"); e && racing % 20 == 0) {   // a study: one car record over the race
+					const uint32_t other = 0x400d00 + uint32_t(atoi(e)) * 0x280;
+					uint32_t bx = m.read32(other + 0x1e), bz = m.read32(other + 0x26);
+					float fx, fz;
+					memcpy(&fx, &bx, 4); memcpy(&fz, &bz, 4);
+					fprintf(stderr, "rival: race frame %d at (%.0f, %.0f) speed %d, line %06x point %u of %u, place %u, bytes 1ab..1c0:", racing, fx, fz,
+						m.read8(other + 0x14) | m.read8(other + 0x15) << 8, m.read32(other + 0xdd), (m.read8(other + 0xe1) | m.read8(other + 0xe2) << 8) / 16,
+						m.read8(other + 0xe3) | m.read8(other + 0xe4) << 8, m.read8(other + 0x123) + 1);
+					for (int b = 0x1ab; b < 0x1c1; b++) fprintf(stderr, " %02x", m.read8(other + uint32_t(b)));
+					fprintf(stderr, "\n");
+				}
 				if (autopilot) {   // (a hole in the road shows as a car that stops, or as a height far from the road's)
 					uint32_t bits = m.read32(player + 0x22);
 					float y;

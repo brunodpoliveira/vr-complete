@@ -82,8 +82,8 @@ def bands_for(menu: int | None = None) -> tuple[int, ...]:
     menu, most, full = _menu(menu), shape.entries(), bands()
     if menu == most:
         return full
-    if not 6 <= menu < most:
-        raise ValueError(f"a wheel of {menu} entries (6..{most})")
+    if not 4 <= menu < most:                                 # (vr-complete, M11: a custom pack with one track has a wheel of 4)
+        raise ValueError(f"a wheel of {menu} entries (4..{most})")
     s = (most - menu) // 2
     return full[s:s + menu - 1] + (UNREACHABLE,) * (len(full) - menu + 1)
 

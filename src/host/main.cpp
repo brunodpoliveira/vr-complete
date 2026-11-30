@@ -853,7 +853,10 @@ inline constexpr const char *UNIFIED = "unified";
 inline constexpr int UNIFIED_VERSION = 5;
 inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // the packs there are, in the order the game tries them
-inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2" };
+// The custom pack (docs/ROADMAP.md, M11): the arcade courses and the player's own tracks, built from the folders in
+// <data folder>/tracks (docs/CUSTOM-TRACKS.md).
+inline constexpr const char *CUSTOM = "custom";
+inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", CUSTOM };
 
 std::vector<std::string> built(const std::string &data)
 {
@@ -939,6 +942,36 @@ std::string deluxe_rom(const std::string &roms)
 
 // True when the unified pack can be built now and is missing, older than one of the two packs, from an older version of
 // the program, or built before the player put the 32X ROM in the ROM folder (`roms`; empty: not looked at).
+// The folder with the player's custom tracks: a folder for each track, with a track.obj in it.
+std::string tracks_folder(const std::string &data) { return (std::filesystem::path(data) / "tracks").string(); }
+
+// How many custom tracks the folder has, and when the newest file of them changed.
+int custom_tracks(const std::string &data, std::filesystem::file_time_type *newest = nullptr)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	int count = 0;
+	for (const fs::directory_entry &track : fs::directory_iterator(tracks_folder(data), ec)) {
+		if (!track.is_directory(ec) || !fs::is_regular_file(track.path() / "track.obj", ec)) continue;
+		count++;
+		if (newest)
+			for (const fs::directory_entry &file : fs::directory_iterator(track.path(), ec))
+				if (file.is_regular_file(ec)) *newest = std::max(*newest, file.last_write_time(ec));
+	}
+	return count;
+}
+
+// The custom pack is built when the folder has a track and the pack is not there, or a file of a track is newer than it.
+bool custom_wanted(const std::string &data)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	fs::file_time_type newest = fs::file_time_type::min();   // (an empty file time is not the earliest one)
+	if (!custom_tracks(data, &newest)) return false;
+	const fs::path pack = fs::path(data) / "packs" / CUSTOM / "vr.zip";
+	return !fs::is_regular_file(pack, ec) || newest > fs::last_write_time(pack, ec);
+}
+
 bool unified_wanted(const std::string &data, const std::string &roms = "")
 {
 	namespace fs = std::filesystem;
@@ -1029,6 +1062,25 @@ std::string failure_reason(const std::filesystem::path &log)
 	return problem.empty() ? "The build failed: " + why : "Not the right disc file: " + why;
 }
 
+// Why the build of the custom pack failed: the builder's own sentence, which names the file of the track and says what
+// to change. The folder path in front of a file name is left out, so the sentence fits the row.
+std::string custom_failure_reason(const std::filesystem::path &log)
+{
+	std::ifstream in(log);
+	std::string line, why;
+	while (std::getline(in, line)) {
+		while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+		if (line.empty()) continue;
+		if (line.rfind("build failed: ", 0) == 0) { why = line.substr(14); break; }
+		why = line;
+	}
+	if (why.empty()) return "The course builder did not start.";
+	if (const size_t tracks = why.find("tracks"); tracks != std::string::npos)
+		if (const size_t start = why.rfind(' ', tracks); start != std::string::npos && start + 1 < tracks) why.erase(start + 1, tracks - start - 1);
+	if (why.size() > 200) why = why.substr(0, 197) + "...";
+	return why;
+}
+
 // The packed builder (docs/ROADMAP.md, M4): one program beside this one, with its own Python
 // inside, so the player installs nothing. Empty: none there (a development build runs the source
 // tree's builder with the system's Python).
@@ -1069,8 +1121,10 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	const bool ps2 = name == "ps2", unified = name == UNIFIED;   // (the unified pack: `disc` is the Saturn disc)
-	if (!unified && !find_pack(name)) { error = "No such course pack: " + name + " (saturn, ps2 or unified)."; return false; }
-	if (!fs::is_regular_file(disc, ec)) { error = "No such disc image: " + disc; return false; }
+	const bool custom = name == CUSTOM;                           // (the custom pack: `disc` is the folder of the tracks)
+	if (!unified && !custom && !find_pack(name)) { error = "No such course pack: " + name + " (saturn, ps2, unified or custom)."; return false; }
+	if (custom && !fs::is_directory(disc, ec)) { error = "No such folder of tracks: " + disc; return false; }
+	if (!custom && !fs::is_regular_file(disc, ec)) { error = "No such disc image: " + disc; return false; }
 	const std::string ps2_disc = unified ? disc_of(data, "ps2") : std::string();
 	if (unified && ps2_disc.empty()) { error = "The PS2 disc image is not where it was. Add the PS2 courses again."; return false; }
 	const std::string packed = packed_builder();
@@ -1106,6 +1160,7 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 		else SDL_unsetenv_unsafe("VR_DELUXE_ROM");
 		words.insert(words.end(), { "--pack", UNIFIED, "--saturn", disc, "--ps2", ps2_disc });
 	}
+	else if (custom) words.insert(words.end(), { "--pack", CUSTOM, "--custom", disc });
 	else if (ps2) words.insert(words.end(), { "--pack", "ps2", "--ps2", disc });
 	else words.insert(words.end(), { "--saturn", disc });
 	words.insert(words.end(), { "--roms", roms, "--out", j.work.string() });
@@ -1137,7 +1192,7 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 		return false;
 	}
 	j.started = SDL_GetTicks();
-	if (!unified) keep_disc(data, name, disc);
+	if (!unified && !custom) keep_disc(data, name, disc);
 	fprintf(stderr, "course pack %s: building from %s (its report: %s)\n", name.c_str(), disc.c_str(), j.log.string().c_str());
 	return true;
 }
@@ -1155,7 +1210,7 @@ int poll(job &j, bool wait, std::string &error)
 	// built: the set and, written after it, the builder's report (the exit code alone is not
 	// enough: a background process has none)
 	if (code != 0 || !fs::is_regular_file(j.work / "vr.zip", ec) || !fs::is_regular_file(j.work / "build-report.txt", ec)) {
-		error = failure_reason(j.log);
+		error = j.name == CUSTOM ? custom_failure_reason(j.log) : failure_reason(j.log);
 		fprintf(stderr, "course pack %s: the builder failed (exit %d): %s\n", j.name.c_str(), code, error.c_str());
 		fs::remove_all(j.work, ec);
 		return 1;
@@ -2376,7 +2431,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	uint64_t pack_refresh = 0;
 	if (course_packs::session.asked) cabinets[0]->config.courses_asked = true;
 	auto pack_title = [](const std::string &name) -> std::string {
-		return name == course_packs::UNIFIED ? "All courses" :
+		return name == course_packs::UNIFIED ? "All courses" : name == course_packs::CUSTOM ? "Arcade and custom tracks" :
 			name == "saturn" ? "Arcade and Saturn (10 courses)" : name == "ps2" ? "Arcade and PS2 (6 courses)" : "Arcade (3 courses)";
 	};
 	auto pack_choices = [&] {
@@ -2413,6 +2468,18 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 		}
 	};
+	// The custom pack follows the tracks folder with no question (docs/ROADMAP.md, M11): a new track, or a change of a
+	// track, builds it again while the player plays. A build that failed waits for a change of a file.
+	std::filesystem::file_time_type custom_tried = std::filesystem::file_time_type::min();
+	auto queue_custom = [&] {
+		if (!has_course_packs || pack_job.running() || !pack_queue.empty() || !course_packs::custom_wanted(data_dir)) return;
+		std::filesystem::file_time_type newest = std::filesystem::file_time_type::min();
+		course_packs::custom_tracks(data_dir, &newest);
+		if (newest == custom_tried) return;
+		custom_tried = newest;
+		pack_queue.push_back({ course_packs::CUSTOM, course_packs::tracks_folder(data_dir) });
+		start_next_pack();
+	};
 	// The unified pack follows the two packs with no question (the discs are the ones they were built from).
 	auto queue_unified = [&] {
 		if (!has_course_packs || pack_job.running() || !pack_queue.empty() || !course_packs::unified_wanted(data_dir, course_packs::session.roms)) return;
@@ -2420,6 +2487,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		start_next_pack();
 	};
 	queue_unified();
+	queue_custom();
 	std::array<uint64_t, 5> next_picture{};
 	lan_picture_grace lan_picture_wait;
 	bool shape_restart = false;
@@ -3259,6 +3327,43 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			};
 			page.items.push_back(std::move(row));
 		}
+		// The custom pack (docs/ROADMAP.md, M11): built by the program itself from the folders in the tracks folder.
+		{
+			const std::string name = course_packs::CUSTOM;
+			menu_item row{"Custom tracks",
+				"Your own tracks, with the arcade courses in one set. A track is a folder with a model (track.obj), a line and "
+				"settings: the guide is docs/CUSTOM-TRACKS.md. Put each track folder in " + course_packs::tracks_folder(data_dir) +
+				". The program builds the set by itself, while you play. Press Enter to build it again.",
+				[&, name]() -> std::string {
+					if (pack_job.running() && pack_job.name == name) return "Building: " + std::to_string(pack_job.minutes()) + " min";
+					for (const auto &waiting : pack_queue) if (waiting.first == name) return "Waiting";
+					const int tracks = course_packs::custom_tracks(data_dir);
+					if (!tracks) return "No track";
+					const auto built = course_packs::built(data_dir);
+					const bool have = std::find(built.begin(), built.end(), name) != built.end();
+					return std::to_string(tracks) + (tracks == 1 ? " track, " : " tracks, ") +
+						(have && !course_packs::custom_wanted(data_dir) ? "added" : "not built");
+				},
+				{},
+				[&, name] {
+					if (pack_job.running() || !pack_queue.empty()) { join_overlay.toast("A build is running."); return; }
+					if (!course_packs::custom_tracks(data_dir)) {
+						std::error_code ec;
+						std::filesystem::create_directories(course_packs::tracks_folder(data_dir), ec);
+						join_overlay.toast("No track yet. Put a folder for each track in " + course_packs::tracks_folder(data_dir) + ".", 12);
+						return;
+					}
+					pack_queue.push_back({ name, course_packs::tracks_folder(data_dir) });
+					start_next_pack();
+					join_overlay.refresh();
+				}};
+			row.below = [&, name]() -> std::string {
+				if (pack_job.running() && pack_job.name == name) return course_packs::last_progress(pack_job.log);
+				const auto why = pack_errors.find(name);
+				return why == pack_errors.end() ? "" : why->second;
+			};
+			page.items.push_back(std::move(row));
+		}
 		// the lock rule: the new modes need every course, so the unified pack
 		menu_item modes{"Championship and new modes",
 			"Championship and the other new modes use every course. They open when both the Saturn and the PS2 courses are added "
@@ -3266,7 +3371,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			[&]() -> std::string {
 				if (course_packs::all_built(data_dir)) return "Unlocked";
 				size_t have = 0;
-				for (const std::string &built : course_packs::built(data_dir)) have += built != course_packs::UNIFIED;
+				for (const std::string &built : course_packs::built(data_dir)) have += built == "saturn" || built == "ps2";
 				return have < 2 ? "Locked: " + std::to_string(have) + " of 2 added" : "Locked: the one list is not built yet";
 			},
 			{},
@@ -4964,7 +5069,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			const int state = course_packs::poll(pack_job, false, error);
 			if (state == 0) tell_variants();   // (the Game page's course list has the new courses at once)
 			const bool unified = name == course_packs::UNIFIED;
-			const std::string title = unified ? "courses in one list" : course_packs::find_pack(name)->title;
+			const std::string title = unified ? "courses in one list" : name == course_packs::CUSTOM ? "custom tracks" :
+				course_packs::find_pack(name)->title;
 			if (state == 0 && unified && cabinets[0]->config.course_pack != "arcade") {
 				cabinets[0]->config.course_pack = course_packs::UNIFIED;   // (the next start has them, unless the player chose the arcade set)
 				cabinets[0]->settings_dirty = true;                        // (kept also when the program does not close normally)
@@ -4977,6 +5083,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			if (state >= 0) start_next_pack();
 			if (state == 0 && !unified) queue_unified();
+			if (!pack_job.running()) queue_custom();
 			if (join_overlay.ready() && join_overlay.is_open() && (state >= 0 || now >= pack_refresh)) {
 				join_overlay.refresh();
 				pack_refresh = now + 5000000000ull;
