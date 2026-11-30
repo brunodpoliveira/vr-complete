@@ -283,6 +283,7 @@ First results, 2026-11-30:
 - A test read the sound word in a race on Bay Bridge: the arcade car gives C036 to C066, the Classic C038 to C04D, and the Go Kart up to C07F. No person heard the cars yet.
 - Layout, 2026-11-30: an entry of the car directory now has 88 bytes, and the header of the directory gives the entry size. The program reads the size, so it also reads a pack with entries of 72 bytes. The wheel tables and the routines of the cars are in a new block at 326000. The directory block now has room for 10 cars.
 - Brakes, 2026-11-30: the game makes the brake force from the pedal times 1820. It keeps the net force at -1820 or above. The pack changes the three instructions with that number, and each one now reads a cell. The program sets the two cells to the force of the car (`cars.BRAKE`, a share of 1820).
+- Windows, 2026-11-30: the Windows package compiles with the M7 code. Under the Wine of Proton 11, the Windows program started a race in the Go Kart from the unified pack with the car directory of 88-byte entries. Its grid picture is identical to the Linux picture.
 - A stop test at full brake gives the speed that a car loses for each frame (`VR_TEST_BRAKE=300`, Big Forest). The table has the brake share of each car and the test result.
 
 | Car | Brake share | Speed lost for each frame |
