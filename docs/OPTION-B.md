@@ -89,8 +89,20 @@ Read from the ROM and from a draw log on 2026-11-30 (`VR_LOG_CAR_OBJECTS=1`, Bay
 - FE8A91 fills a car record from the car table. The performance number (table +1C) goes to +3C and +48 of the record.
 - A test on 2026-11-30 changed this number for the player (`vr_course_choice_test --performance X`, Surfers Oval, 900 frames at full throttle). The top speed word was 0128 for 2.0, for 2.847 and for 3.5. So the number does not set the player's speed. It is for the other cars.
 - The wheel code of the player's car is at FF10F1. It takes the table of wheel places (FD3856). For each wheel it writes a translation, the steer and spin rotations, and the object record. The front records are 2E05D0 and 2E05F0. The rear records are 2E05C0 and 2E05E0, with a scale of 1.2 in x.
+- The drive train of the player's car (read on 2026-11-30). The physics code from FED038 reads six tables by the gear (+156 of the car record, 0 to 6) or by the engine speed (+15A, 0 to 18,000) divided by 128:
 
-Not known: gear ratios, torque, mass. No document has them. M7 needs this reverse engineering, and it is a good first routine set for option B.
+| Table | Address | Content |
+| --- | --- | --- |
+| Engine force | FD15FB, and FD183B for the other transmission setting | 144 floats. 93.75 up to about 10,000, a peak of 152 near 14,300, then down to 0 at 17,400. |
+| Gear | FD37BA | 7 floats: 22.62, 15.08, 11.31, 9.05, 7.54, 6.46, 5.65. The engine speed for a unit of road speed, and the factor of the force. |
+| Shift down | FD37D6 | 7 integers: -5000, 7500, 9375, 10500, 11250, 11785, 12187 |
+| Shift up | FD37F2 | 7 integers: 15000 six times, then 50000 |
+| Shift factor | FD380E | 6 floats: 0.667, 0.75, 0.8, 0.833, 0.857, 0.875 (the gear of the next gear divided by the gear of this one) |
+
+- The eleven instructions that read these tables: FED073, FED092 (engine force), FED07C, FED09B, FED252 (gear), FEDAE9 (shift up), FEDAF7 (shift down), FEDB29, FEDB95, FEDC3C, FEDC84 (shift factor). FCF1FB (by the speed) and FED3AA (by the byte +131) are two more tables of the same code. Their purpose is not known.
+- The table of wheel places FD3856 has a second reader at FED6B9, in the physics code. So the wheel places also have a part in the handling. A car of the directory changes only the drawn wheel places for now.
+
+Not known: torque in real units, mass, the grip and brake values. No document has them. M7 needs this reverse engineering, and it is a good first routine set for option B.
 
 ### Drawing
 

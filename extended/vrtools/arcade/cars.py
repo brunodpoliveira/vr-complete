@@ -43,7 +43,84 @@ CAR_DIRECTORY = 0x322000            # in the program ROM's second megabyte, afte
 CAR_DIRECTORY_BYTES = 0x1000
 MAGIC = b"VRXCARS1"
 ENTRY_BYTES = 72                    # name[16], five model pointers for the player, the row's address, the wheel table's address,
-                                    # five model pointers for another driver's car (0: none), 8 zero bytes
+                                    # five model pointers for another driver's car (0: none), the handling tables' address,
+                                    # 4 zero bytes
+
+# The handling (M7 step 5). The arcade program keeps the drive train of the player's car in six tables of its boot ROM, which
+# its physics code reads by the gear (0 to 6) or by the engine speed / 128:
+ARCADE_TABLES = (("torque", 0xFD15FB, 144, "f"),        # the engine's force by engine speed / 128 (automatic gears)
+                 ("torque manual", 0xFD183B, 144, "f"),  # the same with the other transmission setting
+                 ("gear", 0xFD37BA, 7, "f"),             # engine speed for a unit of road speed, by gear: also the force's factor
+                 ("shift down", 0xFD37D6, 7, "i"),       # the engine speed under which the automatic gearbox shifts down
+                 ("shift up", 0xFD37F2, 7, "i"),         # ... over which it shifts up (the top gear: never)
+                 ("shift factor", 0xFD380E, 7, "f"))     # the engine speed's factor at a shift up: gear[g + 1] / gear[g]
+# The code reads each table with `TABLE[PC](Rn)` (the mode byte 0xf2 and a 32-bit displacement). HANDLING_SITES are the eleven
+# instructions (their addresses, the table). Each becomes `[CELL](Rn)` (the mode byte 0xfb and the cell's address: the same
+# length), so the table's address comes from a cell of the runtime's battery RAM. The runtime sets the six cells on each frame:
+# the chosen car's tables, or the arcade's own (src/games/vr/gameplay.cpp).
+HANDLING_SITES = ((0xFED073, "torque"), (0xFED092, "torque manual"), (0xFED07C, "gear"), (0xFED09B, "gear"), (0xFED252, "gear"),
+                  (0xFEDAE9, "shift up"), (0xFEDAF7, "shift down"),
+                  (0xFEDB29, "shift factor"), (0xFEDB95, "shift factor"), (0xFEDC3C, "shift factor"), (0xFEDC84, "shift factor"))
+HANDLING_CELLS = 0x411FD0           # six cells, in ARCADE_TABLES' order (the wheel cell is at 0x411ff0)
+HANDLING_AT = 0x323000              # the cars' tables, after the car directory's block
+HANDLING_BYTES = 0x3000
+HANDLING_CAR_BYTES = sum(4 * n for _, _, n, _ in ARCADE_TABLES)
+SHIFT_UP_AT, NEVER = 15000, 50000   # the arcade's shift up engine speed, and its top gear's
+# What each car's tables are made from: its top speed and its engine force against the arcade car's, and its gear ratios (None:
+# the arcade's seven). The Saturn cars' ratios are the Saturn program's own (docs/research/cars.md, 6b). The other numbers are
+# estimates from the sources of that document, not measured values: the Saturn manual's top speeds, and the traits that the
+# PS2 sources give in words. The project owner must drive each car before these numbers stay.
+HANDLING = {
+    "F-1 70'S": (0.93, 1.15, None), "PROTOTYPE": (1.08, 1.45, None), "COUPE": (0.90, 0.85, None), "CLASSIC": (0.96, 1.00, None),
+    "GO KART": (0.45, 0.14, (1.407, 0.703, 0.459)), "F-160": (0.925, 0.95, (3.058, 1.835, 1.099, 0.879, 0.715)),
+    "SATURN COUPE": (0.925, 0.90, (1.709, 1.207, 0.947, 0.559, 0.417)), "GTP": (1.15, 1.75, (2.637, 1.867, 1.241, 0.894, 0.713, 0.578)),
+}
+
+
+def arcade_tables(rs: RomSet) -> dict[str, tuple]:
+    return {name: struct.unpack_from(f"<{n}{kind}", rs.boot, at - V60_BOOT) for name, at, n, kind in ARCADE_TABLES}
+
+
+def handling_tables(rs: RomSet, top_speed: float, force: float, ratios) -> bytes:
+    """The six tables (ARCADE_TABLES' order and sizes) of a car with `top_speed` and engine `force` against the arcade car's
+    (1.0: the same) and the gear `ratios` (the first gear first; None: the arcade's seven). The top gear reaches `top_speed`
+    times the arcade car's speed at the same engine speed, a gear's factor follows its ratio, and the automatic gearbox
+    shifts at the arcade's engine speeds. A car with fewer than seven gears has its top gear in the gears above it."""
+    a = arcade_tables(rs)
+    rel = [g / a["gear"][6] for g in a["gear"]] if ratios is None else [r / ratios[-1] for r in ratios]
+    n = len(rel)
+    top = a["gear"][6] / top_speed
+    gear = [top * r for r in rel] + [top] * (7 - n)
+    up = [SHIFT_UP_AT] * (n - 1) + [NEVER] * (8 - n)
+    factor = [gear[g + 1] / gear[g] for g in range(6)] + [1.0]
+    down = [a["shift down"][0]] + [int(SHIFT_UP_AT * gear[g] / gear[g - 1] * (2 * g + 1) / (2 * g + 2)) for g in range(1, 7)]
+    torque = [[v * force for v in a[name]] for name in ("torque", "torque manual")]
+    return (struct.pack("<144f", *torque[0]) + struct.pack("<144f", *torque[1]) + struct.pack("<7f", *gear)
+            + struct.pack("<7i", *down) + struct.pack("<7i", *up[:7]) + struct.pack("<7f", *factor))
+
+
+def handling_offsets() -> list[int]:
+    """Each table's offset in a car's handling tables, in ARCADE_TABLES' order."""
+    out, at = [], 0
+    for _, _, n, _ in ARCADE_TABLES:
+        out.append(at)
+        at += 4 * n
+    return out
+
+
+def patch_handling_sites(rs: RomSet) -> None:
+    """Each of HANDLING_SITES reads its table's address from its cell (in place). PatchError when a site is not the arcade's."""
+    boot = bytearray(rs.boot)
+    cells = {name: HANDLING_CELLS + 4 * k for k, (name, _, _, _) in enumerate(ARCADE_TABLES)}
+    tables = {name: at for name, at, _, _ in ARCADE_TABLES}
+    for site, name in HANDLING_SITES:
+        off = site - V60_BOOT
+        want = b"\xf2" + struct.pack("<i", tables[name] - site)        # the displacement counts from the instruction's start
+        k = bytes(boot[off:off + 9]).find(want)
+        if k < 2:
+            raise PatchError(f"the handling site at {site:#x} does not read the {name} table as the arcade's code does")
+        boot[off + k:off + k + 5] = b"\xfb" + struct.pack("<I", cells[name])
+    object.__setattr__(rs, "boot", bytes(boot))
 RIVAL_ROW = 0x2E0BF0                # the arcade's row for another driver's car: the body at the middle distance (75 quads), a
                                     # record of three large quads, the body far away (42 quads), then the next colour's three
 COCKPIT_FRONT, COCKPIT_TOP = -0.2, 0.55    # the cockpit object: the body's faces in front of this z and below this y
@@ -197,7 +274,8 @@ def decode_directory(rs: RomSet) -> list[dict]:
         name = rs.program[at:at + 16].split(b"\0")[0].decode("ascii")
         ptrs = struct.unpack_from("<5I", rs.program, at + 16)
         row, wheels = struct.unpack_from("<2I", rs.program, at + 36)
-        out.append({"name": name, "pointers": ptrs, "row": row, "wheels": wheels, "rival": struct.unpack_from("<5I", rs.program, at + 44)})
+        out.append({"name": name, "pointers": ptrs, "row": row, "wheels": wheels, "rival": struct.unpack_from("<5I", rs.program, at + 44),
+                    "handling": struct.unpack_from("<I", rs.program, at + 64)[0]})
     return out
 
 
@@ -220,8 +298,11 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     off = CAR_DIRECTORY - V60_PROGRAM
     if len(rs.program) < off + CAR_DIRECTORY_BYTES:
         raise PatchError("the cars need the program ROM's second megabyte (RomSet.with_room(program=True))")
-    if any(b != 0xFF for b in rs.program[off:off + CAR_DIRECTORY_BYTES]):
+    if any(b != 0xFF for b in rs.program[off:off + CAR_DIRECTORY_BYTES + HANDLING_BYTES]):
         raise PatchError(f"the car directory's block at {CAR_DIRECTORY:#x} is not erased")
+    if HANDLING_CAR_BYTES * len(sources) > HANDLING_BYTES:
+        raise PatchError(f"the handling tables of {len(sources)} cars do not fit their block")
+    handling = bytearray()
     out = dataclasses.replace(rs)
     pal = C.palette_from_rom(rs, 0)
     row0 = [struct.unpack_from("<4I", rs.program, PLAYER_ROW - V60_PROGRAM + 16 * k) for k in range(ROW_RECORDS)]
@@ -281,8 +362,12 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
         places = places_of()
         table = wheels_at + len(tables)
         tables += b"".join(struct.pack("<3f", *p) for p in places)
+        drive = 0
+        if name in HANDLING:
+            drive = HANDLING_AT + len(handling)
+            handling += handling_tables(rs, *HANDLING[name])
         block += (name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table)
-                  + struct.pack("<5I", *rival) + bytes(8))
+                  + struct.pack("<5I", *rival) + struct.pack("<I", drive) + bytes(4))
         lines.append(f"car {k + 1} {name} ({origin}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
                      f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
                      f"({seat_size} bytes){rival_note}, wheels at "
@@ -306,7 +391,9 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
         raise PatchError(f"the car directory ({len(image)} bytes) does not fit its block ({CAR_DIRECTORY_BYTES})")
     prog = bytearray(out.program)
     prog[off:off + len(image)] = image
+    prog[HANDLING_AT - V60_PROGRAM:HANDLING_AT - V60_PROGRAM + len(handling)] = handling
     object.__setattr__(out, "program", bytes(prog))
+    patch_handling_sites(out)
     site = Block(WHEEL_SITE)
     site.emit("jsr abs", WHEEL_ROUTINE)
     patch_span(out, WHEEL_SITE, site.bytes(), len(WHEEL_SITE_BYTES))

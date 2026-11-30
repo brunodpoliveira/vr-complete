@@ -21,6 +21,12 @@ constexpr uint32_t SCENERY_COUNT = 0x1cc0;
 constexpr uint32_t CAR_DIRECTORY = 0x322000;   // a course pack's car directory (extended/vrtools/arcade/cars.py)
 constexpr uint32_t CAR_ENTRY_BYTES = 72;
 constexpr uint32_t CAR_RIVAL_POINTERS = 44;    // in an entry: the five model pointers for another driver's car (0: none)
+constexpr uint32_t CAR_HANDLING = 64;          // in an entry: the address of the car's six handling tables (0: the arcade's)
+// The six tables of the player's drive train (cars.py, ARCADE_TABLES): the cell that holds each one's address for the
+// game's code, the arcade's own table, and the table's offset in a car's handling tables.
+constexpr uint32_t CAR_HANDLING_CELLS = 0x411fd0;
+constexpr std::array<uint32_t, 6> ARCADE_HANDLING{ 0xfd15fb, 0xfd183b, 0xfd37ba, 0xfd37d6, 0xfd37f2, 0xfd380e };
+constexpr std::array<uint32_t, 6> HANDLING_OFFSETS{ 0, 576, 1152, 1180, 1208, 1236 };
 constexpr uint32_t CAR_WHEEL_CELL = 0x411ff0;  // the wheel table's address for the game's wheel code (cars.py, WHEEL_CELL)
 constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
 
@@ -234,7 +240,14 @@ gameplay_callbacks create_gameplay(model1 &machine)
 	gameplay_callbacks callbacks;
 	auto state = std::make_shared<gameplay_state>();
 	callbacks.state = state;
+	state->cars = int(pack_cars(machine.program_rom()).size());   // (a pack with a car directory: its code reads the cells below)
 	callbacks.reset = [&machine, state] {
+		// A pack with a car directory reads the wheel places and the handling tables through cells
+		// (cars.py): they hold the arcade's own tables from the start, before the first frame's end.
+		if (state->cars) {
+			machine.write32(CAR_WHEEL_CELL, CAR_WHEEL_TABLE);
+			for (uint32_t t = 0; t < 6; t++) machine.write32(CAR_HANDLING_CELLS + 4 * t, ARCADE_HANDLING[t]);
+		}
 		machine.set_rear_view(false);
 		state->scenery_pending = false;
 		state->nearby_scenery.fill(0);
@@ -305,6 +318,13 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			const uint32_t wheels = own_race && state->car > 0 ? machine.read32(entry + 40) : 0;
 			const uint32_t wanted = wheels ? wheels : CAR_WHEEL_TABLE;
 			if (machine.read32(CAR_WHEEL_CELL) != wanted) machine.write32(CAR_WHEEL_CELL, wanted);
+			// The same for its gears and its engine (the pack's code reads each table through its
+			// cell: a cell must hold a table at each moment, so this runs on each frame).
+			const uint32_t handling = own_race && state->car > 0 ? machine.read32(entry + CAR_HANDLING) : 0;
+			for (uint32_t t = 0; t < 6; t++) {
+				const uint32_t table = handling ? handling + HANDLING_OFFSETS[t] : ARCADE_HANDLING[t];
+				if (machine.read32(CAR_HANDLING_CELLS + 4 * t) != table) machine.write32(CAR_HANDLING_CELLS + 4 * t, table);
+			}
 		}
 		if (!own_race) return;
 		// The other drivers' cars (M7 step 4): each one takes, by its record's number, the next
