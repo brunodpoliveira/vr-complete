@@ -19,11 +19,14 @@ This module writes, for each PS2 car after the first (the first one is the arcad
 - an entry in the car directory, a block at CAR_DIRECTORY in the program ROM's second megabyte, which the runtime reads: the
   car's name and the five model pointers of the game's car table (0xfcd395), with the row in the places of the player's.
 
-The game's code takes the wheel places from its table at WHEEL_SITE. This module points that site at a small routine
-(WHEEL_ROUTINE) that takes the table's address from a cell of the runtime's battery RAM (WHEEL_CELL) when the runtime has set
-one, else the arcade's own. So the arcade's wheel objects turn and steer at the places of the chosen car. They keep the arcade
-car's size. The runtime sets the cell and the five pointers of the player's car record (src/games/vr/gameplay.cpp). The
-opponents, the cockpit camera, the handling and the sound are later steps of M7."""
+The game's code takes the wheel places from its table at WHEEL_SITE. This module points that site at a small routine that
+takes the table's address from a cell of the runtime's battery RAM (WHEEL_CELL) when the runtime has set one, else the
+arcade's own. So the arcade's wheel objects turn and steer at the places of the chosen car, at the car's own wheel sizes. The
+runtime sets the cell and the five pointers of the player's car record (src/games/vr/gameplay.cpp).
+
+The same method gives a car its gears and engine force (HANDLING), its grip (GRIP), its race clock (clock_skip) and its
+engine pitch (ENGINE): the pack points a place in the game's code at a routine that reads a cell, and the runtime sets the
+cell from the car's directory entry. The routines and the wheel tables are in the block CAR_CODE."""
 from __future__ import annotations
 
 import dataclasses
@@ -42,9 +45,11 @@ from vrtools.convert.geometry import WorldQuad, assign_colours
 CAR_DIRECTORY = 0x322000            # in the program ROM's second megabyte, after the storm's lists (carrier.LISTS_MORE)
 CAR_DIRECTORY_BYTES = 0x1000
 MAGIC = b"VRXCARS1"
-ENTRY_BYTES = 72                    # name[16], five model pointers for the player, the row's address, the wheel table's address,
+ENTRY_BYTES = 88                    # name[16], five model pointers for the player, the row's address, the wheel table's address,
                                     # five model pointers for another driver's car (0: none), the handling tables' address,
-                                    # 4 zero bytes
+                                    # the grip (16 bits with a sign), the clock's share (16 bits); from +72: the engine
+                                    # pitch's factor in 1/64 (16 bits) and its shift (16 bits with a sign), 12 zero bytes
+OLD_ENTRY_BYTES = 72                # (a directory whose header has 0 for the entry size: a pack from before 2026-11-30)
 
 # The handling (M7 step 5). The arcade program keeps the drive train of the player's car in six tables of its boot ROM, which
 # its physics code reads by the gear (0 to 6) or by the engine speed / 128:
@@ -78,13 +83,12 @@ HANDLING = {
 # The grip (docs/OPTION-B.md, "Grip"). The game makes a car's grip (+164 of its record, 64 to 255) from a base (392 in a
 # single race) and the loads on the car. The steering turns the car by the grip's share of what the wheel asks. A car of the
 # directory adds GRIP[name] to the base: the wet road of the weather is -16. The pack points the game's code at GRIP_SITE
-# (`add.w R18, R20; cmp.w #40, R20`) at GRIP_ROUTINE, which adds the value of GRIP_CELL for the player's car. The runtime
+# (`add.w R18, R20; cmp.w #40, R20`) at a routine, which adds the value of GRIP_CELL for the player's car. The runtime
 # sets the cell (src/games/vr/gameplay.cpp). These numbers are estimates too: the project owner must drive each car.
 GRIP = {"F-1 70'S": -12, "PROTOTYPE": 8, "COUPE": -16, "CLASSIC": -24, "GO KART": 16, "F-160": -6, "SATURN COUPE": -14, "GTP": 10}
 GRIP_SITE = 0xFEB48A
 GRIP_SITE_BYTES = bytes.fromhex("845274bc34f440000000")
 GRIP_CELL = 0x411FE8                # in the runtime's battery RAM, after the six handling cells: the chosen car's grip change
-GRIP_ROUTINE = 0x322FA0             # in the car directory's block
 PLAYER_POINTER = 0x501320           # the player's car record
 # The race clock (docs/OPTION-B.md, "Race clock"). The game takes one from the time left (TIME_LEFT) on each of its steps
 # in a single race (CLOCK_SITE: `dec.w 50116C[PC]`), and its tables of start time and checkpoint time are made for the F-1.
@@ -96,10 +100,21 @@ CLOCK_SITE_BYTES = bytes.fromhex("d4f2abc951ff")
 TIME_LEFT = 0x50116C
 CLOCK_CELL = 0x411FEC               # in the runtime's battery RAM: the share of the clock's steps to skip, in 1/256
 CLOCK_SUM = 0x411FC8                # the routine's sum of shares: a step is skipped each time it passes 256
-CAR_CODE = 0x326000                 # a block for the cars' routines that do not fit the directory's block: after the
-CAR_CODE_BYTES = 0x400              # handling tables
-CLOCK_ROUTINE = CAR_CODE
+CAR_CODE = 0x326000                 # the block of the cars' wheel tables and routines, after the handling tables
+CAR_CODE_BYTES = 0x1000
 CLOCK_FULL = 0.9
+
+
+# The engine pitch (docs/OPTION-B.md, "Engine sound"). The game's code at 0xffa390 makes a level of 1 to 127 from the engine
+# speed of the player's car and sends it to the sound board as the command 0xc000 + level. For a car of the directory the
+# pack changes the level at ENGINE_SITE (`and.h #7F, R0; or.h #C000, R0`) to level * factor / 64 + shift, kept in 1 to 127.
+# ENGINE[name] is (factor in 1/64, shift). The runtime sets ENGINE_CELL (the shift in the high half). These numbers are
+# estimates by ear of the car types, not measured values: the project owner must hear each car.
+ENGINE = {"F-1 70'S": (58, -4), "PROTOTYPE": (54, 0), "COUPE": (48, 0), "CLASSIC": (40, 0),
+          "GO KART": (64, 28), "F-160": (64, 8), "SATURN COUPE": (48, 0), "GTP": (54, 0)}
+ENGINE_SITE = 0xFFA3E6
+ENGINE_SITE_BYTES = bytes.fromhex("a220f47f008a20f400c0")
+ENGINE_CELL = 0x411FC4              # in the runtime's battery RAM: the factor (low half) and the shift (high half); 0: none
 
 
 def clock_skip(name: str) -> int:
@@ -161,16 +176,14 @@ WHEEL_SITE_BYTES = bytes.fromhex("442af26527feff")
 WHEEL_TABLE = 0xFD3856              # the arcade's: four places of three floats
 WHEEL_CELL = 0x411FF0               # in the runtime's battery RAM (ranking.EXTRA_RAM's region): the table's address, set by the
                                     # runtime on each frame; 0xffffffff (never written) or 0: the arcade's own table
-WHEEL_ROUTINE = 0x322F00            # in the car directory's block
 # The wheel sizes (docs/ROADMAP.md, M7). The arcade's wheel objects have the F-1's sizes: (radius, width) of a front and of a
 # rear wheel, the rear one with the factor 1.2 that the game's code gives its width. A wheel object starts at its place and
 # extends to the car's outer side. A car's table has, after its four places, four scales (x, y, z) for the same wheels: the
-# pack points each call of the game's object routine in the wheel code (WHEEL_DRAW_SITES) at WHEEL_SCALE_ROUTINE, which
+# pack points each call of the game's object routine in the wheel code (WHEEL_DRAW_SITES) at a routine, which
 # writes the wheel's scale to the TGP before the object when the table is a car's own.
 ARCADE_WHEELS = ((0.27, 0.30), (0.324, 0.43))
 WHEEL_DRAW = 0xFF84A2               # the game's routine: draw the object record in R0
 WHEEL_DRAW_SITES = (0xFF1165, 0xFF11AC, 0xFF1208, 0xFF1264, 0xFF12B8, 0xFF1310, 0xFF135D, 0xFF13AA)   # jsr WHEEL_DRAW[PC]
-WHEEL_SCALE_ROUTINE = 0x322F40      # in the car directory's block
 TGP_SCALE = 0x09800000              # the TGP's scale command: three floats follow (the game's own, for the rear wheels)
 PLAYER_ROW = 0x2E0BC0               # the arcade player's row of object records
 ROW_RECORDS = 6
@@ -342,10 +355,10 @@ def decode_directory(rs: RomSet) -> list[dict]:
     off = CAR_DIRECTORY - V60_PROGRAM
     if len(rs.program) < off + 16 or rs.program[off:off + 8] != MAGIC:
         return []
-    count = struct.unpack_from("<I", rs.program, off + 8)[0]
+    count, entry_bytes = struct.unpack_from("<II", rs.program, off + 8)
     out = []
     for k in range(count):
-        at = off + 16 + ENTRY_BYTES * k
+        at = off + 16 + (entry_bytes or OLD_ENTRY_BYTES) * k
         name = rs.program[at:at + 16].split(b"\0")[0].decode("ascii")
         ptrs = struct.unpack_from("<5I", rs.program, at + 16)
         row, wheels = struct.unpack_from("<2I", rs.program, at + 36)
@@ -385,9 +398,9 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     out = dataclasses.replace(rs)
     pal = C.palette_from_rom(rs, 0)
     row0 = [struct.unpack_from("<4I", rs.program, PLAYER_ROW - V60_PROGRAM + 16 * k) for k in range(ROW_RECORDS)]
-    block = bytearray(MAGIC + struct.pack("<II", len(sources), 0))
+    block = bytearray(MAGIC + struct.pack("<II", len(sources), ENTRY_BYTES))
     rows_at = CAR_DIRECTORY + 16 + ENTRY_BYTES * len(sources)
-    wheels_at = rows_at + 3 * 16 * ROW_RECORDS * len(sources)
+    wheels_at = CAR_CODE                                              # the wheel tables, then the routines
     rival0 = [struct.unpack_from("<4I", rs.program, RIVAL_ROW - V60_PROGRAM + 16 * k) for k in range(ROW_RECORDS)]
     cockpit0 = [struct.unpack_from("<4I", rs.program, COCKPIT_ROW - V60_PROGRAM + 16 * k) for k in range(ROW_RECORDS)]
     rows, tables = bytearray(), bytearray()
@@ -448,14 +461,24 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
             drive = HANDLING_AT + len(handling)
             handling += handling_tables(rs, *HANDLING[name])
         block += (name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table)
-                  + struct.pack("<5I", *rival) + struct.pack("<IhH", drive, GRIP.get(name, 0), clock_skip(name)))
+                  + struct.pack("<5I", *rival) + struct.pack("<IhH", drive, GRIP.get(name, 0), clock_skip(name))
+                  + struct.pack("<Hh", *ENGINE.get(name, (0, 0))) + bytes(12))
         lines.append(f"car {k + 1} {name} ({origin}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
                      f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
                      f"({seat_size} bytes){rival_note}, wheels at "
                      + ", ".join(f"({p[0]:+.2f}, {p[2]:+.2f})" for p in places[1::2])
                      + ", radius and width " + ", ".join(f"{r:.2f} and {w:.2f}" for r, w in sizes))
-    image = bytes(block) + bytes(rows) + bytes(tables)
-    b = Block(WHEEL_ROUTINE)                              # R10 = the chosen car's table, else the arcade's
+    image = bytes(block) + bytes(rows)
+    if len(image) > CAR_DIRECTORY_BYTES:
+        raise PatchError(f"the car directory ({len(image)} bytes) does not fit its block ({CAR_DIRECTORY_BYTES})")
+    code = bytearray(tables)                              # the block CAR_CODE: the wheel tables, then each routine
+
+    def place(b: Block) -> int:
+        nonlocal code
+        code += b.bytes()
+        return b.base
+
+    b = Block(CAR_CODE + len(code))                       # R10 = the chosen car's table, else the arcade's
     b.emit("mov.w abs,reg", WHEEL_CELL, "r10")
     b.emit("cmp.w imm,reg", 0xFFFFFFFF, "r10")
     b.branch("be", "arcade")
@@ -465,9 +488,9 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     b.label("arcade")
     b.emit("mov.w imm,reg", WHEEL_TABLE, "r10")
     b.emit("rsr")
-    routine = b.bytes()
+    wheel_routine = place(b)
     # Draw a wheel: R10 is after the wheel's place in the table, so its scale is at 36[R10]. The arcade's table has no scales.
-    b = Block(WHEEL_SCALE_ROUTINE)
+    b = Block(CAR_CODE + len(code))
     for plain in (0xFFFFFFFF, 0, WHEEL_TABLE):
         b.emit("cmp.w imm,abs", plain, WHEEL_CELL)
         b.branch("be", "plain")
@@ -477,10 +500,10 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     b.label("plain")
     b.emit("jsr abs", WHEEL_DRAW)
     b.emit("rsr")
-    scale_routine = b.bytes()
+    scale_routine = place(b)
     # The grip: the site's two instructions, with the cell's value added between them for the player's car. A cell that the
     # runtime never wrote (0xffffffff) adds nothing. `rsr` keeps the flags of the compare for the site's next branch.
-    b = Block(GRIP_ROUTINE)
+    b = Block(CAR_CODE + len(code))
     b.raw(GRIP_SITE_BYTES[:3])
     b.emit("cmp.w abs,reg", PLAYER_POINTER, "r25")
     b.branch("bne", "plain")
@@ -490,10 +513,10 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     b.label("plain")
     b.raw(GRIP_SITE_BYTES[3:])
     b.emit("rsr")
-    grip_routine = b.bytes()
+    grip_routine = place(b)
     # The race clock: the site's own step, or no step when the sum of shares passes 256. The site's next branch (`blt`: the
     # time is over) reads the flags: after a skipped step they are those of the time left against 0.
-    b = Block(CLOCK_ROUTINE)
+    b = Block(CAR_CODE + len(code))
     b.emit("cmp.w imm,abs", 0xFFFFFFFF, CLOCK_CELL)
     b.branch("be", "step")
     b.emit("add.w abs,abs", CLOCK_CELL, CLOCK_SUM)
@@ -505,41 +528,54 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     b.label("step")
     b.raw(b"\xd4\xf3" + struct.pack("<I", TIME_LEFT))               # dec.w TIME_LEFT (the absolute form of the site's)
     b.emit("rsr")
-    clock_routine = b.bytes()
-    if (len(image) > WHEEL_ROUTINE - CAR_DIRECTORY or len(routine) > WHEEL_SCALE_ROUTINE - WHEEL_ROUTINE
-            or len(scale_routine) > GRIP_ROUTINE - WHEEL_SCALE_ROUTINE
-            or GRIP_ROUTINE + len(grip_routine) > CAR_DIRECTORY + CAR_DIRECTORY_BYTES):
-        raise PatchError(f"the car directory ({len(image)} bytes) and its routines do not fit their block")
-    if len(clock_routine) > CAR_CODE_BYTES:
-        raise PatchError(f"the cars' routines ({len(clock_routine)} bytes) do not fit their block")
-    image += b"\xff" * (WHEEL_ROUTINE - CAR_DIRECTORY - len(image)) + routine
-    image += b"\xff" * (WHEEL_SCALE_ROUTINE - CAR_DIRECTORY - len(image)) + scale_routine
-    image += b"\xff" * (GRIP_ROUTINE - CAR_DIRECTORY - len(image)) + grip_routine
-    if len(image) > CAR_DIRECTORY_BYTES:
-        raise PatchError(f"the car directory ({len(image)} bytes) does not fit its block ({CAR_DIRECTORY_BYTES})")
+    clock_routine = place(b)
+    # The engine pitch: R0 is the level (1 to 127). With a value in the cell: R0 = R0 * factor / 64 + shift, kept in 1 to
+    # 127. Then the site's two instructions. R1 is saved: the site's code does not say that it is free.
+    b = Block(CAR_CODE + len(code))
+    b.emit("cmp.w imm,abs", 0xFFFFFFFF, ENGINE_CELL)
+    b.branch("be", "plain")
+    b.emit("cmp.w imm,abs", 0, ENGINE_CELL)
+    b.branch("be", "plain")
+    b.emit("push reg", "r1")
+    b.emit("mov.w abs,reg", ENGINE_CELL, "r1")
+    b.emit("and.w imm,reg", 0xFFFF, "r1")
+    b.emit("mul.w reg,reg", "r1", "r0")
+    b.emit("sha.w imm,reg", 0xFA, "r0")                               # / 64 (a shift count of -6)
+    b.emit("mov.w abs,reg", ENGINE_CELL, "r1")
+    b.emit("sha.w imm,reg", 0xF0, "r1")                               # the shift: the high half, with its sign
+    b.emit("add.w reg,reg", "r1", "r0")
+    b.emit("pop reg", "r1")
+    b.emit("cmp.w imm,reg", 1, "r0")
+    b.branch("bge", "low")
+    b.emit("mov.w imm,reg", 1, "r0")
+    b.label("low")
+    b.emit("cmp.w imm,reg", 0x7F, "r0")
+    b.branch("ble", "plain")
+    b.emit("mov.w imm,reg", 0x7F, "r0")
+    b.label("plain")
+    b.raw(ENGINE_SITE_BYTES)
+    b.emit("rsr")
+    engine_routine = place(b)
+    if len(code) > CAR_CODE_BYTES:
+        raise PatchError(f"the cars' wheel tables and routines ({len(code)} bytes) do not fit their block ({CAR_CODE_BYTES})")
     prog = bytearray(out.program)
     prog[off:off + len(image)] = image
     prog[HANDLING_AT - V60_PROGRAM:HANDLING_AT - V60_PROGRAM + len(handling)] = handling
-    prog[CAR_CODE - V60_PROGRAM:CAR_CODE - V60_PROGRAM + len(clock_routine)] = clock_routine
+    prog[CAR_CODE - V60_PROGRAM:CAR_CODE - V60_PROGRAM + len(code)] = code
     object.__setattr__(out, "program", bytes(prog))
     patch_handling_sites(out)
-    site = Block(WHEEL_SITE)
-    site.emit("jsr abs", WHEEL_ROUTINE)
-    patch_span(out, WHEEL_SITE, site.bytes(), len(WHEEL_SITE_BYTES))
-    for at in WHEEL_DRAW_SITES:
-        if out.boot[at - V60_BOOT:at - V60_BOOT + 6] != b"\xe8\xf2" + struct.pack("<i", WHEEL_DRAW - at):
-            raise PatchError(f"the wheel code at {at:#x} does not call the object routine as the arcade's code does")
+
+    def call(at: int, original: bytes, routine: int, what: str) -> None:
+        """Point the game's code at `at` (the bytes `original`) at `routine`."""
+        if out.boot[at - V60_BOOT:at - V60_BOOT + len(original)] != original:
+            raise PatchError(f"{what} at {at:#x} is not the arcade's")
         site = Block(at)
-        site.emit("jsr abs", WHEEL_SCALE_ROUTINE)
-        patch_span(out, at, site.bytes(), 6)
-    if out.boot[GRIP_SITE - V60_BOOT:GRIP_SITE - V60_BOOT + len(GRIP_SITE_BYTES)] != GRIP_SITE_BYTES:
-        raise PatchError(f"the grip code at {GRIP_SITE:#x} is not the arcade's")
-    site = Block(GRIP_SITE)
-    site.emit("jsr abs", GRIP_ROUTINE)
-    patch_span(out, GRIP_SITE, site.bytes(), len(GRIP_SITE_BYTES))
-    if out.boot[CLOCK_SITE - V60_BOOT:CLOCK_SITE - V60_BOOT + len(CLOCK_SITE_BYTES)] != CLOCK_SITE_BYTES:
-        raise PatchError(f"the race clock's code at {CLOCK_SITE:#x} is not the arcade's")
-    site = Block(CLOCK_SITE)
-    site.emit("jsr abs", CLOCK_ROUTINE)
-    patch_span(out, CLOCK_SITE, site.bytes(), len(CLOCK_SITE_BYTES))
+        site.emit("jsr abs", routine)
+        patch_span(out, at, site.bytes(), len(original))
+    call(WHEEL_SITE, WHEEL_SITE_BYTES, wheel_routine, "the wheel table's code")
+    for at in WHEEL_DRAW_SITES:
+        call(at, b"\xe8\xf2" + struct.pack("<i", WHEEL_DRAW - at), scale_routine, "the wheel code's call of the object routine")
+    call(GRIP_SITE, GRIP_SITE_BYTES, grip_routine, "the grip code")
+    call(CLOCK_SITE, CLOCK_SITE_BYTES, clock_routine, "the race clock's code")
+    call(ENGINE_SITE, ENGINE_SITE_BYTES, engine_routine, "the engine sound's code")
     return out, lines

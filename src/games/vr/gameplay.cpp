@@ -19,7 +19,7 @@ namespace {
 constexpr uint32_t TRACK_SELECT_CAMERA = 0x00502150;
 constexpr uint32_t SCENERY_COUNT = 0x1cc0;
 constexpr uint32_t CAR_DIRECTORY = 0x322000;   // a course pack's car directory (extended/vrtools/arcade/cars.py)
-constexpr uint32_t CAR_ENTRY_BYTES = 72;
+constexpr uint32_t CAR_OLD_ENTRY_BYTES = 72;   // an entry of a directory whose header has no entry size (a pack from before 2026-11-30)
 constexpr uint32_t CAR_RIVAL_POINTERS = 44;    // in an entry: the five model pointers for another driver's car (0: none)
 constexpr uint32_t CAR_HANDLING = 64;          // in an entry: the address of the car's six handling tables (0: the arcade's)
 // The six tables of the player's drive train (cars.py, ARCADE_TABLES): the cell that holds each one's address for the
@@ -31,6 +31,8 @@ constexpr uint32_t CAR_GRIP = 68;              // in an entry, 16 bits with a si
 constexpr uint32_t CAR_GRIP_CELL = 0x411fe8;   // that value for the pack's grip routine (0: the arcade's grip)
 constexpr uint32_t CAR_CLOCK = 70;             // in an entry, 16 bits: the share of the race clock's steps to skip, in 1/256 (cars.py, clock_skip)
 constexpr uint32_t CAR_CLOCK_CELL = 0x411fec;  // that share for the pack's clock routine (0: the arcade's clock)
+constexpr uint32_t CAR_ENGINE = 72;            // in an entry of 76 bytes or more: the engine pitch's factor and shift (cars.py, ENGINE)
+constexpr uint32_t CAR_ENGINE_CELL = 0x411fc4; // that word for the pack's engine sound routine (0: the arcade's pitch)
 constexpr uint32_t CAR_WHEEL_CELL = 0x411ff0;  // the wheel table's address for the game's wheel code (cars.py, WHEEL_CELL)
 constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
 
@@ -42,7 +44,7 @@ uint32_t rival_pointers(model1 &machine, const gameplay_state &state, uint32_t k
 	std::array<uint32_t, 17> with_model{};
 	uint32_t count = 0;
 	for (uint32_t c = 0; c < uint32_t(state.cars) && c < 16; c++) {
-		const uint32_t table = CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * c + CAR_RIVAL_POINTERS;
+		const uint32_t table = CAR_DIRECTORY + 16 + uint32_t(state.car_entry_bytes) * c + CAR_RIVAL_POINTERS;
 		if (machine.read32(table)) with_model[count++] = table;
 	}
 	if (!count) return 0;
@@ -245,6 +247,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 	auto state = std::make_shared<gameplay_state>();
 	callbacks.state = state;
 	state->cars = int(pack_cars(machine.program_rom()).size());   // (a pack with a car directory: its code reads the cells below)
+	state->car_entry_bytes = pack_car_entry_bytes(machine.program_rom());
 	callbacks.reset = [&machine, state] {
 		// A pack with a car directory reads the wheel places and the handling tables through cells
 		// (cars.py): they hold the arcade's own tables from the start, before the first frame's end.
@@ -253,6 +256,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			for (uint32_t t = 0; t < 6; t++) machine.write32(CAR_HANDLING_CELLS + 4 * t, ARCADE_HANDLING[t]);
 			machine.write32(CAR_GRIP_CELL, 0);
 			machine.write32(CAR_CLOCK_CELL, 0);
+			machine.write32(CAR_ENGINE_CELL, 0);
 		}
 		machine.set_rear_view(false);
 		state->scenery_pending = false;
@@ -320,7 +324,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// A car of the pack's directory (M7): its table of wheel places for the game's wheel code
 		// (the pack's routine reads the cell) in the player's own race, else the arcade car's.
 		if (state->cars) {
-			const uint32_t entry = CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * uint32_t(std::max(state->car, 1) - 1);
+			const uint32_t entry = CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(std::max(state->car, 1) - 1);
 			const uint32_t wheels = own_race && state->car > 0 ? machine.read32(entry + 40) : 0;
 			const uint32_t wanted = wheels ? wheels : CAR_WHEEL_TABLE;
 			if (machine.read32(CAR_WHEEL_CELL) != wanted) machine.write32(CAR_WHEEL_CELL, wanted);
@@ -335,6 +339,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			const uint32_t grip = uint32_t(int32_t(int16_t(values & 0xffff))), clock = std::min(values >> 16, 255u);
 			if (machine.read32(CAR_GRIP_CELL) != grip) machine.write32(CAR_GRIP_CELL, grip);
 			if (machine.read32(CAR_CLOCK_CELL) != clock) machine.write32(CAR_CLOCK_CELL, clock);
+			const uint32_t engine = own_race && state->car > 0 && state->car_entry_bytes >= int(CAR_ENGINE) + 4 ? machine.read32(entry + CAR_ENGINE) : 0;
+			if (machine.read32(CAR_ENGINE_CELL) != engine) machine.write32(CAR_ENGINE_CELL, engine);
 		}
 		if (!own_race) return;
 		// The other drivers' cars (M7 step 4): each one takes, by its record's number, the next
@@ -356,7 +362,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		if (state->car > 0) {
 			const uint32_t player = machine.read32(0x501320);
 			if (player < 0x400d00 || player > 0x403280 || (player - 0x400d00) % 0x280) return;
-			const uint32_t table = CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * uint32_t(state->car - 1) + 16;
+			const uint32_t table = CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(state->car - 1) + 16;
 			for (const auto &[field, entry] : std::array<std::pair<uint32_t, uint32_t>, 5>{ {
 				{ 0x18, 4 }, { 0xac, 0 }, { 0xa2, 8 }, { 0xa8, 12 }, { 0xb0, 16 }
 			} })
@@ -471,7 +477,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			// A car of the pack's directory with no table of wheel places has its wheels in its
 			// own model: the arcade's wheel objects, which the game's code puts where the arcade
 			// car has them, are not drawn.
-			if (!machine.read32(CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * uint32_t(state->car - 1) + 40))
+			if (!machine.read32(CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(state->car - 1) + 40))
 				for (const uint32_t wheel : { 0x128794u, 0x128975u, 0x128b56u, 0x128d37u, 0x12a822u })
 					if (polygon == wheel) effect.hidden = true;
 			return effect;
@@ -571,13 +577,21 @@ void set_extended_draw_distance(model1 &machine, bool extended)
 // name (16 bytes), the five model pointers of the game's car table, and the address of its row.
 constexpr char CAR_MAGIC[] = "VRXCARS1";
 
+int pack_car_entry_bytes(const std::vector<uint8_t> &maincpu)
+{
+	if (maincpu.size() < CAR_DIRECTORY + 16 || std::memcmp(maincpu.data() + CAR_DIRECTORY, CAR_MAGIC, 8)) return int(CAR_OLD_ENTRY_BYTES);
+	const uint32_t bytes = maincpu[CAR_DIRECTORY + 12] | maincpu[CAR_DIRECTORY + 13] << 8;
+	return bytes >= CAR_OLD_ENTRY_BYTES && bytes <= 256 ? int(bytes) : int(CAR_OLD_ENTRY_BYTES);
+}
+
 std::vector<std::string> pack_cars(const std::vector<uint8_t> &maincpu)
 {
 	std::vector<std::string> names;
 	if (maincpu.size() < CAR_DIRECTORY + 16 || std::memcmp(maincpu.data() + CAR_DIRECTORY, CAR_MAGIC, 8)) return names;
 	const uint32_t count = maincpu[CAR_DIRECTORY + 8] | maincpu[CAR_DIRECTORY + 9] << 8;
-	for (uint32_t k = 0; k < count && k < 16 && CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * (k + 1) <= maincpu.size(); k++) {
-		const char *name = reinterpret_cast<const char *>(maincpu.data() + CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * k);
+	const uint32_t entry_bytes = uint32_t(pack_car_entry_bytes(maincpu));
+	for (uint32_t k = 0; k < count && k < 16 && CAR_DIRECTORY + 16 + entry_bytes * (k + 1) <= maincpu.size(); k++) {
+		const char *name = reinterpret_cast<const char *>(maincpu.data() + CAR_DIRECTORY + 16 + entry_bytes * k);
 		names.emplace_back(name, strnlen(name, 16));
 	}
 	return names;

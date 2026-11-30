@@ -15,6 +15,7 @@ struct gameplay_state : game::gameplay_state
 	bool standalone_car_color = false;
 	int car = 0;   // the player's car: 0 the arcade's own, else an entry (from 1) of the pack's car directory
 	int cars = 0;  // how many cars the pack's directory has (0: none, and the wheel cell is never written)
+	int car_entry_bytes = 72;   // the size of an entry of that directory (its header says; an older pack: 72)
 	bool mixed_rivals = false;   // the other drivers' cars: the directory's cars that have a model for them, in turn
 	std::array<bool, 256> scenery_selected{};
 	std::array<uint32_t, 8> nearby_scenery{};   // camera's 5x5 cells, without directional culling
@@ -32,6 +33,8 @@ void set_lod(model1 &machine, bool enabled);
 // The cars a course pack adds for the player (docs/ROADMAP.md, M7; extended/vrtools/arcade/cars.py):
 // their names, from the car directory in the pack's program ROM. Empty: the pack has none.
 std::vector<std::string> pack_cars(const std::vector<uint8_t> &maincpu);
+// The size of an entry of that directory: 72 for a pack whose header does not say.
+int pack_car_entry_bytes(const std::vector<uint8_t> &maincpu);
 // The player's car for the next frames: 0 the arcade's own, else a car of pack_cars (from 1).
 void set_car(model1 &machine, int car);
 // The other drivers' cars: false the arcade's own, true the pack's cars that have a model for another driver, in turn.
