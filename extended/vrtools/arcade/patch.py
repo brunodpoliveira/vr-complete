@@ -18,6 +18,7 @@ POLY_HOLES = [(0x2A7CA0, 0x158360), (0x5E440C, 0x1BBF4), (0x76F280, 0x90D80), (0
 # vr-complete (docs/ROADMAP.md, M6b): the address format's limit (bit 23 of a word address is polygon RAM), not the board's
 # 0x400000 words: a set made longer with `RomSet.with_room` has objects past the board's 16 MB (`poly_free_runs`)
 POLY_ROM_WORDS = 0x800000
+WEATHER_POLY_FLOOR = 0xFDA424      # where the weather's polygon blocks start (weather/layout.py: "rain objects", "lightning objects")
 
 
 class PatchError(Exception):
@@ -67,6 +68,8 @@ def poly_free_runs(rs: RomSet, min_bytes: int = 64) -> list[tuple[int, int]]:
     # VR_POLY_ONLY_EXTENSION=1 (a test) it is the only room, so every new object goes past the board's 16 MB.
     board = min(len(poly), POLY_BOARD_BYTES)
     holes = [] if len(poly) > board and os.environ.get("VR_POLY_ONLY_EXTENSION") == "1" else POLY_HOLES
+    if len(poly) > board:                    # a longer set keeps the weather's fixed blocks at the board ROM's end free: its
+        holes = [(a, min(n, WEATHER_POLY_FLOOR - a)) for a, n in holes if a < WEATHER_POLY_FLOOR]      # courses have other room
     for start, size in holes:
         run = None
         for i in range(start, start + size + 1):

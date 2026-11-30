@@ -230,6 +230,7 @@ BUDGET = 0x5011B0                       # the frame's record budget (budget.BUDG
 MODE = 0x501138                         # the game's mode byte (weather.RAIN_MODES)
 MENU = 0x501940                         # the menu entry 0..9
 LINKED = 0x40DC8C                       # nonzero in linked play
+COURSE_DATA_MORE = (7, 0x1F0000, 0x200000)   # vr-complete (M6b): bank, start, end of the course data's second room (`install`)
 BANKREG = 0xE00004                      # (bank << 4) | 1 maps data bank `bank` at the window 0x100000
 XLAT = 0x910000                         # the colour-translation RAM
 HOOK_SITE = 0xFEE144                    # `jsr FF8450[PC]`: the scenery routine, the race scene's last emitter
@@ -648,8 +649,10 @@ def _records(bank: int, src: int, dst: int, nbytes: int, what: str = "copy", ban
 
 def _put(rs_parts: dict, space: str, addr: int, blob: bytes) -> None:
     """Write `blob` at `addr` of `space` (program, boot, bank3, polygon) in the mutable copies `rs_parts`, checked erased."""
-    region, off = {"program": ("program", addr - V60_PROGRAM), "boot": ("boot", addr - V60_BOOT),
-                   "bank3": ("data", 3 * 0x100000 + addr - 0x100000), "polygon": ("polygons", addr)}[space]
+    if space.startswith("bank"):                        # (vr-complete, M6b: a data bank by its number, not only bank 3)
+        region, off = "data", int(space[4:]) * 0x100000 + addr - 0x100000
+    else:
+        region, off = {"program": ("program", addr - V60_PROGRAM), "boot": ("boot", addr - V60_BOOT), "polygon": ("polygons", addr)}[space]
     buf = rs_parts[region]
     if off < 0 or off + len(blob) > len(buf):
         raise PatchError(f"the storm's {space} bytes at {addr:#x} ({len(blob)}) reach past the end of the {region} region")
@@ -820,6 +823,10 @@ def build(rs: RomSet, modules: list[Module], table: list | None = None, test_loa
             common += _records(bank, src, lay.data_at(m.name, name), n, f"{m.name} {name}", banks)
     per_entry = {}
     a = blk["storm course data"].start
+    # vr-complete (docs/ROADMAP.md, M6b): the course data's block in bank 3 holds the released packs' courses. A set with the
+    # data banks 4 to 7 (`RomSet.with_room(data=True)`) goes on in the erased end of bank 7 (COURSE_DATA_MORE) when the block
+    # is full: a copy record names its bank, so the storm reads the data from there as from bank 3.
+    cd_bank, cd_end, cd_end3 = 3, a + blk["storm course data"].size, None
     stored = {}                                         # Phase 90 (pack 2): a hidden entry of the plan (`copies`) shares the stored
     for e, d in enumerate(dirs):                        # course data of the entry it copies; no other entry shares, whatever its data
         recs = []
@@ -830,15 +837,18 @@ def build(rs: RomSet, modules: list[Module], table: list | None = None, test_loa
             for name, blob in (m.course_data(e) if m.course_data else {}).items():
                 blob = blob + b"\xff" * (len(blob) % 2)
                 if shared is not None:
-                    at = shared[len(mine)]
-                    mine.append(at)
-                    recs += _records(3, at, lay.data_at(m.name, name), len(blob), f"{m.name} {name}", banks)
+                    bk, at = shared[len(mine)]
+                    mine.append((bk, at))
+                    recs += _records(bk, at, lay.data_at(m.name, name), len(blob), f"{m.name} {name}", banks)
                     continue
-                if a + len(blob) > blk["storm course data"].start + blk["storm course data"].size:
+                if a + len(blob) > cd_end and cd_bank == 3 and banks > COURSE_DATA_MORE[0]:
+                    cd_end3 = a
+                    cd_bank, a, cd_end = COURSE_DATA_MORE
+                if a + len(blob) > cd_end:
                     raise PatchError(f"the storm's course data do not fit their block at entry {e} {name}")
-                _put(parts, "bank3", a, blob)
-                mine.append(a)
-                recs += _records(3, a, lay.data_at(m.name, name), len(blob), f"{m.name} {name}", banks)
+                _put(parts, f"bank{cd_bank}", a, blob)
+                mine.append((cd_bank, a))
+                recs += _records(cd_bank, a, lay.data_at(m.name, name), len(blob), f"{m.name} {name}", banks)
                 a = _align(a + len(blob), 16)
             for name, (bank, src, n) in (m.course_copies(e) if m.course_copies else {}).items():
                 if name.startswith(TABLE_COPY):
@@ -906,5 +916,5 @@ def build(rs: RomSet, modules: list[Module], table: list | None = None, test_loa
     report = {"layout": lay, "image": (IMAGE[0], len(image)), "stub": (sb.start, pos - sb.start),
               "lists": lists, "common": slay["common"], "copydir": slay["copydir"], "banktab": slay["banktab"],
               "stub_labels": {k: code.addr(k) for k in ("wet", "release", "load", "copy_list")},
-              "course_data_end": a, "data_end": lay.carrier["data_end"], "static_data_end": static_end, "rom": rom_used}
+              "course_data_end": a if cd_end3 is None else cd_end3, "data_end": lay.carrier["data_end"], "static_data_end": static_end, "rom": rom_used}
     return out, report

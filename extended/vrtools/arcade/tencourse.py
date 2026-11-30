@@ -1142,19 +1142,25 @@ def build_all(rs: RomSet, saturn_cue: Path, plans: list[CoursePlan] = COURSES) -
     precompute(rs, saturn_cue, plans)
     for k, p in enumerate(plans):
         progress(f"writing course {k + 1} of {len(plans)}: {p.name}")
-        sat = load_saturn_course(saturn_cue, p.path)
-        out, c = convert_course(out, sat, p.name, p.bank, p.tgp_slot, p.template, tile_table_address(k), label=p.label,
-                                min_coverage=p.min_coverage, thin=p.thin, terrain_thin=p.terrain_thin, race_blob=race_blob_address(k), laps=p.laps,
-                                time_factor=p.time_factor, pace=p.pace, spawn_list=spawn_list_address(k), banking=p.banking, camber=p.camber,
-                            backdrop=p.backdrop, saturn_cue=saturn_cue, lane_points=p.lane_points, flag_start=p.flag_start,
-                                reverse=p.reverse, reverse_pairs=p.reverse_pairs, reverse_grid=p.reverse_grid,
-                                start_gantry_list=gantry_list, props=p.props, far_copies=p.far_copies, tunnels=p.tunnels)
+        out, c = convert_planned(out, saturn_cue, p, k, gantry_list)
         converted.append(c)
     if any(c.report.get("start_gantry_list") for c in converted):
         installed = install_start_gantry(out, gantry_list)                     # in place, on erased ROM only
         for c in converted:
             c.report["start_gantry_objects"] = installed if c.report.get("start_gantry_list") else None
     return out, converted
+
+
+def convert_planned(rs: RomSet, saturn_cue: Path, p: CoursePlan, k: int, gantry_list: int | None) -> tuple[RomSet, Converted]:
+    """vr-complete (M6b): the Saturn course of plan `p` into slot `k` (tile table, race blob and spawn list k), as `build_all`
+    does for each of its plans. `pack.build_pack` uses it for the Saturn slots of a pack that also has other courses."""
+    sat = load_saturn_course(saturn_cue, p.path)
+    return convert_course(rs, sat, p.name, p.bank, p.tgp_slot, p.template, tile_table_address(k), label=p.label,
+                          min_coverage=p.min_coverage, thin=p.thin, terrain_thin=p.terrain_thin, race_blob=race_blob_address(k), laps=p.laps,
+                          time_factor=p.time_factor, pace=p.pace, spawn_list=spawn_list_address(k), banking=p.banking, camber=p.camber,
+                          backdrop=p.backdrop, saturn_cue=saturn_cue, lane_points=p.lane_points, flag_start=p.flag_start,
+                          reverse=p.reverse, reverse_pairs=p.reverse_pairs, reverse_grid=p.reverse_grid,
+                          start_gantry_list=gantry_list, props=p.props, far_copies=p.far_copies, tunnels=p.tunnels)
 
 
 def with_spawn(d: Directory, lay: dict[str, int]) -> Directory:

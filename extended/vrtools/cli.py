@@ -247,7 +247,9 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
         plan = dataclasses.replace(plan, slots=tuple(dataclasses.replace(p, bank=p.bank + shift) if isinstance(p, packs.Ps2Plan) else p
                                                      for p in plan.slots))
     rs = RomSet.from_zip(roms / "vr.zip")
-    if os.environ.get("VR_POLY_BYTES"):                              # vr-complete (M6b): a polygon ROM past the board's 16 MB
+    rs = rs.with_room(polygons=0x2000000 if "polygons" in plan.room else None, copro="copro" in plan.room,
+                      program="program" in plan.room, data="data" in plan.room)          # vr-complete (M6b): the pack's own ROM room
+    if os.environ.get("VR_POLY_BYTES"):                              # (the tests' switches) a polygon ROM past the board's 16 MB
         rs = rs.with_room(polygons=int(os.environ["VR_POLY_BYTES"], 0))
     if os.environ.get("VR_TGP_LONG") == "1":                         # vr-complete (M6b): a TGP data ROM of 4 MB
         rs = rs.with_room(copro=True)
@@ -256,11 +258,22 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
     if os.environ.get("VR_DATA_LONG") == "1":                        # data banks 4 to 7
         rs = rs.with_room(data=True)
     from vrtools.arcade import shape
-    blocks = int(os.environ["VR_BLOCKS_BASE"], 0) if os.environ.get("VR_BLOCKS_BASE") else None   # (a test: with VR_PROGRAM_LONG=1)
+    blocks = int(os.environ["VR_BLOCKS_BASE"], 0) if os.environ.get("VR_BLOCKS_BASE") else plan.blocks_base   # (a test: with VR_PROGRAM_LONG=1)
     with shape.using(plan.entries, blocks_base=blocks):              # vr-complete (M6b): the pack's count of menu entries
         before = tgp_budget(rs)
         try:
-            patched, converted = packs.build_pack(rs, plan, ps2)
+            # vr-complete (a test switch): VR_STAGE_FILE keeps the set and the converted courses as they are after the
+            # conversions, and a later run starts from that file. Use it only while the conversion code does not change.
+            stage = Path(os.environ["VR_STAGE_FILE"]) if os.environ.get("VR_STAGE_FILE") else None
+            if stage is not None and stage.is_file():
+                import pickle
+                patched, converted = pickle.loads(stage.read_bytes())
+                print(f"progress: the conversions read from {stage}", flush=True)
+            else:
+                patched, converted = packs.build_pack(rs, plan, ps2, saturn_cue=saturn)
+                if stage is not None:
+                    import pickle
+                    stage.write_bytes(pickle.dumps((patched, converted)))
             patched = packs.pack_set(patched, converted, plan, weather=weather, tunes=weather_tunes)
         except (PatchError, ConvertError, packs.PackError, Ps2ReadError, IsoError) as e:      # a course that does not fit, or the
             print(f"build failed: {e}")                                                     # disc's files not as this build reads
@@ -339,7 +352,7 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument("--roms", type=Path, help="directory with vr.zip, model1io.zip, m1comm.zip (default: $VR_ROMDIR)")
         s.add_argument("--saturn", type=Path, help="the Saturn courses' set only: the Saturn 'Virtua Racing (Europe).cue', its "
                                                    ".bin beside it (default: $VR_SATURN_CUE)")
-        s.add_argument("--pack", choices=("saturn", "ps2"), default="saturn",
+        s.add_argument("--pack", choices=("saturn", "ps2", "mixed"), default="saturn",
                        help="which set: saturn (the Saturn courses' set, the default) or ps2 (the PS2 courses' set: Island, "
                             "Mountain and Beltway with the arcade's three; needs --ps2, not --saturn)")
         s.add_argument("--ps2", type=Path, help="the PS2 courses' set only: the PS2 disc 'Sega Ages 2500 Series Vol. 8: Virtua "
@@ -387,7 +400,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(e))
     if args.seconds < SMOKE_MIN_SECONDS:
         parser.error(f"--seconds {args.seconds}: at least {SMOKE_MIN_SECONDS} (the race starts about 28 s in; 0 would run MAME without end)")
-    if args.pack != "saturn" and args.saturn:
+    from vrtools.arcade import pack as packs
+    if args.pack != "saturn" and args.saturn and not any(isinstance(p, CoursePlan) for p in packs.PACKS[args.pack].slots):
         print(f"note: --saturn is not read for the {args.pack} pack (it holds no Saturn course)")
     if args.pack != "saturn" and args.smoke:
         parser.error("--smoke drives the Saturn courses' set's first course; drive the PS2 courses' set with the project's run scripts")

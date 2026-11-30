@@ -176,10 +176,10 @@ The steps, each with its gate:
 | 2 | An identity test for the PS2 pack | The test passes on the pack of today | Done 2026-11-30 |
 | 3 | The counts (entries, new courses, bands, ranking ids) as a value of each pack | The two identity tests | Done 2026-11-30 |
 | 4 | New regions in the ROM set class: a program extension, banks 4 to 7, a longer TGP data ROM | A course runs from each new region | Done 2026-11-30 |
-| 5 | Per-course blocks, pictures and panels in the program extension. The host from the template. | The two identity tests, and a test pack with one course in the new regions | |
+| 5 | One build path for a pack with Saturn and PS2 courses. The mixed pack: 10 entries, with each new ROM region in use. | The two identity tests. The mixed pack passes the pack test, the drive test and the strict lockstep test. | Done 2026-11-30 |
 | 6 | Rankings for 13 entries, with a new mark in the battery RAM | Best times stay after a restart, for each course and direction | |
-| 7 | The wheel or the menu for 13 entries, and the weather for 13 entries | The course choice test on each of the 13 courses, dry and rain, both directions | |
-| 8 | One build path for a mixed pack, then the unified pack | The strict lockstep test on the unified pack | |
+| 7 | The wheel or the menu, the select pictures and panels, and the weather for 13 entries. The program reads the entry count of a pack. | The course choice test on each of the 13 courses, dry and rain, both directions | |
+| 8 | The unified pack: the 7 Saturn courses and the 3 PS2 courses | The strict lockstep test on the unified pack | |
 
 The test of step 1: a PS2 pack with each new polygon above 16 MB (`VR_POLY_BYTES=0x2000000 VR_POLY_ONLY_EXTENSION=1`, 3.6 MB in the extension file). The eight polygon files of the board stay equal to the arcade set. The strict lockstep test passes on its 14 races. A grid picture of each PS2 course differs from the normal pack by fewer pixels than two runs of the same pack. A normal build does not use the extension yet.
 
@@ -199,12 +199,30 @@ The two races that differ are the reverse variants of Bay Bridge and Acropolis. 
 
 The experiments found two limits in the program, both corrected: the draw distance code accepted scenery tables only below 300000, and the pack reader accepted only banks 1 to 3. One limit stays for step 7: the pack reader assumes a directory of 10 records. With the step 4 code, the normal PS2 pack and the normal Saturn pack are identical to their references.
 
+The test of step 5: the pack `mixed` (`vrtools build --pack mixed --saturn CUE --ps2 CUE`) has the 3 arcade courses, 4 Saturn courses (Alpine, Amazon Falls, Diablo Canyon, Metropolis) and the 3 PS2 courses. Its per-course blocks are at 300000. Island and Beltway are in bank 4 and Mountain is in bank 5, with the TGP slots 10 to 12. Its polygons use 1.9 MB above 16 MB. The strict lockstep test passes on its 22 races. The drive test gives the same car records as the normal Saturn pack and the normal PS2 pack, course by course: 18 races are equal, and the 4 other races (the reverse variants of the 3 arcade courses and of Amazon Falls) differ only in the address field at +DC of each car. In the full program, Island, Alpine and Beltway in rain draw correctly at the grid (`study/pictures/13` to `15` of the study folder).
+
+The mixed build found two limits of the weather, both corrected. A pack with the polygon extension keeps the last 154 KB of the board polygon ROM free for the weather blocks. When the block of the storm course data in bank 3 is full, the data continue in the free end of bank 7.
+
+The first plan had the pictures and the panels in the program extension as step 5. They stay where they are for 10 entries. They move in step 7, when the pack has more than 10 entries.
+
 ## Rules for this repository
 
 - No game data in the repository. The builder and the program read the player's own files.
 - Keep the two upstream projects mergeable. Change `extended/` only where a milestone needs it, and keep each change small.
 - Each feature that depends on an address of the arcade program gets a note for option B. See `docs/OPTION-B.md`.
 - A long job gets a time cap and a visible status.
+- Order of work (the project owner, 2026-11-30): put each main feature in place first, then make the program faster. Write a speed fault or a picture fault in "Faults to correct after the main features", and do not stop a milestone for it.
+
+## Faults to correct after the main features
+
+The project owner drove the mixed pack on 2026-11-30 (Beltway in rain, cockpit view, more than one lap) and found these faults.
+
+| Fault | Where | What is known |
+| --- | --- | --- |
+| The frame rate falls from about 60 to about 12 to 15 frames a second, and stays there until the car leaves the part. On each lap. | Beltway in rain, the city part with the overpass. Other parts too, less. | The builder notes say that rain frames in this part came near the limit of 10,500 scenery records in the PS2 pack. So the fault is probably also in the normal PS2 pack. This is an inference: no person compared the two packs. During this drive, a pack build used 3 of the 4 CPU cores of the computer, so a part of the fall can come from that. A steady rate of 15 agrees with the game's own step from 30 to 15 pictures a second when a frame has too many polygons. |
+| The car shows below the road | Some parts of Beltway | The car does not fall and the race continues, so the collision is correct. Only the picture is wrong. The cause is not known. |
+
+To do before a correction: measure the frame time and the count of scenery records for each road point, in the normal PS2 pack and in the mixed pack, dry and in rain.
 
 ## Known limits now
 

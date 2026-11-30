@@ -83,6 +83,11 @@ class Pack:
                                         # "lettering": the arcade's frames, each followed by a lettering object (pack 2)
     magic: bytes = NEW_MAGIC
     reserve_weather: bool = False       # the storm's bank-0 blocks kept out of the select panels' and pictures' first fit
+    # vr-complete (docs/ROADMAP.md, M6b): the ROM past the board's sizes that the pack's set has (`RomSet.with_room`: "polygons",
+    # "copro", "program", "data"), and where its per-course blocks start (`shape.blocks_base`; None: in the code area). Only a
+    # runtime that reads the extension files runs such a set: MAME does not
+    room: tuple = ()
+    blocks_base: int | None = None
 
     @property
     def entries(self) -> int:
@@ -156,7 +161,14 @@ BELTWAY_TOP = replace(BELTWAY, tiers=((60.0, None, False), (30.0, 100.0, False),
                       poly_budget=1420000, frame_cuts=BELTWAY_CUTS)
 PS2 = check(Pack("ps2", (ISLAND_TOP, MOUNTAIN_TOP, BELTWAY_TOP, Hidden(2), Hidden(2), Hidden(2), Hidden(2)),
                  menu=6, gantry="lettering", magic=PACK2_MAGIC, reserve_weather=True))
-PACKS = {"saturn": SATURN, "ps2": PS2}
+# vr-complete (docs/ROADMAP.md, M6b step 5): the first pack with courses of the two discs, and the test of the new ROM regions
+# together. It keeps the released count of 10 entries (4 Saturn courses, the 3 PS2 courses), so the rankings and the weather
+# are as in the released packs. The PS2 courses are in the copies of their banks, with TGP slots that pack 1 does not use.
+MIXED_MAGIC = b"S-RAM CHECK OK MX\x00"
+MIXED = check(Pack("mixed", (*COURSES[:4], replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(MOUNTAIN_TOP, bank=5, tgp_slot=11),
+                             replace(BELTWAY_TOP, bank=4, tgp_slot=12)),
+                   magic=MIXED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"), blocks_base=0x300000))
+PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED}
 
 
 def _hidden(c, of: int):
@@ -167,8 +179,9 @@ def _hidden(c, of: int):
                    report={**c.report, "hidden_copy_of": 3 + of})
 
 
-def build_pack(rs, pack: Pack, ps2_disc=None):
-    """Every slot of `pack` into `rs` in order, the k-th behind tile table k (`tencourse.build_all`'s steps; a PS2 slot through
+def build_pack(rs, pack: Pack, ps2_disc=None, saturn_cue=None):
+    """Every slot of `pack` into `rs` in order (vr-complete, M6b: a Saturn slot too, read from `saturn_cue`, as
+    `tencourse.build_all` builds it), the k-th behind tile table k (`tencourse.build_all`'s steps; a PS2 slot through
     `ps2entry.convert_ps2_course`, read from the disc image `ps2_disc`); then the start gantry the converted courses name (pack 1:
     the frames copied whole; pack 2: the arcade's frames with a lettering object each). Returns (set, converted)."""
     from vrtools.arcade import tencourse as T
@@ -178,12 +191,24 @@ def build_pack(rs, pack: Pack, ps2_disc=None):
     out, converted = T.install_dirscreen_block(rs), []
     gantry_list = T.start_gantry_address()
     disc = None
+    saturn_plans = [p for p in pack.slots if isinstance(p, CoursePlan)]
+    if saturn_plans:
+        if saturn_cue is None:
+            raise PackError(f"{pack.name}: {saturn_plans[0].name} is a Saturn course and no Saturn disc was given (--saturn)")
+        from vrtools.arcade.precompute import precompute               # the heavy steps of the Saturn courses, a process each
+        precompute(out, saturn_cue, saturn_plans)
     for k, p in enumerate(pack.slots):
         if isinstance(p, Hidden):
             converted.append(_hidden(converted[p.of], p.of))
             continue
-        if not isinstance(p, Ps2Plan):                  # pack 1's Saturn courses are built by tencourse.build_all
-            raise PackError(f"{pack.name}: slot {k} is not a PS2 course ({type(p).__name__}): build_pack takes PS2 and hidden slots")
+        if isinstance(p, CoursePlan):
+            from vrtools.arcade.precompute import progress
+            progress(f"writing course {saturn_plans.index(p) + 1} of {len(saturn_plans)}: {p.name}")
+            out, c = T.convert_planned(out, saturn_cue, p, k, gantry_list)
+            converted.append(c)
+            continue
+        if not isinstance(p, Ps2Plan):
+            raise PackError(f"{pack.name}: slot {k} is not a course ({type(p).__name__})")
         from vrtools.ps2.course import load_from_disc
         from vrtools.ps2.disc import Ps2Disc
         if disc is None:
