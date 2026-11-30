@@ -467,7 +467,9 @@ Results of steps 2 and 3:
 - Step 4: the handling tables now have room for 12 cars (323000 to 327000). The car code block is at 327000. The directory block has room for 10 cars.
 - The tenth car is the Prototype of the 32X version. Its name is PROTOTYPE 32X, because the PS2 disc has a Prototype too. It shows on the grid (`study/pictures/37`). The test driver needs 2,992 frames for its second lap on Bay Bridge. The strict lockstep test passes with it.
 
-Not known yet: the models of the two courses, their road data, and the real handling values of the Stock car.
+A scan of the ROM finds 426 models in this format, with 13,500 faces in all. Four of the largest are small models of whole courses, for the course select screen. About 300 smaller models from 240000 to 2B0000 are the pieces of the courses and their scenery.
+
+Not known yet: how a course places its pieces, the road data, the lines of the other drivers, and the real handling values of the two cars.
 
 ## Rules for this repository
 
