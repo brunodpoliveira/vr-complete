@@ -120,6 +120,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		const bool coin = frame >= 1000 && frame < 1010, start = frame >= 1120 && frame < 1130;
 		m.m_inputs[0] = uint8_t(~((coin ? 1 : 0) | (start ? 0x10 : 0)));
 		m.m_inputs[1] = m.m_inputs[2] = 0xff;
+		// VR_TEST_HOLD_START (report 2.1 of docs/ROADMAP.md): Start is held on the course screen, which is the arcade's way
+		// to choose the manual transmission of 7 gears. A manual car that never shifts stays in its first gear.
+		if (getenv("VR_TEST_HOLD_START") && chooser.current() == game::vr::course_chooser::screen::course) m.m_inputs[0] &= uint8_t(~0x10);
 		if (view >= 0 && racing >= 20 && racing < 26) {   // (gameplay.cpp, camera_cycle: the four VR buttons)
 			constexpr uint8_t system[4] = { 0x40, 0x20, 0, 0x80 };
 			m.m_inputs[0] &= uint8_t(~system[view]);

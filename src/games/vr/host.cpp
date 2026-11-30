@@ -171,6 +171,7 @@ public:
 		if (const auto it = settings.find("course_autostart"); it != settings.end()) autostart_pending = it->second == "1";
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
 		if (const auto it = settings.find("other_cars"); it != settings.end()) mixed_rivals = it->second == "mixed";
+		if (const auto it = settings.find("transmission"); it != settings.end()) manual_gears = it->second == "manual";
 		if (const auto it = settings.find("championship"); it != settings.end()) cup_state = championship::from_text(it->second);
 		if (const auto it = settings.find("relody"); it != settings.end()) relody_on = it->second == "on";
 		if (const auto it = settings.find("relody_opinions"); it != settings.end()) opinions = relody_opinions::from_text(it->second);
@@ -214,6 +215,7 @@ public:
 		if (autostart) fprintf(f, "course_autostart = 1\n");
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
 		if (mixed_rivals) fprintf(f, "other_cars = mixed\n");
+		if (manual_gears) fprintf(f, "transmission = manual\n");
 		if (cup_state.running()) fprintf(f, "championship = %s\n", cup_state.text().c_str());
 		if (relody_on) fprintf(f, "relody = on\n");
 		if (opinions.text() != relody_opinions{}.text()) fprintf(f, "relody_opinions = %s\n", opinions.text().c_str());
@@ -340,10 +342,15 @@ private:
 					"These values are first estimates.",
 					[this] { return car_index() ? cars[size_t(car_index() - 1)] : std::string("F-1"); },
 					[this](int d) {
+						// (the project owner, 2026-11-30: a cup keeps the car that it started with, to its end or to its stop)
+						if (cup_race_next()) {
+							if (ctx->toast) ctx->toast("A championship runs: your car stays the same to its end.");
+							return;
+						}
 						const int count = int(cars.size()) + 1;
 						const int next = ((car_index() + d) % count + count) % count;
 						car_name = next ? cars[size_t(next - 1)] : std::string();
-						apply_car();
+						apply_car(true);
 						ctx->settings_changed();
 					} });
 			if (!cars.empty())
@@ -353,9 +360,18 @@ private:
 					[this] { return std::string(mixed_rivals ? "Mixed" : "F-1"); },
 					[this](int) {
 						mixed_rivals = !mixed_rivals;
-						apply_car();
+						apply_car(true);
 						ctx->settings_changed();
 					} });
+			items.push_back({ "Transmission",
+				"The gears of your car when the program answers the course screen for you: a course from this menu, or a race of a "
+				"cup. Manual has 7 gears, and you change them with Shift Up and Shift Down. When you answer the course screen "
+				"yourself, hold Start and press the accelerator for Manual, as in the arcade game.",
+				[this] { return std::string(manual_gears ? "Manual" : "Automatic"); },
+				[this](int) {
+					manual_gears = !manual_gears;
+					ctx->settings_changed();
+				} });
 			items.push_back({ "Weather",
 				"Dry or Rain for your next race. A race in the rain saves no best time. Ask: you choose on the COURSE WEATHER screen.",
 				[this] { return std::string(course_weather == 0 ? "Dry" : course_weather == 1 ? "Rain" : "Ask"); },
@@ -459,6 +475,8 @@ public:
 			autostart_press = 8;
 			ctx->settings_changed();   // (the one-time key leaves settings.ini with the next save)
 		}
+		if (manual_gears && !ctx->link_player && chooser.current() == course_chooser::screen::course && chooser.accelerator() >= 0)
+			ctx->machine.m_inputs[0] &= uint8_t(~0x10);   // Start, held while the program answers the course screen
 		if (autostart_press > 0) {
 			ctx->machine.m_inputs[0] &= uint8_t(~0x10);   // Start
 			autostart_press--;
@@ -642,9 +660,28 @@ private:
 		return it == cars.end() ? 0 : int(it - cars.begin()) + 1;
 	}
 	bool mixed_rivals = false;       // the menu's Other cars row
-	void apply_car()
+	// The menu's Transmission row (report 2.1 of the project owner, docs/ROADMAP.md). The arcade game takes the manual
+	// transmission when Start is held at the press of the accelerator on the course screen. When the program answers that
+	// screen (a course from the menu, a race of a cup), the player has no time for it: the program holds Start for them.
+	bool manual_gears = false;
+	// A race keeps the cars that it started with (report 1 of the project owner, docs/ROADMAP.md): the game loads the
+	// models of a car with the course, and the handling of a new car in the middle of a race is a new car under the
+	// player. From the load of the course (phase 11) to the results (phase 1D) a new choice waits for the next race.
+	bool car_pending = false;
+	bool in_race() const
+	{
+		const uint8_t phase = ctx->machine.work_ram()[0x1138];
+		return ctx->machine.past_boot() && !ctx->machine.in_test_menu_mode() && phase >= 0x11 && phase <= 0x1d;
+	}
+	void apply_car(bool from_menu = false)
 	{
 		if (!ctx) return;
+		if (in_race()) {
+			if (from_menu && !car_pending && ctx->toast) ctx->toast("The cars change at the next race.");
+			car_pending = true;
+			return;
+		}
+		car_pending = false;
 		set_car(ctx->machine, car_index());
 		set_mixed_rivals(ctx->machine, mixed_rivals);
 	}
@@ -723,6 +760,7 @@ private:
 	// On each frame: the end of the player's own race gives the cup its result.
 	void championship_frame()
 	{
+		if (car_pending && !in_race()) apply_car();   // (a car that the player chose in a race)
 		if (!ctx || ctx->link_player) return;
 		const uint8_t phase = ctx->machine.work_ram()[0x1138];
 		pilot_frames = phase == 0x14 ? pilot_frames + 1 : 0;
