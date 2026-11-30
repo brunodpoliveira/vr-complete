@@ -246,7 +246,7 @@ The steps, each with its gate:
 | 1 | Find what each of the 6 objects of the arcade car is, and what the five model pointers of a car do | A picture with one object changed shows its role | Done for the player's car, 2026-11-30 |
 | 2 | Write a PS2 car as an arcade object, with its colours | The PS2 car shows on the grid, and the strict lockstep test passes | Tests passed 2026-11-30 |
 | 3 | A car directory in the pack, and a Car row in the menu that sets the player's car | Each car can start a race from the menu | Tests passed 2026-11-30 through the `car` setting. No person used the menu row yet. |
-| 4 | The opponents use the new cars | A grid with more than one car type | |
+| 4 | The opponents use the new cars | A grid with more than one car type | Tests passed 2026-11-30 with the Saturn cars |
 | 5 | Handling values for each car (the performance number, the grip base, the gears) | Each car has another top speed and another lap time | |
 | 6 | Engine sound for each car | A person hears the difference | |
 | 7 | The Saturn cars: a reader for their models | A Saturn car shows on the grid | Tests passed 2026-11-30 for the player's car |
@@ -264,13 +264,14 @@ First results, 2026-11-30:
 - The program reads the directory (`pack_cars`), the menu has a Car row (Game page), and the setting `car` keeps the choice. In the player's own race the program sets the five model pointers of the player's car record and the wheel cell on each frame. The four cars show on the grid with their bodies and with wheels at their own places (`study/pictures/23`).
 - Step 7, the Saturn cars: a car file of the Saturn disc (`VRSRCDIR/CARS0000`) starts with a pointer table for a load address of 06078400: 16 wheel meshes, 4 body meshes (the levels of detail), then pictures. The builder's own Saturn mesh decoder reads them. A body has 94 to 125 faces, and each face has its own colour. The program file `VRCODELO` has the wheel places of the six cars at 18EF0, the rear pair first. The front of a Saturn car is at +z. `cars.py` adds the Go Kart, the F-160, the Saturn Coupe and the GTP to the car directory (`study/pictures/25`). The Saturn Formula 1 is the arcade car again and is left out.
 - A finding for step 5: the words before the wheel table in `VRCODELO` (from 18E9C) look like a table of gear ratios for 7 gears: 2.46, 1.64, 1.12, 0.91, 0.77, 0.68, 0.62. This needs a check. The Saturn program can be the source of the handling values of its five cars.
+- Step 4, the cars of the other drivers: for each Saturn car, `cars.py` writes two more objects: the body at the third and at the fourth level of detail of the disc, each with its four wheels at their places. They have 23 to 129 polygon records. The arcade objects for another car have 109 and 58. A row of records as the arcade's own (2E0BF0) and five model pointers go into the directory entry. The setting `other_cars = mixed` (the menu row "Other cars") gives each other driver, by its record number, the next Saturn car or the arcade car. The program sets the five pointers of each such car record on each frame and hides the arcade wheel objects for it (`study/pictures/26`). The PS2 cars have no model for another driver yet: their lightest model has 189 triangles.
 
 Limits of this version:
 
 - The wheels are the arcade wheel objects. They have the size of the F-1 wheels on each car, also on the Go Kart.
 - In the cockpit camera, a new car shows the front part of its own body below the eye line (`study/pictures/24`). The steering wheel and the hands are the arcade car's. On the Prototype and the Coupe, the front wheels show through the cut wheel arches.
 - A crash and the recovery show the red arcade car.
-- The other cars on the course stay arcade cars.
+- The wheels of the Saturn cars of the other drivers do not turn. The PS2 cars are for the player only.
 - A new car drives exactly as the F-1 does, and sounds the same.
 - A new car has 750 to 1,100 polygon records. The arcade car has 386. The effect on the frame rate is not measured.
 - No person used the Car row of the menu yet. The tests set the `car` setting in the settings file.

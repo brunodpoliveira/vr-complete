@@ -156,6 +156,7 @@ public:
 			course_weather = it->second == "dry" ? 0 : it->second == "rain" ? 1 : -1;
 		if (const auto it = settings.find("course_autostart"); it != settings.end()) autostart_pending = it->second == "1";
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
+		if (const auto it = settings.find("other_cars"); it != settings.end()) mixed_rivals = it->second == "mixed";
 		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
 			if (it->second == "on" || it->second == "off") lod = it->second == "on";
@@ -195,6 +196,7 @@ public:
 		fprintf(f, "course_weather = %s\n", course_weather == 0 ? "dry" : course_weather == 1 ? "rain" : "ask");
 		if (autostart) fprintf(f, "course_autostart = 1\n");
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
+		if (mixed_rivals) fprintf(f, "other_cars = mixed\n");
 	}
 
 	void start(host_context &context) override
@@ -316,6 +318,16 @@ private:
 						const int count = int(cars.size()) + 1;
 						const int next = ((car_index() + d) % count + count) % count;
 						car_name = next ? cars[size_t(next - 1)] : std::string();
+						apply_car();
+						ctx->settings_changed();
+					} });
+			if (!cars.empty())
+				items.push_back({ "Other cars",
+					"The cars of the other drivers. F-1: the arcade cars. Mixed: the Saturn cars and the arcade car in turn. "
+					"For now this changes their look only.",
+					[this] { return std::string(mixed_rivals ? "Mixed" : "F-1"); },
+					[this](int) {
+						mixed_rivals = !mixed_rivals;
 						apply_car();
 						ctx->settings_changed();
 					} });
@@ -585,7 +597,13 @@ private:
 		const auto it = std::find(cars.begin(), cars.end(), car_name);
 		return it == cars.end() ? 0 : int(it - cars.begin()) + 1;
 	}
-	void apply_car() { if (ctx) set_car(ctx->machine, car_index()); }
+	bool mixed_rivals = false;       // the menu's Other cars row
+	void apply_car()
+	{
+		if (!ctx) return;
+		set_car(ctx->machine, car_index());
+		set_mixed_rivals(ctx->machine, mixed_rivals);
+	}
 	course_chooser chooser;
 	// One course list for every built pack (docs/ROADMAP.md, M6a). A course of another pack makes
 	// the program start again with that pack when the menu closes, and then start the race itself.

@@ -15,6 +15,7 @@ struct gameplay_state : game::gameplay_state
 	bool standalone_car_color = false;
 	int car = 0;   // the player's car: 0 the arcade's own, else an entry (from 1) of the pack's car directory
 	int cars = 0;  // how many cars the pack's directory has (0: none, and the wheel cell is never written)
+	bool mixed_rivals = false;   // the other drivers' cars: the directory's cars that have a model for them, in turn
 	std::array<bool, 256> scenery_selected{};
 	std::array<uint32_t, 8> nearby_scenery{};   // camera's 5x5 cells, without directional culling
 	struct observed_car {
@@ -33,6 +34,8 @@ void set_lod(model1 &machine, bool enabled);
 std::vector<std::string> pack_cars(const std::vector<uint8_t> &maincpu);
 // The player's car for the next frames: 0 the arcade's own, else a car of pack_cars (from 1).
 void set_car(model1 &machine, int car);
+// The other drivers' cars: false the arcade's own, true the pack's cars that have a model for another driver, in turn.
+void set_mixed_rivals(model1 &machine, bool mixed);
 float lod_distance(bool enabled, uint32_t caller, float distance);
 int language_value(model1 &machine);   // 0 Japanese, 1 English, -1 before EEPROM initialization
 bool set_language(model1 &machine, int language);

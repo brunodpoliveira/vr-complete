@@ -19,9 +19,26 @@ namespace {
 constexpr uint32_t TRACK_SELECT_CAMERA = 0x00502150;
 constexpr uint32_t SCENERY_COUNT = 0x1cc0;
 constexpr uint32_t CAR_DIRECTORY = 0x322000;   // a course pack's car directory (extended/vrtools/arcade/cars.py)
-constexpr uint32_t CAR_ENTRY_BYTES = 48;
+constexpr uint32_t CAR_ENTRY_BYTES = 72;
+constexpr uint32_t CAR_RIVAL_POINTERS = 44;    // in an entry: the five model pointers for another driver's car (0: none)
 constexpr uint32_t CAR_WHEEL_CELL = 0x411ff0;  // the wheel table's address for the game's wheel code (cars.py, WHEEL_CELL)
 constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
+
+// The model pointers for the car of the other driver in record `k` (0 to 15) when the other
+// drivers' cars are mixed: the address of five pointers in the directory, or 0 for the arcade's
+// own car. The cars with a model for another driver take turns with the arcade car.
+uint32_t rival_pointers(model1 &machine, const gameplay_state &state, uint32_t k)
+{
+	std::array<uint32_t, 17> with_model{};
+	uint32_t count = 0;
+	for (uint32_t c = 0; c < uint32_t(state.cars) && c < 16; c++) {
+		const uint32_t table = CAR_DIRECTORY + 16 + CAR_ENTRY_BYTES * c + CAR_RIVAL_POINTERS;
+		if (machine.read32(table)) with_model[count++] = table;
+	}
+	if (!count) return 0;
+	const uint32_t turn = k % (count + 1);
+	return turn ? with_model[turn - 1] : 0;
+}
 constexpr uint32_t SCENERY_READY_PC = 0xff7dc5;
 // Car 0's rank index (record 0x400d00 + 0x123). The boot code clears battery RAM and the first
 // attract race (the medium course) leaves it alone; the next attract race sets it to 15 and every
@@ -290,6 +307,20 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			if (machine.read32(CAR_WHEEL_CELL) != wanted) machine.write32(CAR_WHEEL_CELL, wanted);
 		}
 		if (!own_race) return;
+		// The other drivers' cars (M7 step 4): each one takes, by its record's number, the next
+		// car of the directory that has a model for another driver, or stays the arcade's.
+		if (state->mixed_rivals && state->cars) {
+			const uint32_t own = machine.read32(0x501320);
+			for (uint32_t k = 0; k < 16; k++) {
+				const uint32_t record = 0x400d00 + 0x280 * k;
+				const uint32_t table = rival_pointers(machine, *state, k);
+				if (record == own || !table) continue;
+				for (const auto &[field, entry] : std::array<std::pair<uint32_t, uint32_t>, 5>{ {
+					{ 0x18, 4 }, { 0xac, 0 }, { 0xa2, 8 }, { 0xa8, 12 }, { 0xb0, 16 }
+				} })
+					machine.write32(record + field, machine.read32(table + entry));
+			}
+		}
 		// Its five rendering pointers, as the livery's below. The other fields of the record (the
 		// car's ID, its line, its handling) stay.
 		if (state->car > 0) {
@@ -396,8 +427,16 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				fprintf(stderr, "car objects: view %02x %s car %2u draws %06x\n", view,
 					owner == machine.read32(0x501320) ? "player" : "other ", car, polygon);
 		}
-		if (!state->standalone_car_color || (phase != 0x12 && phase != 0x14) ||
-			machine.read8(0x40dc8c) || owner != machine.read32(0x501320)) return effect;
+		if (!state->standalone_car_color || (phase != 0x12 && phase != 0x14) || machine.read8(0x40dc8c)) return effect;
+		if (owner != machine.read32(0x501320)) {
+			// Another driver's car from the directory has its wheels in its own model: the
+			// arcade's wheel objects for the other cars are not drawn for it.
+			if (state->mixed_rivals && owner >= 0x400d00 && owner < 0x400d00 + 16 * 0x280 && !((owner - 0x400d00) % 0x280) &&
+				rival_pointers(machine, *state, (owner - 0x400d00) / 0x280))
+				for (const uint32_t wheel : { 0x129583u, 0x129ad5u, 0x12a027u, 0x12a579u, 0x12a822u })
+					if (polygon == wheel) effect.hidden = true;
+			return effect;
+		}
 		if (state->car > 0) {
 			// A car of the pack's directory with no table of wheel places has its wheels in its
 			// own model: the arcade's wheel objects, which the game's code puts where the arcade
@@ -512,6 +551,11 @@ std::vector<std::string> pack_cars(const std::vector<uint8_t> &maincpu)
 		names.emplace_back(name, strnlen(name, 16));
 	}
 	return names;
+}
+
+void set_mixed_rivals(model1 &machine, bool mixed)
+{
+	std::static_pointer_cast<gameplay_state>(machine.game_state())->mixed_rivals = mixed;
 }
 
 void set_car(model1 &machine, int car)

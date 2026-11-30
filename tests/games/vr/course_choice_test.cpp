@@ -41,10 +41,12 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	}
 	if (car) {   // (as the game's host does at its start: the car's pointers go with the standalone car colour's hook)
 		game::vr::enable_standalone_car_color(m);
-		game::vr::set_car(m, car);
+		game::vr::set_car(m, car > 0 ? car : 0);
+		game::vr::set_mixed_rivals(m, true);          // (the other drivers' cars from the directory too)
 		if (reference) {
 			game::vr::enable_standalone_car_color(*reference);
-			game::vr::set_car(*reference, car);
+			game::vr::set_car(*reference, car > 0 ? car : 0);
+			game::vr::set_mixed_rivals(*reference, true);
 		}
 	}
 	rec::hints map;
