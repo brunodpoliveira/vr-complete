@@ -53,8 +53,8 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M5 | No interpreter fallback. A pack has a second map for the recompiler, and the strict lockstep test passes on each course. | Done, see below | |
 | M6a | One course list. The Game menu offers the courses of each built pack. A course of another pack changes the pack and starts the race. | Done, see below | |
 | M6b | One unified pack with all 13 courses (3 arcade, 7 Saturn, 3 PS2), built and used by the program itself. See "The unified pack". | Done 2026-11-30 | 15 to 25 |
-| M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. | | 15 to 25 |
-| M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses M6a to change the pack between two races. | | 8 to 12 |
+| M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. See "The cars". | In progress | 15 to 25 |
+| M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses the unified pack of M6b, so no race needs a new start of the program. | | 8 to 12 |
 | M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. | | 13 to 15 |
 | M10 | Linked play on the new courses (split screen and LAN). | | 10 to 20 |
 | M11 | Custom tracks: an importer from a model file and a line file. | | 10 to 15 |
@@ -228,6 +228,35 @@ Limits of the unified pack now:
 - MAME cannot run it, because it needs the extension files.
 - The 13 bands of its wheel are narrower than the 10 of a released pack. A player who turns the wheel by hand on the course screen needs a steadier hand. The course list of the menu does not have this limit.
 - The packed builder (`build/bin/vrtools-builder`) must be packed again after a builder change. The program uses it before the builder of the source tree.
+
+### The cars (M7)
+
+Started 2026-11-30. What the code already gives:
+
+- The builder reads the PS2 car archives (`DATA/CAR/CAR00.PAC` to `CAR04.PAC`) with its model reader. A car has a body of 560 to 880 triangles, four wheels of 126 triangles, a driver, three lower levels of detail, and 8 colour textures.
+- The builder decodes the arcade car. The player's car has 6 objects in its model record at 2E0BC0: 336 quads, 317 quads, 75 quads, 42 quads, and two objects of 3 quads.
+- The polygon ROM extension of M6b gives the room for new car models.
+
+The steps, each with its gate:
+
+| Step | Work | Gate | State |
+| --- | --- | --- | --- |
+| 1 | Find what each of the 6 objects of the arcade car is, and what the five model pointers of a car do | A picture with one object changed shows its role | |
+| 2 | Write a PS2 car body as an arcade object, with its colours | The PS2 car shows on the grid, and the strict lockstep test passes | |
+| 3 | A car table for the pack, and a Car row in the menu that sets the player's car | Each car can start a race from the menu | |
+| 4 | The opponents use the new cars | A grid with more than one car type | |
+| 5 | Handling values for each car (the performance number, the grip base, the gears) | Each car has another top speed and another lap time | |
+| 6 | Engine sound for each car | A person hears the difference | |
+| 7 | The Saturn cars: a reader for their models | A Saturn car shows on the grid | |
+
+The Stock car of the 32X version is in M13.
+
+First results, 2026-11-30:
+
+- Experiment for step 2: `tools/vr/study/car_experiment.py` reads the model `lodbNN.bin` of a PS2 car (the full car with its wheels, 430 to 540 triangles), writes it as one arcade object with its colours, and puts it in the near entries of the player's model record. Each of the four other PS2 cars (F-1 70's, Prototype, Coupe, Classic) shows on the grid in place of the arcade car (`study/pictures/21`). The PS2 model has the same units as the arcade car. Its y axis and its z axis point the other way.
+- The colours come from the small swatch texture of the car and the vertex colours, with the same code as the PS2 courses.
+- Study for step 1: `VR_LOG_CAR_OBJECTS=1` makes the program print each object that a car draws, for each camera, and `vr_course_choice_test --view N` presses a camera button. The results are in `docs/OPTION-B.md`, "Cars and opponents".
+- The largest open point: the game draws the body, the four wheels and the cockpit parts as separate objects, and its code places the wheels for the arcade car. A PS2 car needs its own wheel places, or its wheels in the body model with the arcade wheels hidden.
 
 ## Rules for this repository
 

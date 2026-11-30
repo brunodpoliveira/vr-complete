@@ -21,11 +21,12 @@
 static bool strict = false, lockstep = false;
 static int drive = 60;       // race frames before the test ends
 static bool driven = false;  // --drive: print the cars' hash
+static int view = -1;        // --view N: press the camera button N (0 to 3) at the start of the race
 
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
 {
 	model1 m{ model1::regions(regions) };
-	m.set_drawing(false);
+	m.set_drawing(getenv("VR_LOG_CAR_OBJECTS") != nullptr);   // (the study log of gameplay.cpp needs the drawing)
 	std::unique_ptr<model1> reference;
 	if (lockstep) {
 		reference = std::make_unique<model1>(model1::regions(regions));
@@ -49,6 +50,11 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		const bool coin = frame >= 1000 && frame < 1010, start = frame >= 1120 && frame < 1130;
 		m.m_inputs[0] = uint8_t(~((coin ? 1 : 0) | (start ? 0x10 : 0)));
 		m.m_inputs[1] = m.m_inputs[2] = 0xff;
+		if (view >= 0 && racing >= 20 && racing < 26) {   // (gameplay.cpp, camera_cycle: the four VR buttons)
+			constexpr uint8_t system[4] = { 0x40, 0x20, 0, 0x80 };
+			m.m_inputs[0] &= uint8_t(~system[view]);
+			if (view == 2) m.m_inputs[1] &= uint8_t(~0x01);
+		}
 		if (!m.set_analog_input(0, uint8_t(chooser.wheel() >= 0 ? chooser.wheel() : 128)) ||
 			!m.set_analog_input(1, uint8_t(chooser.accelerator() >= 0 ? chooser.accelerator() : phase == 0x14 ? 0xff : 0x30)) ||
 			!m.set_analog_input(2, 0x30)) { fprintf(stderr, "missing I/O board\n"); return false; }
@@ -109,6 +115,11 @@ int main(int argc, char **argv)
 		const std::string a = argv[i];
 		if (a == "--strict") strict = true;
 		else if (a == "--lockstep") lockstep = true;
+		else if (a == "--view" && i + 1 < argc) {
+			view = std::atoi(argv[i + 1]);
+			for (int j = i + 1; j < argc - 1; j++) argv[j] = argv[j + 1];
+			argc--;
+		}
 		else if (a == "--drive" && i + 1 < argc) {
 			drive = std::atoi(argv[i + 1]);
 			driven = true;

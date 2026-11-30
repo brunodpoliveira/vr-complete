@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <set>
+#include <tuple>
 #include <utility>
 #include <glm/glm.hpp>
 
@@ -359,6 +361,17 @@ gameplay_callbacks create_gameplay(model1 &machine)
 	callbacks.object = [&machine, state](uint32_t owner, uint32_t, uint32_t polygon, uint32_t, const float *) {
 		object_effects effect;
 		const uint8_t phase = machine.work_ram()[0x1138];
+		// A study aid (docs/ROADMAP.md, M7): VR_LOG_CAR_OBJECTS=1 prints each polygon object that a
+		// car draws, one time for each camera, to find what each entry of a model record is for.
+		static const bool log_cars = getenv("VR_LOG_CAR_OBJECTS") != nullptr;
+		if (log_cars && (phase == 0x12 || phase == 0x14) && owner >= 0x400d00 && owner < 0x400d00 + 16 * 0x280 && !((owner - 0x400d00) % 0x280)) {
+			static std::set<std::tuple<uint32_t, uint32_t, uint32_t>> seen;
+			const uint32_t car = (owner - 0x400d00) / 0x280;
+			const uint32_t view = machine.read8(0x501d02) & 3;   // (FF1482: the camera index)
+			if (seen.insert({ view, car == (machine.read32(0x501320) - 0x400d00) / 0x280 ? 0u : 1u, polygon }).second)
+				fprintf(stderr, "car objects: view %02x %s car %2u draws %06x\n", view,
+					owner == machine.read32(0x501320) ? "player" : "other ", car, polygon);
+		}
 		if (!state->standalone_car_color || (phase != 0x12 && phase != 0x14) ||
 			machine.read8(0x40dc8c) || owner != machine.read32(0x501320)) return effect;
 		const uint32_t color = machine.read8(0x40dca2);

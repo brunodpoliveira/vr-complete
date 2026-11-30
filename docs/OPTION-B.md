@@ -76,7 +76,17 @@ Read from the ROM on 2026-11-30, as the start of M7:
 - The third pointer (2E9630) is the same for all 16 cars. Its purpose is not known yet.
 - The second table at FCD195 has the models for each car colour. The program copies five pointers from it into the player's record on each frame (`src/games/vr/gameplay.cpp`, the car colour). A new car model can use the same method.
 
-Not known: gear ratios, torque, mass. No document has them. M7 needs this reverse engineering, and it is a good first routine set for option B.
+Read from the ROM and from a draw log on 2026-11-30 (`VR_LOG_CAR_OBJECTS=1`, Bay Bridge, each of the four cameras):
+
+- The program ROM has a table of object records from 2E0000: 16 bytes each (polygon ROM word address, colour table address, record count, 0). A model pointer of a car is the address of one record in this table, and the game reads the records that follow it.
+- The player's records from 2E0BC0: 13B908 (336 quads, the near body), 13C827 (317 quads), 13D674 (3 large quads), 13D6B1 (75 quads), 13DAFE (3 large quads), 13DB3B (42 quads). The arcade car is 1.5 units wide, 0.9 high and 4.2 long.
+- Each chase camera (0, 2, 3) draws 13B908 and 13D674 for the player. The other cars draw 13D6B1, 13DB3B and 13DAFE, and the same three objects of the next records (one set for each car colour).
+- The wheels are objects of their own: 128794, 128975, 128B56 and 128D37 for the player (records at 2E05D0, 47 records each), 129583, 129AD5, 12A027 and 12A579 for the other cars, and 12A822 for both. The game code places them. The table or the code with the wheel places is not found yet.
+- The cockpit camera (1) also draws 3A9012 (the nose, the first record of the shared pointer 2E9630), 394FDD, and 131B40, 132440, 1324C3, 132C45, 132F4B, 1376F6, 137C29.
+- With the player's car, each camera also draws 16 objects from 28EB9D to 29D61B (FA2 words apart) and 101DEB, 103194, 106EC4, 1116C5, 111C2B. Their purpose is not known.
+- The host sets the car colour through five pointers of the car record: +18, +AC, +A2, +A8 and +B0 (`gameplay.cpp`, the frame end hook). A car choice can use the same five pointers.
+- Crash and recovery use other model lists (FD377A, 16 pointers, and FD4A39, 3 pointers), with the red arcade car.
+ No document has them. M7 needs this reverse engineering, and it is a good first routine set for option B.
 
 ### Drawing
 
