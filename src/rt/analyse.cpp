@@ -23,14 +23,14 @@ struct analyser
 	uint16_t rd16(uint32_t a) const { return rd8(a) | (rd8(a + 1) << 8); }
 
 	// The program ROM's windows: 0x000000-0x0fffff (SWA runs from its mirror at 0x0c0000),
-	// 0x200000-0x2fffff and 0xf80000-0xffffff.
+	// 0x200000-0x2fffff and 0xf80000-0xffffff. A course pack's program ROM goes on to 0x3fffff.
 	bool is_code_addr(uint32_t a) const
 	{
 		if (!ranges.empty())
 			return std::any_of(ranges.begin(), ranges.end(), [a](const code_range &r) {
 				return a >= r.first && a < r.last;
 			});
-		return a < 0x100000 || (a >= 0x200000 && a < 0x300000) || (a >= 0xf80000 && a <= 0xffffff);
+		return a < 0x100000 || (a >= 0x200000 && a < 0x400000) || (a >= 0xf80000 && a <= 0xffffff);
 	}
 
 	insn decode(uint32_t a) const

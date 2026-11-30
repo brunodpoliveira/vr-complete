@@ -17,6 +17,10 @@ from vrtools.arcade.romset import RomSet
 WINDOW = 0x100000
 BANK_SIZE = 0x100000
 COURSE_BANK = {0: 3, 1: 1, 2: 2}            # menu order Big Forest, Bay Bridge, Acropolis -> data bank (measured)
+# vr-complete (docs/ROADMAP.md, M6b): the data banks past the board's four (`RomSet.with_room(data=True)`) start as copies of an
+# original's bank, so that a course there finds what the game and this builder read from its host's bank (the backdrop, the
+# panel frame, the furniture). Bank -> the bank it copies
+CLONE_OF_BANK = {4: 1, 5: 2, 6: 3, 7: 1}
 TILE_TABLE = {0: 0x2F2056, 1: 0x2F1856, 2: 0x2F1C56}   # program-ROM tile pointer tables (RAM 0x501948 at runtime)
 PIT_ENTRY_TABLE = 0xFE8E0C                  # boot ROM: halfword per course-data slot = first pit-lane quad (0xffff: no pit lane)
 # Phase 7: the code sites the ten-course directory re-routes (docs/spike/2026-11-m4-recon.md)

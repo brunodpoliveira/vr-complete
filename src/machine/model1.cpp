@@ -618,6 +618,7 @@ uint16_t model1::bus_read16(uint32_t a)
 	case 0x0: return rd(rom + a);                                        // ROMA (unpopulated)
 	case 0x1: return rd(rom + m_bank_base + (a & 0xfffff));             // ROMO, banked data
 	case 0x2: return rd(rom + a);                                        // ROMX
+	case 0x3: return rd(rom + a);                                        // empty on the board (0xffff); a course pack's program ROM goes on here
 	case 0xf: return a >= 0xf80000 ? rd(rom + a) : 0xffff;              // ROM0
 	}
 	if (a >= 0x400000 && a < 0x410000) return rd(&m_ram_a[a - 0x400000]);

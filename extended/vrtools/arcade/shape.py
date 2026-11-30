@@ -17,6 +17,7 @@ RELEASED = 10                   # the entries of the released packs
 MOST = 15                       # the TGP has 16 course slots, and the game uses slot 0..2 for the originals and 3..15 for new ones
 
 _entries = RELEASED
+_blocks_base: int | None = None
 
 
 def entries() -> int:
@@ -33,14 +34,24 @@ def released() -> bool:
     return _entries == RELEASED
 
 
+def blocks_base() -> int | None:
+    """Where the per-course blocks of the program ROM start (each new course's tile table, race blob and spawn list), when
+    they are not in the code area after the directory image: an address in the program ROM's second megabyte
+    (`RomSet.with_room(program=True)`). None: in the code area, as in the released packs."""
+    return _blocks_base
+
+
 @contextmanager
-def using(count: int):
-    """The build of a set with `count` entries (at least the released packs' wheel minimum of 6, at most MOST)."""
-    global _entries
+def using(count: int, blocks_base: int | None = None):
+    """The build of a set with `count` entries (at least the released packs' wheel minimum of 6, at most MOST), its per-course
+    blocks at `blocks_base` (see `blocks_base`)."""
+    global _entries, _blocks_base
     if not 6 <= count <= MOST:
         raise ValueError(f"a set of {count} menu entries (6..{MOST})")
-    before, _entries = _entries, count
+    if blocks_base is not None and not (0x300000 <= blocks_base < 0x400000 and blocks_base % 16 == 0):
+        raise ValueError(f"per-course blocks at {blocks_base:#x} (0x300000..0x3fffff, 16-aligned)")
+    before, _entries, _blocks_base = (_entries, _blocks_base), count, blocks_base
     try:
         yield
     finally:
-        _entries = before
+        _entries, _blocks_base = before

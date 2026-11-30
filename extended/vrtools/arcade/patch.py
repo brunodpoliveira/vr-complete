@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from vrtools.arcade.colours import TABLE_BASE, TABLE_ENTRIES, TILE_RECORD_ROM
 from vrtools.arcade.course import PIT_ENTRY_TABLE, RECORD_SIZE, TILE_TABLE
 from vrtools.arcade.polyrom import ObjectLayout
-from vrtools.arcade.romset import POLY_BOARD_BYTES, V60_BOOT, V60_PROGRAM, RomSet
+from vrtools.arcade.romset import COPRO_BOARD_BYTES, POLY_BOARD_BYTES, V60_BOOT, V60_PROGRAM, RomSet
 
 # the erased (0xFF) tail of every 2 MB chip of the 16 MB polygon ROM, up to its chip boundary (bytes): unused padding
 # (Phase 1 listed the two largest; Phase 18 takes all seven for the Saturn's scenery layers)
@@ -207,7 +207,13 @@ def copro_free_runs(rs: RomSet, min_words: int = 16) -> list[tuple[int, int]]:
     """(word start, word count) of the blank runs the TGP allocator may use: 0xffffffff words in the free tail and
     zero words in the fillers between the originals' list blocks, as the ROM stands (earlier installs excluded)."""
     runs = []
-    for ranges, blank in ((COPRO_ZERO_GAPS, 0), (COPRO_FREE, FREE_WORD)):
+    # vr-complete (docs/ROADMAP.md, M6b): a set with a longer TGP data ROM (`RomSet.with_room`) has its part past the board's
+    # 2 MB as free room too. With VR_TGP_ONLY_EXTENSION=1 (a test) it is the only room, so each new block goes there.
+    board = COPRO_BOARD_BYTES // 4
+    longer = len(rs.copro_data) // 4 > board
+    only = longer and os.environ.get("VR_TGP_ONLY_EXTENSION") == "1"
+    past = [(board, len(rs.copro_data) // 4 - board)] if longer else []
+    for ranges, blank in (([] if only else COPRO_ZERO_GAPS, 0), (([] if only else COPRO_FREE) + past, FREE_WORD)):
         for start, count in ranges:
             words = struct.unpack_from(f"<{count}I", rs.copro_data, 4 * start)
             run = None

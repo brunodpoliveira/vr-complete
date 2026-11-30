@@ -97,7 +97,7 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	const uint32_t table = bus.read32(0x501948);
 	auto read_rom = [&](uint32_t address, uint32_t bytes) {
 		if (address > 0x1000000 - bytes ||
-			!((address < 0x300000 && address + bytes <= 0x300000) || address >= 0xf80000)) {
+			!((address < 0x400000 && address + bytes <= 0x400000) || address >= 0xf80000)) {   // (a course pack's program ROM ends at 0x400000)
 			fprintf(stderr, "VR draw distance: invalid scenery ROM address %08x\n", address);
 			std::abort();
 		}

@@ -1,10 +1,13 @@
 // The course screens answered for the player (docs/ROADMAP.md, M3): for every course of a pack, the
 // chooser puts the course, the direction and the weather in through the game's own screens, and the
 // race that starts is the one asked for.
-//   vr_course_choice_test <pack folder with vr.zip and model1io.zip> [course] [--strict] [--lockstep]
+//   vr_course_choice_test <pack folder with vr.zip and model1io.zip> [course] [--strict] [--lockstep] [--drive N]
 // --strict (docs/ROADMAP.md, M5): no call may fall back to the interpreter (the pack's own map,
 // assets/games/vr/vr_pack_map.txt, names the builder's routines and the storm's code in RAM).
 // --lockstep: the interpreter runs beside the native code, and the RAM must be the same every frame.
+// --drive N (docs/ROADMAP.md, M6b): the race runs for N frames at full throttle with the wheel at its
+// centre, and the line gives a hash of the 16 car records at the end. Two packs with the same courses
+// must give the same hash: the cars go where the road, the walls and the other cars put them.
 #include "../../../src/games/vr/gameplay.h"
 #include "../../../src/games/vr/romset.h"
 #include "../../../src/machine/model1_romset.h"
@@ -16,6 +19,8 @@
 #include <string>
 
 static bool strict = false, lockstep = false;
+static int drive = 60;       // race frames before the test ends
+static bool driven = false;  // --drive: print the cars' hash
 
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
 {
@@ -38,7 +43,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	chooser.set({ course, reverse, rain }, int(names.size()));
 	int racing = 0, selecting = 0;
 	bool ok = true;
-	for (int frame = 1; frame <= 7000 && racing < 60 && ok; frame++) {
+	for (int frame = 1; frame <= 7000 + drive && racing < drive && ok; frame++) {
 		chooser.frame(m);
 		const uint8_t phase = m.work_ram()[0x1138];
 		const bool coin = frame >= 1000 && frame < 1010, start = frame >= 1120 && frame < 1130;
@@ -70,7 +75,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			racing++;
 		}
 	}
-	if (ok && racing < 60) { fprintf(stderr, "%s: the race did not start\n", names[size_t(course)].c_str()); ok = false; }
+	if (ok && racing < drive) { fprintf(stderr, "%s: the race did not start\n", names[size_t(course)].c_str()); ok = false; }
 	if (ok && strict && rec::fallback_count()) {
 		fprintf(stderr, "%s %s %s: %zu calls fell back to the interpreter, the first at %06x\n", names[size_t(course)].c_str(),
 			reverse ? "reverse" : "normal", rain ? "rain" : "dry", rec::fallback_count(), rec::first_fallback_address());
@@ -79,6 +84,20 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	if (ok) printf("%-14s %-7s %-4s: the race asked for, after %d frames on the three screens (%zu interpreter calls%s; RAM code: %zu compiled, %zu reused)\n",
 		names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", selecting, rec::fallback_count(),
 		lockstep ? ", same as the interpreter" : "", stats.overlays ? stats.overlays->compilations : 0, stats.overlays ? stats.overlays->cache_hits : 0);
+	if (ok && driven) {
+		uint32_t hash = 2166136261u;   // FNV-1a over the car records (0x400d00, 16 of 0x280 bytes)
+		for (uint32_t a = 0x400d00; a < 0x400d00 + 16 * 0x280; a++) hash = (hash ^ m.read8(a)) * 16777619u;
+		if (const char *folder = getenv("VR_CARS_DUMP")) {   // the records themselves, to compare two packs field by field
+			const std::string path = std::string(folder) + "/" + names[size_t(course)] + (reverse ? "-reverse" : "-normal") + (rain ? "-rain" : "-dry") + ".bin";
+			if (FILE *f = fopen(path.c_str(), "wb")) {
+				for (uint32_t a = 0x400d00; a < 0x400d00 + 16 * 0x280; a++) fputc(m.read8(a), f);
+				fclose(f);
+			}
+		}
+		printf("%-14s %-7s %-4s: cars after %d race frames: %08x (player speed %04x, road cell %04x)\n", names[size_t(course)].c_str(),
+			reverse ? "reverse" : "normal", rain ? "rain" : "dry", racing, hash, m.read8(0x400d14) | (m.read8(0x400d15) << 8),
+			m.read8(0x400d34) | (m.read8(0x400d35) << 8));
+	}
 	fflush(stdout);
 	rec::detach(m.cpu());
 	return ok;
@@ -90,11 +109,17 @@ int main(int argc, char **argv)
 		const std::string a = argv[i];
 		if (a == "--strict") strict = true;
 		else if (a == "--lockstep") lockstep = true;
+		else if (a == "--drive" && i + 1 < argc) {
+			drive = std::atoi(argv[i + 1]);
+			driven = true;
+			for (int j = i + 1; j < argc - 1; j++) argv[j] = argv[j + 1];
+			argc--;
+		}
 		else continue;
 		for (int j = i; j < argc - 1; j++) argv[j] = argv[j + 1];
 		argc--;
 	}
-	if (argc < 2 || argc > 3) { fprintf(stderr, "usage: %s <pack folder> [course] [--strict] [--lockstep]\n", argv[0]); return 2; }
+	if (argc < 2 || argc > 3) { fprintf(stderr, "usage: %s <pack folder> [course] [--strict] [--lockstep] [--drive N]\n", argv[0]); return 2; }
 	const std::filesystem::path pack = argv[1];
 	const auto loaded = romset::load(game::vr::COURSE_PACK, { (pack / "vr.zip").string(), (pack / "model1io.zip").string() });
 	if (!loaded.ok) { fprintf(stderr, "course pack: %s\n", loaded.error.c_str()); return 1; }

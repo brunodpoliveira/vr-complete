@@ -175,7 +175,7 @@ The steps, each with its gate:
 | 1 | Larger polygon ROM: the part above 16 MB in `vrx-polygons.bin`, loaded by the program | The PS2 courses give the same race with their scenery above 16 MB | Done 2026-11-30 |
 | 2 | An identity test for the PS2 pack | The test passes on the pack of today | Done 2026-11-30 |
 | 3 | The counts (entries, new courses, bands, ranking ids) as a value of each pack | The two identity tests | Done 2026-11-30 |
-| 4 | New regions in the ROM set class: a program extension, banks 4 to 7, a longer TGP data ROM | A course runs from each new region | |
+| 4 | New regions in the ROM set class: a program extension, banks 4 to 7, a longer TGP data ROM | A course runs from each new region | Done 2026-11-30 |
 | 5 | Per-course blocks, pictures and panels in the program extension. The host from the template. | The two identity tests, and a test pack with one course in the new regions | |
 | 6 | Rankings for 13 entries, with a new mark in the battery RAM | Best times stay after a restart, for each course and direction | |
 | 7 | The wheel or the menu for 13 entries, and the weather for 13 entries | The course choice test on each of the 13 courses, dry and rain, both directions | |
@@ -186,6 +186,18 @@ The test of step 1: a PS2 pack with each new polygon above 16 MB (`VR_POLY_BYTES
 The test of step 2: `extended/tests/test_pack2_identity.py` has the sha256 of each file of the PS2 pack of 2026-11-29. A PS2 pack built after step 1 is identical to it. The Saturn pack from this computer differs from the pins of the upstream test in four TGP data files, and the cause is not proven. So the gate for the Saturn pack is `tools/vr/builder/same-pack.py`, which compares a new pack with a pack built on the same computer before the change.
 
 The test of step 3: `extended/vrtools/arcade/shape.py` holds the count of menu entries of the pack in the build. The directory, the wheel, the rankings and the per-course blocks take their sizes from it. With the default of 10 entries, the PS2 pack and the Saturn pack are identical to their references (`/home/pc/vr-sets/tools/m6-gates.sh`, 30 minutes). With another count, the wheel bands and the directory addresses compute, and the rankings, the weather and the regions wait for steps 4 to 7. The workers of the process pool do not get the count yet.
+
+The tests of step 4: three PS2 experiment packs, each built with test switches of the builder. Each pack passes the pack test, the strict lockstep test on 14 races, and the drive test (`vr_course_choice_test --drive 1200`: 20 seconds of each race at full throttle, then a hash of the 16 car records, compared with the normal pack).
+
+| Experiment | Switches | Extension file | Result |
+| --- | --- | --- | --- |
+| TGP data above 2 MB | `VR_TGP_LONG=1 VR_TGP_ONLY_EXTENSION=1` | `vrx-tgp.bin`, 99,440 words | Car hashes equal on 14 races |
+| Per-course blocks at 300000 | `VR_PROGRAM_LONG=1 VR_BLOCKS_BASE=0x300000` | `vrx-program.bin`, 53 KB | Car hashes equal on 14 races |
+| PS2 courses in banks 4 and 5 | `VR_DATA_LONG=1 VR_BANK_SHIFT=3` | `vrx-data.bin`, 3.4 MB | Car hashes equal on 12 races. In 2 races, one address field of each car differs. |
+
+The two races that differ are the reverse variants of Bay Bridge and Acropolis. Their tables are at another address in banks 1 and 2, because these banks now have more free room. The field at +DC of each car record holds that address. Each other byte is equal.
+
+The experiments found two limits in the program, both corrected: the draw distance code accepted scenery tables only below 300000, and the pack reader accepted only banks 1 to 3. One limit stays for step 7: the pack reader assumes a directory of 10 records. With the step 4 code, the normal PS2 pack and the normal Saturn pack are identical to their references.
 
 ## Rules for this repository
 

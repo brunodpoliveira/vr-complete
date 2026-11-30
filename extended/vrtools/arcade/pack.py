@@ -18,10 +18,12 @@ from dataclasses import dataclass, replace
 
 from vrtools.arcade.ranking import NEW_MAGIC
 from vrtools.arcade import shape
+from vrtools.arcade.course import CLONE_OF_BANK
 from vrtools.arcade.select import MENU
 from vrtools.arcade.tencourse import BANK_ONE_GRID, BANK_ONE_PAIRS, COURSES, NEW_COURSES, CoursePlan  # noqa: F401
 
 TEMPLATE_OF_BANK = {1: 0, 2: 1, 3: 2}                        # data bank -> its host's data index (0 Bay Bridge, 1 Acropolis, 2 Big Forest)
+TEMPLATE_OF_BANK.update({b: TEMPLATE_OF_BANK[o] for b, o in CLONE_OF_BANK.items()})         # (M6b: a copy of a bank has that bank's host)
 PACK2_MAGIC = b"S-RAM CHECK OK P2\x00"      # pack 2's battery RAM magic (pack 1: ranking.NEW_MAGIC, "S-RAM CHECK OK 10")
 
 

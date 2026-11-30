@@ -31,7 +31,8 @@ struct rom
 
 struct region_def { size_t size = 0; uint8_t fill = 0; };   // size 0: the game has no such region
 // A file only a variant set has (docs/ROADMAP.md, M6b: a course pack's ROM past the board's size):
-// when the zip has it, its bytes go at `offset` of the region, which grows to `region_size`.
+// when the zip has it, its bytes go at `offset` of the region and end before `region_size`. A shorter
+// region grows to that size.
 struct extension { const char *name; region_id region; size_t offset, region_size; };
 
 // A ROM outside the classic set that the game still needs (Virtua Fighter's TGP program, which

@@ -129,9 +129,15 @@ bool validate_pack(const model1::regions &regions, std::string &error)
 }
 
 // The pack's ROM past the board's sizes (docs/ROADMAP.md, M6b; extended/vrtools/arcade/romset.py):
-// the polygon ROM's part past 16 MB (a word address reaches 32 MB; bit 23 is polygon RAM).
+// the polygon ROM's part past 16 MB (a word address reaches 32 MB; bit 23 is polygon RAM), and the
+// TGP data ROM's part past 2 MB (the TGP's base register has 32 bits; the size stays a power of two,
+// because the read masks the address with it), the program ROM's second megabyte (the V60's 0x300000,
+// empty on the board) and the data banks 4 to 7 (the bank register has 3 bits; the board has banks 0 to 3).
 constexpr extension PACK_EXTENSIONS[] = {
 	{ "vrx-polygons.bin", POLYGONS, 0x1000000, 0x2000000 },
+	{ "vrx-tgp.bin", COPRO_DATA, 0x200000, 0x400000 },
+	{ "vrx-program.bin", MAINCPU, 0x300000, 0x400000 },
+	{ "vrx-data.bin", MAINCPU, 0x1400000, 0x1800000 },
 };
 
 const romset::definition PACK = {
@@ -155,7 +161,7 @@ std::vector<std::string> course_pack_names(const std::vector<uint8_t> &maincpu)
 	static constexpr const char *ARCADE[] = { "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" };
 	for (size_t i = 0; i < 10; i++) {
 		const uint8_t *record = maincpu.data() + PACK_DIRECTORY + i * 64;
-		if (record[0] < 1 || record[0] > 3) return {};          // its data bank
+		if (record[0] < 1 || record[0] > 7) return {};          // its data bank (4 to 7: a pack with vrx-data.bin)
 		std::string name;
 		for (size_t c = 28; c < 64 && record[c]; c++) {
 			if (record[c] < 0x20 || record[c] > 0x7e) return {};

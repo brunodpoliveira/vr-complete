@@ -108,3 +108,16 @@ These facts come from `src/machine/model1.cpp` and `src/machine/model1_tgp_lle.c
 - The bank register has 3 bits. The program maps bank N to the region offset 1000000 + 100000 x N. Banks 4 to 7 need only a longer region and their files.
 - The TGP reads its data ROM through a 32-bit base register, and the program masks the address with the size of the region. A data ROM of 4 MB gives an address of 20 bits. Not known: if the TGP program of the game keeps each bit of a longer address.
 - The start-up recompiler reads code from the program ROM region. Code in the extension needs its addresses in the pack map (`assets/games/vr/vr_pack_map.txt`).
+
+## 12. What the experiments of step 4 showed (2026-11-30)
+
+| Question | Answer |
+| --- | --- |
+| Does the TGP program accept a data address above 19 bits? | Yes. The collision of the three PS2 courses works from word 80000 and up. A TGP data ROM of 4 MB has 524,288 free words. |
+| Can the per-course blocks go out of the code area? | Yes. They work at 300000, the second megabyte of the program ROM. The game reads them through 32-bit addresses. |
+| Can a course be in a bank above 3? | Yes, when the new bank starts as a copy of an original bank (4 from 1, 5 from 2, 6 from 3, 7 from 1). The course finds the backdrop and the other host data at the same addresses. |
+| Does the weather work for a course in a new bank? | The rain races run and give the same car records. No person looked at the rain picture yet. |
+
+Limits from section 8 that stay: the colour table, the free characters of the select screen, the attract group size, the battery RAM, the wheel band width, and the fixed weather blocks.
+
+The address 000000 to 0FFFFF (section 11) is not necessary now. The program ROM extension is at 300000, so an address in it keeps the rule "address minus 200000 is the offset in the program ROM".

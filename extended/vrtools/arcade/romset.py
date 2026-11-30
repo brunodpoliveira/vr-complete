@@ -73,6 +73,21 @@ class RomSetError(Exception):
 # vr-complete (docs/ROADMAP.md, M6b): the board's polygon ROM, and the file a longer one's extra part goes in
 POLY_BOARD_BYTES = 0x1000000
 EXTENSION_POLYGONS = "vrx-polygons.bin"
+# the same for the TGP data ROM (2 MB on the board: four lanes of 512 KB). The TGP reads it through a 32-bit base register;
+# the runtime masks a word address with the region's size, so a longer ROM has 4 MB (the next power of two)
+COPRO_BOARD_BYTES = 0x200000
+COPRO_LONG_BYTES = 0x400000
+EXTENSION_TGP = "vrx-tgp.bin"
+# the program ROM (1 MB at the V60's 0x200000): its second megabyte, at 0x300000, where the board has nothing. An address of
+# the program ROM keeps its meaning (address - V60_PROGRAM is the offset in `RomSet.program`)
+PROGRAM_BOARD_BYTES = 0x100000
+PROGRAM_LONG_BYTES = 0x200000
+EXTENSION_PROGRAM = "vrx-program.bin"
+# the data ROM (banks 0 to 3, 1 MB each): banks 4 to 7. The game's bank routine writes a bank number of 3 bits
+DATA_BOARD_BYTES = 0x400000
+DATA_LONG_BYTES = 0x800000
+EXTENSION_DATA = "vrx-data.bin"
+EXTENSION_FILES = (EXTENSION_POLYGONS, EXTENSION_TGP, EXTENSION_PROGRAM, EXTENSION_DATA)
 
 
 def _lanes2(a: bytes, b: bytes) -> bytes:
@@ -127,11 +142,11 @@ class RomSet:
         for i, name in enumerate(COPRO_LANES):
             copro[i::4] = files[name]
         return cls(
-            program=_lanes2(*(files[n] for n in PROGRAM_PAIR)),
+            program=_lanes2(*(files[n] for n in PROGRAM_PAIR)) + files.get(EXTENSION_PROGRAM, b""),
             boot=b"".join(files[n] for n in BOOT_PAIR),          # ROM_LOAD, not interleaved: 0xfc0000 and 0xfe0000
-            data=b"".join(_lanes2(files[a], files[b]) for a, b in DATA_PAIRS),
+            data=b"".join(_lanes2(files[a], files[b]) for a, b in DATA_PAIRS) + files.get(EXTENSION_DATA, b""),
             polygons=b"".join(_words32(files[a], files[b]) for a, b in POLY_PAIRS) + files.get(EXTENSION_POLYGONS, b""),
-            copro_data=bytes(copro),
+            copro_data=bytes(copro) + files.get(EXTENSION_TGP, b""),
             tgp_program=files[TGP_PROGRAM],
             sound_program=_swap16(files[SOUND_PROGRAM]),
             sound_pcm1=files[SOUND_PCM1],
@@ -152,7 +167,7 @@ class RomSet:
                     problems.append(f"{name}: size {info.file_size:#x}, expected {size:#x}")
                 elif verify and info.CRC != crc:
                     problems.append(f"{name}: crc32 {info.CRC:08x}, expected {crc:08x}")
-            files = {n: z.read(infos[n].filename) for n in (*REQUIRED_FILES, EXTENSION_POLYGONS) if n in infos}
+            files = {n: z.read(infos[n].filename) for n in (*REQUIRED_FILES, *EXTENSION_FILES) if n in infos}
         missing = [n for n in REQUIRED_FILES if n not in files]
         if missing or problems:
             raise RomSetError(f"{path}: not a good MAME 0.289 `vr` set. "
@@ -160,16 +175,27 @@ class RomSet:
                               + (f"Mismatched: {'; '.join(problems)}" if problems else ""))
         return cls.from_files(files)
 
-    def with_room(self, polygons: int | None = None) -> "RomSet":
+    def with_room(self, polygons: int | None = None, copro: bool = False, program: bool = False, data: bool = False) -> "RomSet":
         """vr-complete (docs/ROADMAP.md, M6b): the set with a region made longer than the board's, erased (0xFF) past its end.
         `polygons`: the polygon ROM's size in bytes (the game's addresses reach 32 MB: bit 23 of a word address is polygon
         RAM). Only a runtime that is not bound to the board's ROM sizes loads such a set: `to_files` writes the part past the
-        board's size as a file of its own (EXTENSION_POLYGONS), which MAME ignores."""
+        board's size as a file of its own (EXTENSION_POLYGONS), which MAME ignores. `copro`: the TGP data ROM made
+        COPRO_LONG_BYTES long, its part past the board's 2 MB erased (0xFF) and written as EXTENSION_TGP. `program`: the
+        program ROM made PROGRAM_LONG_BYTES long (EXTENSION_PROGRAM). `data`: the data ROM with banks 4 to 7 (EXTENSION_DATA),
+        each a copy of an original's bank as the set holds it now (`course.CLONE_OF_BANK`)."""
         out = self
         if polygons is not None and polygons > len(self.polygons):
             if polygons > 0x2000000 or polygons % 4:
                 raise RomSetError(f"a polygon ROM of {polygons:#x} bytes: at most 0x2000000, a multiple of 4")
             out = replace(out, polygons=self.polygons + b"\xff" * (polygons - len(self.polygons)))
+        if copro and len(out.copro_data) < COPRO_LONG_BYTES:
+            out = replace(out, copro_data=out.copro_data + b"\xff" * (COPRO_LONG_BYTES - len(out.copro_data)))
+        if program and len(out.program) < PROGRAM_LONG_BYTES:
+            out = replace(out, program=out.program + b"\xff" * (PROGRAM_LONG_BYTES - len(out.program)))
+        if data and len(out.data) < DATA_LONG_BYTES:
+            from vrtools.arcade.course import BANK_SIZE, CLONE_OF_BANK          # each new bank: a copy of an original's bank
+            out = replace(out, data=out.data + b"".join(out.data[CLONE_OF_BANK[b] * BANK_SIZE:(CLONE_OF_BANK[b] + 1) * BANK_SIZE]
+                                                        for b in range(len(out.data) // BANK_SIZE, DATA_LONG_BYTES // BANK_SIZE)))
         return out
 
     def read_v60(self, addr: int, n: int) -> bytes:
@@ -187,10 +213,10 @@ class RomSet:
     def to_files(self) -> dict[str, bytes]:
         """Inverse of from_files: split the regions back into the lane files."""
         files: dict[str, bytes] = {}
-        files[PROGRAM_PAIR[0]], files[PROGRAM_PAIR[1]] = self.program[0::2], self.program[1::2]
+        files[PROGRAM_PAIR[0]], files[PROGRAM_PAIR[1]] = self.program[0:PROGRAM_BOARD_BYTES:2], self.program[1:PROGRAM_BOARD_BYTES:2]
         half = len(self.boot) // 2
         files[BOOT_PAIR[0]], files[BOOT_PAIR[1]] = self.boot[:half], self.boot[half:]
-        step = len(self.data) // len(DATA_PAIRS)
+        step = DATA_BOARD_BYTES // len(DATA_PAIRS)
         for i, (a, b) in enumerate(DATA_PAIRS):
             chunk = self.data[i * step:(i + 1) * step]
             files[a], files[b] = chunk[0::2], chunk[1::2]
@@ -202,8 +228,17 @@ class RomSet:
             rb[0::2], rb[1::2] = chunk[2::4], chunk[3::4]
             files[a], files[b] = bytes(ra), bytes(rb)
         for i, name in enumerate(COPRO_LANES):
-            files[name] = self.copro_data[i::4]
+            files[name] = self.copro_data[i:COPRO_BOARD_BYTES:4]
+        extra = self.copro_data[COPRO_BOARD_BYTES:]                   # vr-complete (M6b): what is past the board's 2 MB
+        while extra.endswith(b"\xff\xff\xff\xff"):                   # (whole erased words only: a word can end in 0xFF)
+            extra = extra[:-4]
+        if extra:
+            files[EXTENSION_TGP] = extra
         files[TGP_PROGRAM] = self.tgp_program
+        for name, region, board in ((EXTENSION_PROGRAM, self.program, PROGRAM_BOARD_BYTES), (EXTENSION_DATA, self.data, DATA_BOARD_BYTES)):
+            extra = region[board:].rstrip(b"\xff")                   # vr-complete (M6b): what is past the board's ROM
+            if extra:
+                files[name] = extra + b"\xff" * (-len(extra) % 2)
         extra = self.polygons[POLY_BOARD_BYTES:].rstrip(b"\xff")       # vr-complete (M6b): what is past the board's 16 MB
         if extra:
             files[EXTENSION_POLYGONS] = extra + b"\xff" * (-len(extra) % 4)

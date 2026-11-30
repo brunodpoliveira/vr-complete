@@ -242,11 +242,22 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
     if tune:
         tuned = {p.name: p for p in apply_tune(tune_plans(name), tune)}
         plan = dataclasses.replace(plan, slots=tuple(tuned.get(getattr(p, "name", None), p) for p in plan.slots))
+    if os.environ.get("VR_BANK_SHIFT"):                              # vr-complete (M6b, a test: with VR_DATA_LONG=1): each PS2
+        shift = int(os.environ["VR_BANK_SHIFT"])                     # course in the copy of its bank
+        plan = dataclasses.replace(plan, slots=tuple(dataclasses.replace(p, bank=p.bank + shift) if isinstance(p, packs.Ps2Plan) else p
+                                                     for p in plan.slots))
     rs = RomSet.from_zip(roms / "vr.zip")
     if os.environ.get("VR_POLY_BYTES"):                              # vr-complete (M6b): a polygon ROM past the board's 16 MB
         rs = rs.with_room(polygons=int(os.environ["VR_POLY_BYTES"], 0))
+    if os.environ.get("VR_TGP_LONG") == "1":                         # vr-complete (M6b): a TGP data ROM of 4 MB
+        rs = rs.with_room(copro=True)
+    if os.environ.get("VR_PROGRAM_LONG") == "1":                     # a program ROM of 2 MB (0x200000..0x3fffff)
+        rs = rs.with_room(program=True)
+    if os.environ.get("VR_DATA_LONG") == "1":                        # data banks 4 to 7
+        rs = rs.with_room(data=True)
     from vrtools.arcade import shape
-    with shape.using(plan.entries):                                  # vr-complete (M6b): the pack's count of menu entries
+    blocks = int(os.environ["VR_BLOCKS_BASE"], 0) if os.environ.get("VR_BLOCKS_BASE") else None   # (a test: with VR_PROGRAM_LONG=1)
+    with shape.using(plan.entries, blocks_base=blocks):              # vr-complete (M6b): the pack's count of menu entries
         before = tgp_budget(rs)
         try:
             patched, converted = packs.build_pack(rs, plan, ps2)

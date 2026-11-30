@@ -150,8 +150,8 @@ ORIGINALS: Directory = [
 
 
 def _check(e: CourseEntry10) -> None:
-    if not (1 <= e.bank <= 3):
-        raise PatchError(f"{e.name}: bank {e.bank} (the vr set has data banks 1..3)")
+    if not (1 <= e.bank <= 7):                                   # (M6b: 4..7 with `RomSet.with_room(data=True)`)
+        raise PatchError(f"{e.name}: bank {e.bank} (the vr set has data banks 1..3, a longer data ROM 1..7)")
     if not (0 <= e.tgp_slot < 16):
         raise PatchError(f"{e.name}: TGP slot {e.tgp_slot}")
     if not (0x100000 <= e.header_base < 0x200000 - 0x28):
@@ -171,7 +171,7 @@ def _check(e: CourseEntry10) -> None:
         raise PatchError(f"{e.name}: art {e.art}")
     if not (0 <= e.music < 0x10000):
         raise PatchError(f"{e.name}: music command {e.music:#x}")
-    if e.race and not (V60_PROGRAM <= e.race < V60_PROGRAM + 0x100000 and e.race % 4 == 0):
+    if e.race and not (V60_PROGRAM <= e.race < V60_PROGRAM + 0x200000 and e.race % 4 == 0):      # (M6b: or its second megabyte)
         raise PatchError(f"{e.name}: race blob {e.race:#x} is not a 4-aligned program ROM address")
     if not (0 <= e.laps <= MAX_LAPS):
         raise PatchError(f"{e.name}: laps {e.laps} (0 = the game's setting, else 1..{MAX_LAPS})")
