@@ -173,7 +173,7 @@ The steps, each with its gate:
 | Step | Work | Gate | State |
 | --- | --- | --- | --- |
 | 1 | Larger polygon ROM: the part above 16 MB in `vrx-polygons.bin`, loaded by the program | The PS2 courses give the same race with their scenery above 16 MB | Done 2026-11-30 |
-| 2 | An identity test for the PS2 pack | The test passes on the pack of today | |
+| 2 | An identity test for the PS2 pack | The test passes on the pack of today | Done 2026-11-30 |
 | 3 | The counts (entries, new courses, bands, ranking ids) as a value of each pack | The two identity tests | |
 | 4 | New regions in the ROM set class: a program extension, banks 4 to 7, a longer TGP data ROM | A course runs from each new region | |
 | 5 | Per-course blocks, pictures and panels in the program extension. The host from the template. | The two identity tests, and a test pack with one course in the new regions | |
@@ -182,6 +182,8 @@ The steps, each with its gate:
 | 8 | One build path for a mixed pack, then the unified pack | The strict lockstep test on the unified pack | |
 
 The test of step 1: a PS2 pack with each new polygon above 16 MB (`VR_POLY_BYTES=0x2000000 VR_POLY_ONLY_EXTENSION=1`, 3.6 MB in the extension file). The eight polygon files of the board stay equal to the arcade set. The strict lockstep test passes on its 14 races. A grid picture of each PS2 course differs from the normal pack by fewer pixels than two runs of the same pack. A normal build does not use the extension yet.
+
+The test of step 2: `extended/tests/test_pack2_identity.py` has the sha256 of each file of the PS2 pack of 2026-11-29. A PS2 pack built after step 1 is identical to it. The Saturn pack from this computer differs from the pins of the upstream test in four TGP data files, and the cause is not proven. So the gate for the Saturn pack is `tools/vr/builder/same-pack.py`, which compares a new pack with a pack built on the same computer before the change.
 
 ## Rules for this repository
 
