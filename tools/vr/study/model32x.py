@@ -1,7 +1,8 @@
 """A study reader for the models of the 32X ROM of Virtua Racing Deluxe (docs/ROADMAP.md, M13). Not builder code yet.
 
-Usage: model32x.py ROM                      lists the known models
-       model32x.py ROM OUT.png OFFSET...    draws the models at these ROM offsets (hexadecimal) in three views
+Usage: model32x.py ROM                                  lists the known models
+       model32x.py ROM OUT.png OFFSET... [palette=N]    draws the models at these ROM offsets (hexadecimal) in three views,
+                                                        with palette N (0 to 6), or with a false colour for each entry
 
 The format, as read on 2026-11-30:
 - a model starts with the count of its points, two times (two 16-bit words, big endian)
@@ -16,9 +17,12 @@ The format, as read on 2026-11-30:
 - the link rule is the rule of the arcade polygon format (vrtools/arcade/polyrom.py), with point numbers in place of
   coordinates.
 
+The palettes: seven tables of 256 colour words (bit 15 the priority, then 5 bits of blue, of green and of red) at the ROM
+offsets PALETTES. In the first one the entries 2 to 32 are greys and 33 to 63 are the reds of the car body.
+
 Known models (ROM offsets): 2BDAE2 the Formula, 2BEA72 the Stock car, 2BF70C the Prototype (the race cars, with their
 wheels in the model). 2B5FF2, 2B7106, 2B911E, 2BA9EC, 2BC8F0: menu scenes (a car on a logo, a car on a turntable, a
-trophy, a game pad). Not known: the palette, and the models of the courses."""
+trophy, a game pad). Not known: which palette each scene uses, and the models of the courses."""
 import collections
 import math
 import struct
@@ -27,6 +31,15 @@ import sys
 KNOWN = {0x2BDAE2: "Formula", 0x2BEA72: "Stock car", 0x2BF70C: "Prototype", 0x2B5FF2: "menu: car on a logo", 0x2B7106: "menu: car on a turntable",
          0x2B911E: "menu: second car on a logo", 0x2BA9EC: "menu: trophy", 0x2BC8F0: "menu: game pad"}
 EDGE = {4: (3, 2), 2: (0, 3), 6: (2, 1)}   # the corners of the face before that a linked face starts from
+PALETTES = (0x3A020, 0x3A238, 0x3A438, 0x3A638, 0x3A838, 0x3AA38, 0x3AC38)
+
+
+def palette(d, base=PALETTES[0]):
+    """The 256 colours of a palette table as (red, green, blue), 0 to 255."""
+    out = []
+    for word in struct.unpack_from(">256H", d, base):
+        out.append(tuple(((word >> shift) & 31) * 255 // 31 for shift in (0, 5, 10)))
+    return out
 
 
 def parse(d, base):
@@ -69,7 +82,7 @@ def faces(records):
     return out
 
 
-def draw(d, path, bases):
+def draw(d, path, bases, colours=None):
     import numpy as np
     from PIL import Image, ImageDraw
     W, H = 420, 300
@@ -103,8 +116,11 @@ def draw(d, path, bases):
                 n = np.cross(b - a, c - a)
                 ln = np.linalg.norm(n)
                 shade = 0.55 + 0.45 * abs((n / ln)[1] if ln else 0)
-                hue = (colour >> 8) * 37 % 255      # (no palette yet: a colour of its own for each palette entry)
-                rgb = tuple(int(shade * v) for v in ((hue * 3) % 256, (hue * 5 + 80) % 256, (hue * 7 + 160) % 256))
+                if colours:                          # the palette's colour as it is: the models have their shades in the entries
+                    rgb = colours[colour >> 8]
+                else:                                # a colour of its own for each palette entry
+                    hue = (colour >> 8) * 37 % 255
+                    rgb = tuple(int(shade * v) for v in ((hue * 3) % 256, (hue * 5 + 80) % 256, (hue * 7 + 160) % 256))
                 dr.polygon(poly, fill=rgb, outline=(0, 0, 0))
             dr.text((6, 4), f"{base:06X} {KNOWN.get(base, '')}: {len(used)} points, {len(fs)} faces", fill=(255, 255, 255))
             sheet.paste(im, (col * W, row * H))
@@ -114,7 +130,9 @@ def draw(d, path, bases):
 if __name__ == "__main__":
     data = open(sys.argv[1], "rb").read()
     if len(sys.argv) > 3:
-        draw(data, sys.argv[2], [int(a, 16) for a in sys.argv[3:]])
+        which = [a for a in sys.argv[3:] if a.startswith("palette=")]
+        draw(data, sys.argv[2], [int(a, 16) for a in sys.argv[3:] if not a.startswith("palette=")],
+             palette(data, PALETTES[int(which[0][8:])]) if which else None)
     else:
         for base, name in sorted(KNOWN.items()):
             pts, records, end = parse(data, base)
