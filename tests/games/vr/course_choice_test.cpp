@@ -9,6 +9,7 @@
 // --drive N (docs/ROADMAP.md, M6b): the race runs for N frames at full throttle with the wheel at its
 // centre, and the line gives a hash of the 16 car records at the end. Two packs with the same courses
 // must give the same hash: the cars go where the road, the walls and the other cars put them.
+#include "../../../src/games/vr/autopilot.h"
 #include "../../../src/games/vr/gameplay.h"
 #include "../../../src/games/vr/romset.h"
 #include "../../../src/machine/model1_romset.h"
@@ -38,109 +39,8 @@ static int swerve_at = -1;   // VR_TEST_SWERVE=N: from race frame N the wheel is
 static int top_speed = 0;       // the highest speed word (+14) of the player's car in the race
 // --autopilot (docs/ROADMAP.md, M7): the test drives the player's car along the line that the game's own drivers follow (the
 // car record's +DD: 16-byte points with x and z as floats; docs/OPTION-B.md), and prints the frames of each lap. It drives
-// only the dry race in the normal direction, and it stops when the race ends. VR_PILOT_DEBUG=1 prints its state.
+// only the dry race in the normal direction, and it stops when the race ends. The driver is src/games/vr/autopilot.h.
 static bool autopilot = false;
-static float pilot_gain = 1.0f;
-static int pilot_ahead = 4;
-static float pilot_yaw_sign = -1.0f; // the heading word of a car record (+36) turns against atan2(x, z)
-static float pilot_caution = 0.7f;   // more is slower in the corners
-static float pilot_pass = 3.5f;      // how far to the side of the line the car passes another car
-static float pilot_brake = 5.0f;     // the speed that the car can lose for each point of road before a bend
-
-struct pilot_state
-{
-	std::vector<std::pair<float, float>> line;
-	float offset = 0.0f;   // the distance to the side of the line, to pass another car
-	int at = -1, lap_start = 0, laps = 0, last_report = 0;
-	std::vector<int> lap_frames;
-};
-
-static float read_float(model1 &m, uint32_t a)
-{
-	const uint32_t bits = m.read32(a);
-	float f;
-	std::memcpy(&f, &bits, 4);
-	return f;
-}
-
-// The wheel (0 to 255, 128 the centre), the accelerator and the brake for this frame.
-static void pilot(model1 &m, pilot_state &p, int racing, int &wheel, int &gas, int &brake, bool debug)
-{
-	const uint32_t car = m.read32(0x501320);
-	if (car < 0x400d00 || car >= 0x400d00 + 16 * 0x280) return;
-	if (p.line.empty()) {
-		const uint32_t base = m.read32(car + 0xdd), count = m.read8(car + 0xe3) | m.read8(car + 0xe4) << 8;
-		for (uint32_t k = 0; k < count && k < 2000; k++)
-			p.line.push_back({ read_float(m, base + 16 * k), read_float(m, base + 16 * k + 4) });
-		if (debug) fprintf(stderr, "pilot: line at %06x, %u points, first (%.1f, %.1f)\n", base, count, p.line.empty() ? 0 : p.line[0].first, p.line.empty() ? 0 : p.line[0].second);
-		p.lap_start = racing;
-	}
-	const int n = int(p.line.size());
-	if (n < 8) return;
-	const float x = read_float(m, car + 0x1e), z = read_float(m, car + 0x26);
-	// the nearest point: near the last one, or anywhere at the start
-	int best = p.at;
-	float best_d = 1e30f;
-	for (int i = 0; i < (p.at < 0 ? n : 12); i++) {
-		const int k = p.at < 0 ? i : ((p.at - 3 + i) % n + n) % n;
-		const float dx = p.line[size_t(k)].first - x, dz = p.line[size_t(k)].second - z, d = dx * dx + dz * dz;
-		if (d < best_d) { best_d = d; best = k; }
-	}
-	if (p.at >= 0 && best < p.at - n / 2) {   // the line's end to its start: a lap
-		p.lap_frames.push_back(racing - p.lap_start);
-		p.lap_start = racing;
-		p.laps++;
-	}
-	p.at = best;
-	auto target = p.line[size_t((best + pilot_ahead) % n)];
-	// The other cars follow the same line. When a slower car is near ahead, the target moves to the side that is free.
-	{
-		const auto &here = p.line[size_t(best)], &next = p.line[size_t((best + 2) % n)];
-		const float h = std::atan2(next.first - here.first, next.second - here.second), fx = std::sin(h), fz = std::cos(h);
-		const int speed_now = m.read8(car + 0x14) | m.read8(car + 0x15) << 8;
-		float side = 0.0f;
-		for (uint32_t other = 0x400d00; other < 0x400d00 + 16 * 0x280; other += 0x280) {
-			if (other == car) continue;
-			const float ox = read_float(m, other + 0x1e) - x, oz = read_float(m, other + 0x26) - z;
-			const float ahead = ox * fx + oz * fz, lateral = ox * fz - oz * fx;
-			const int other_speed = m.read8(other + 0x14) | m.read8(other + 0x15) << 8;
-			if (ahead > -3.0f && ahead < 12.0f + float(speed_now) * 0.12f && std::fabs(lateral) < 3.0f && other_speed < speed_now + 10)
-				side = lateral >= 0.0f ? -1.0f : 1.0f;
-		}
-		p.offset += std::clamp(side * pilot_pass - p.offset, -0.12f, 0.12f);
-		target.first += fz * p.offset;
-		target.second -= fx * p.offset;
-	}
-	const float want = std::atan2(target.first - x, target.second - z);
-	const float yaw = pilot_yaw_sign * float(int16_t(m.read8(car + 0x36) | m.read8(car + 0x37) << 8)) * (3.14159265f / 32768.0f);
-	float error = want - yaw;
-	while (error > 3.14159265f) error -= 6.2831853f;
-	while (error < -3.14159265f) error += 6.2831853f;
-	// How much the road turns ahead: each bend gives a speed for its place, and a bend that is further away allows more
-	// speed now, because the car can still brake.
-	const auto dir = [&](int k) {
-		const auto &a0 = p.line[size_t((best + k) % n)], &a1 = p.line[size_t((best + k + 3) % n)];
-		return std::atan2(a1.first - a0.first, a1.second - a0.second);
-	};
-	const int speed = m.read8(car + 0x14) | m.read8(car + 0x15) << 8;
-	float target_speed = 330.0f;
-	for (int k = 3; k <= 36; k += 3) {
-		float bend = dir(k) - dir(k - 3);
-		while (bend > 3.14159265f) bend -= 6.2831853f;
-		while (bend < -3.14159265f) bend += 6.2831853f;
-		const float allowed = 320.0f - pilot_caution * 520.0f * std::min(std::fabs(bend), 0.42f);
-		target_speed = std::min(target_speed, allowed + float(k) * pilot_brake);
-	}
-	if (std::fabs(error) > 0.35f) target_speed = std::min(target_speed, 110.0f);
-	wheel = std::clamp(int(128.0f + pilot_gain * error * 150.0f), 40, 216);
-	gas = float(speed) < target_speed ? 0xff : 0x30;
-	brake = float(speed) > target_speed + 25.0f ? 0xff : 0x30;
-	if (debug && (racing - p.last_report >= 120 || (best_d > 100.0f && racing - p.last_report >= 15))) {
-		p.last_report = racing;
-		fprintf(stderr, "pilot: off %.0f frame %d point %d of %d pos (%.1f, %.1f) yaw %.2f want %.2f error %.2f speed %d target %.0f wheel %d laps %d\n",
-			std::sqrt(best_d), racing, best, n, x, z, yaw, want, error, speed, target_speed, wheel, p.laps);
-	}
-}
 
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
 {
@@ -173,19 +73,13 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	chooser.set({ course, reverse, rain }, int(names.size()));
 	int racing = 0, selecting = 0;
 	bool ok = true;
-	pilot_state pilot_data;
-	const bool pilot_debug = getenv("VR_PILOT_DEBUG") != nullptr;
+	game::vr::autopilot pilot;
+	pilot.tune_from_environment();
 	damage_log = getenv("VR_LOG_DAMAGE") != nullptr;
 	ram_dump = getenv("VR_RAM_DUMP");
 	if (const char *e = getenv("VR_TEST_SWERVE")) swerve_at = atoi(e);
 	if (const char *e = getenv("VR_TEST_BRAKE")) brake_at = atoi(e);
 	if (const char *e = getenv("VR_TEST_BRAKE_PEDAL")) brake_pedal = atoi(e);
-	if (const char *e = getenv("VR_PILOT_CAUTION")) pilot_caution = float(atof(e));
-	if (const char *e = getenv("VR_PILOT_GAIN")) pilot_gain = float(atof(e));
-	if (const char *e = getenv("VR_PILOT_PASS")) pilot_pass = float(atof(e));
-	if (const char *e = getenv("VR_PILOT_BRAKE")) pilot_brake = float(atof(e));
-	if (const char *e = getenv("VR_PILOT_YAW")) pilot_yaw_sign = float(atof(e));
-	if (const char *e = getenv("VR_PILOT_AHEAD")) pilot_ahead = atoi(e);
 	for (int frame = 1; frame <= 7000 + drive && racing < drive && ok; frame++) {
 		chooser.frame(m);
 		const uint8_t phase = m.work_ram()[0x1138];
@@ -200,7 +94,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		}
 		int wheel = chooser.wheel() >= 0 ? chooser.wheel() : 128;
 		int gas = chooser.accelerator() >= 0 ? chooser.accelerator() : phase == 0x14 ? 0xff : 0x30, brake = 0x30;
-		if (autopilot && phase == 0x14 && racing > 30) pilot(m, pilot_data, racing, wheel, gas, brake, pilot_debug);
+		if (autopilot && phase == 0x14 && racing > 30) pilot.drive(m, racing, wheel, gas, brake);
 		if (swerve_at >= 0 && phase == 0x14 && racing >= swerve_at && racing < swerve_at + 40) wheel = 40;
 		if (brake_at >= 0 && phase == 0x14 && racing >= brake_at) { gas = 0x30; brake = brake_pedal; }
 		if (!m.set_analog_input(0, uint8_t(wheel)) || !m.set_analog_input(1, uint8_t(gas)) ||
@@ -291,8 +185,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			m.read8(0x400d34) | (m.read8(0x400d35) << 8), top_speed);
 		top_speed = 0;
 		if (autopilot) {
-			printf("%-14s %-7s %-4s: autopilot: %d laps, frames of each lap:", names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", pilot_data.laps);
-			for (int f : pilot_data.lap_frames) printf(" %d", f);
+			printf("%-14s %-7s %-4s: autopilot: %d laps, frames of each lap:", names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", pilot.laps());
+			for (int f : pilot.lap_frames()) printf(" %d", f);
 			printf("\n");
 		}
 	}

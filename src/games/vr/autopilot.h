@@ -1,0 +1,49 @@
+#pragma once
+
+#include "../../machine/model1.h"
+#include <utility>
+#include <vector>
+
+namespace game::vr {
+
+// A driver for the player's car (docs/ROADMAP.md, M7 and M8): for tests and for measures, not for the player. It follows the
+// line that the game's own drivers follow (the car record's +DD: 16-byte points with x and z as floats; docs/OPTION-B.md).
+// It brakes before each bend, and it goes to the side of a slower car that is near ahead. It counts the laps: a lap ends
+// when the nearest point of the line goes from the line's end to its start.
+class autopilot
+{
+public:
+	struct tuning
+	{
+		float gain = 1.0f;       // the wheel's answer to the heading error
+		int ahead = 4;           // the point of the line to steer at, counted from the nearest one
+		float yaw_sign = -1.0f;  // the heading word of a car record (+36) turns against atan2(x, z)
+		float caution = 0.7f;    // more is slower in the corners
+		float pass = 3.5f;       // how far to the side of the line the car passes another car
+		float brake = 5.0f;      // the speed that the car can lose for each point of road before a bend
+	};
+	tuning tune;
+	bool debug = false;          // print the state to stderr each two seconds
+
+	// The values from the environment, for a study: VR_PILOT_GAIN, VR_PILOT_AHEAD, VR_PILOT_YAW, VR_PILOT_CAUTION,
+	// VR_PILOT_PASS, VR_PILOT_BRAKE, and VR_PILOT_DEBUG.
+	void tune_from_environment();
+	// A new race: forget the line and the laps.
+	void reset() { *this = autopilot{ tune, debug }; }
+	// The wheel (0 to 255, 128 the centre), the accelerator and the brake for race frame `racing`. False, and no value is
+	// changed, when the game has no player's car or no line.
+	bool drive(model1 &m, int racing, int &wheel, int &gas, int &brake);
+	int laps() const { return m_laps; }
+	const std::vector<int> &lap_frames() const { return m_lap_frames; }
+
+	autopilot() = default;
+	autopilot(const tuning &t, bool d) : tune(t), debug(d) {}
+
+private:
+	std::vector<std::pair<float, float>> line;
+	float offset = 0.0f;   // the distance to the side of the line, to pass another car
+	int at = -1, lap_start = 0, m_laps = 0, last_report = 0;
+	std::vector<int> m_lap_frames;
+};
+
+}
