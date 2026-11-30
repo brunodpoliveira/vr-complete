@@ -343,7 +343,7 @@ The test of step 4: key events open the Championship page in a hidden run. The p
 
 The program now writes the settings file at once when the settings change while the menu is closed. A test killed the program 70 seconds after the first race of a cup: the settings file had the result of that race.
 
-Windows, 2026-11-30: the Windows package compiles with the M8 code. It is not run yet.
+Windows, 2026-11-30: the Windows package compiles with the M8 code and the M9 code. It is not run yet.
 
 Limits of this version:
 
@@ -401,6 +401,15 @@ Limits of this version:
 - The drivers have no names and no faces. The opinions show only in the menu.
 - RELODY acts only in a single race of the pack with all courses.
 - A contact is two cars nearer than 4.0 along and 1.45 across. The game's own collision code is not read yet.
+
+### The 32X version (M13): sources
+
+Not started. A first look on 2026-11-30:
+
+- The ROM `Virtua Racing Deluxe (Japan).32x` has 3 MB and no course names or car names as text.
+- A public disassembly of the 32X game is at https://github.com/matiaszanolli/sega-vr-disasm (1,986 files, with analysis notes). No person of this project checked its notes.
+- Its note `analysis/TRACK_DATA_FORMAT.md` describes the road surface data: a grid of cells with a table for each course. Its notes on the 3D engine describe the structures in RAM (a vertex of 32 bytes, a polygon record of 20 bytes), not the stored models.
+- So the reader needs its own study of the stored models of the cars and the courses. The notes `analysis/RENDERING_PIPELINE.md` and `analysis/ENTITY_OBJECT_ARCHITECTURE.md` are the place to start.
 
 ## Rules for this repository
 
