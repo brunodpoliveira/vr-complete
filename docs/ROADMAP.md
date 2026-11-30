@@ -403,6 +403,15 @@ Limits of this version:
 - RELODY acts only in a single race of the pack with all courses.
 - A contact is two cars nearer than 4.0 along and 1.45 across. The game's own collision code is not read yet.
 
+### Linked play on the new courses (M10): a first check
+
+Not started as a milestone. A first check on 2026-11-30:
+
+- Split screen works with the unified pack in a hidden run (`--split-screen`, key events for the two Start keys). The second player joined, the two cabinets went from the course selection to the grid and to the race, and each of the 4,400 link exchanges had its answer (`study/pictures/32`).
+- In linked play the players choose the course with the wheel. The Course row of the menu, the cars, the championship and RELODY are for a single race only.
+- Not tested: each new course in linked play, a race in rain, a full race to its end, and play on a LAN.
+- A fault that is not from this project: with two cabinets in a hidden run, the program ends with a segmentation fault in the display code at its close. The unchanged upstream program (commit 557d632) does the same with the arcade set. The saves are complete before that point.
+
 ### The 32X version (M13): sources
 
 Not started. A first look on 2026-11-30:
