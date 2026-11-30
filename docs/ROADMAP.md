@@ -456,7 +456,7 @@ The steps, each with its gate:
 | 2 | The Stock car in the unified pack: a reader in the builder (`extended/vrtools/deluxe32x.py`), and a ninth car in the car directory | The Stock car races in the game, and the strict lockstep test passes | Tests passed 2026-11-30 |
 | 3 | The program finds the 32X ROM in the ROM folder and gives it to the builder | A unified pack from before the ROM is built again | Tests passed 2026-11-30 |
 | 4 | The Prototype of the 32X version as a tenth car | It races in the game | Tests passed 2026-11-30 |
-| 5 | The courses Highland and Sand Park: their models and their road data | Each course races in the game | Sand Park: a first version races in a test pack, 2026-11-30. Highland: not yet. |
+| 5 | The courses Highland and Sand Park: their models and their road data | Each course races in the game | A first version of each course races in a test pack, 2026-11-30 |
 
 Results of steps 2 and 3:
 
@@ -490,10 +490,16 @@ What is a guess in this first version of Sand Park, because the ROM data for it 
 - The checkpoints: two gates, at one third and at two thirds of the lap.
 - The route at the one fork of the course: the follower takes the straighter road.
 - The sky: a plain blue.
-- No scenery objects (no trees, no signs, no buildings), and no walls.
+- No walls: a car can leave the road at each place.
 - The course map of the race display is too large and partly out of its place.
 
-Highland: the follower cannot find its line, because the course has a pit lane beside the road, side roads, and a figure-eight shape with a bridge. It needs guide points along its route.
+Highland, 2026-11-30 (`study/pictures/42` and `43`):
+
+- The follower cannot find the line of Highland by itself: the course has a pit lane beside its start straight, side roads, and a figure-eight shape with a bridge. So Highland has 53 guide points along its route (`deluxe32x.GUIDES`), read by eye from a picture. The code moves each point to the middle of the road at the road height there.
+- The first guide point is at the yellow line across the start straight, so the start of Highland is not a guess. The race direction is +z there, as on the other courses.
+- In the test pack Highland is in the place of Mountain. It has a lap of 3,791 units, 358 road points and 11,468 scenery records.
+- Tests: the strict lockstep test passes in both directions. The test driver completes a lap in 4,622 frames, with slides in some corners. Pictures of a hidden race show the grid, the trees, the buildings and the course name.
+- The trees, the buildings and the signs of a 32X course are a part of its ground models, so they are in the game with no more work.
 
 Not known yet for a course: its exact scale, its scenery objects, the road data for the physics, the lines of the other drivers, the start places and the checkpoints. Not known for the cars: the real handling values.
 

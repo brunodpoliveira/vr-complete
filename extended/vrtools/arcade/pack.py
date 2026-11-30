@@ -183,12 +183,14 @@ UNIFIED = check(Pack("unified", (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=
                                  replace(BELTWAY_TOP, bank=4, tgp_slot=12)),
                      menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
                      blocks_base=0x300000, cars=True))
-# vr-complete (docs/ROADMAP.md, M13 step 5): a test pack for the first course of the 32X ROM. It is the PS2 pack with Sand Park
-# in the place of Island, so each other part of the pack is as in a pack that works.
+# vr-complete (docs/ROADMAP.md, M13 step 5): a test pack for the two courses of the 32X ROM that no other version has. It is
+# the PS2 pack with Sand Park in the place of Island and Highland in the place of Mountain, so each other part of the pack is
+# as in a pack that works.
 DELUXE_TIERS = ((100.0, None, False), (60.0, None, False), (30.0, None, False))     # (the 32X ground is one set: each tier has it)
 SAND_PARK = DeluxePlan(0, "SAND PARK", 1, 4, 0, 0, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID, source="SAND PARK",
                        tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000)
-DELUXE_TEST = check(Pack("deluxe-test", (SAND_PARK, MOUNTAIN_TOP, BELTWAY_TOP, Hidden(2), Hidden(2), Hidden(2), Hidden(2)),
+HIGHLAND = DeluxePlan(0, "HIGHLAND", 2, 6, 1, 1, source="HIGHLAND", tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000)
+DELUXE_TEST = check(Pack("deluxe-test", (SAND_PARK, HIGHLAND, BELTWAY_TOP, Hidden(2), Hidden(2), Hidden(2), Hidden(2)),
                          menu=6, gantry="lettering", magic=PACK2_MAGIC, reserve_weather=True))
 PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
 

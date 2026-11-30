@@ -303,6 +303,74 @@ def _centre_line(tarmac) -> "np.ndarray":
     raise DeluxeError("the centre line did not come back to its start")
 
 
+# A course whose road the follower cannot find by itself has guide points: its route from the start line in the race
+# direction, as (x, z) in the ROM's units. The points are read by eye from a picture of the course (study/pictures), so each
+# is only near the road's middle: `_guided_line` moves it there. Highland has a pit lane beside its start straight, side
+# roads, and a figure-eight shape with a bridge. Its first point is at the yellow line across its start straight.
+GUIDES = {
+    "HIGHLAND": ((-10453, 1163), (-10453, 3825), (-10453, 6330), (-9670, 7582), (-8887, 8835), (-8887, 10714), (-9670, 11966),
+                 (-10610, 13219), (-10610, 14784), (-9670, 16976), (-8574, 19481), (-7792, 21986), (-7009, 23176), (-5287, 23301),
+                 (-3721, 22769), (-2625, 21673), (-2531, 19794), (-2093, 17916), (-590, 16663), (1132, 15348), (1665, 13219),
+                 (2291, 10714), (3794, 8835), (5360, 8146), (5923, 6800), (5673, 4451), (4420, 2635), (2542, 2259), (350, 2698),
+                 (-1059, 2886), (-1592, 2259), (-1529, 1007), (-1529, -872), (-1279, -3064), (-1279, -5569), (-1373, -7447),
+                 (-1529, -9952), (-746, -11268), (1915, -12301), (5673, -12927), (8804, -12395), (9900, -10579), (9430, -8387),
+                 (7552, -6696), (4420, -5757), (1289, -5569), (-1279, -5819), (-4034, -6445), (-6539, -6821), (-8105, -6195),
+                 (-9357, -4316), (-10140, -1811), (-10453, -246)),
+}
+GUIDE_SHIFT = 14.0         # how far a guide point may move to the road's middle, in arcade units
+
+
+def _guided_line(tarmac, guide) -> "np.ndarray":
+    """The closed line through the guide points (arcade units), each resampled point moved to the middle of the road at
+    the road height that the line has there."""
+    import numpy as np
+    from vrtools.convert.ps2course import _TriIndex
+    index = _TriIndex(np.asarray(tarmac, dtype=float))
+    g = np.vstack([guide, guide[:1]]).astype(float)
+    along = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(g, axis=0).T))])
+    at = np.arange(0.0, along[-1], ROAD_STEP)
+    line = np.stack([np.interp(at, along, g[:, 0]), np.interp(at, along, g[:, 1])], 1)
+    n = len(line)
+    level = None
+    side = 1.0
+
+    def height(x, z):
+        hits = index.at(float(x), float(z))
+        if not hits:
+            return None
+        if level is None:
+            return max(h for _, h in hits)
+        h = min((h for _, h in hits), key=lambda v: abs(v - level))
+        return h if abs(h - level) <= ROAD_LEVEL else None
+    out = []
+    for k in range(n):
+        p = line[k]
+        t = line[(k + 1) % n] - line[k - 1]
+        t = t / (np.hypot(*t) + 1e-9)
+        across = np.array([-t[1], t[0]])
+        if height(*p) is None:                          # the point is beside the road (or on an island between two lanes):
+            for off in [m * side for m in np.arange(1.0, 26.0)] + [-m * side for m in np.arange(1.0, 26.0)]:   # the road on the
+                if height(*(p + across * off)) is not None:                                # side that the point before took
+                    p = p + across * (off + (2.0 if off > 0 else -2.0))
+                    side = 1.0 if off > 0 else -1.0
+                    break
+        if height(*p) is not None:
+            reach = []
+            for sign in (1.0, -1.0):
+                d = 0.0
+                while d < ROAD_REACH and height(*(p + across * sign * (d + 1.0))) is not None:
+                    d += 1.0
+                reach.append(d)
+            if sum(reach) <= ROAD_WIDEST:
+                p = p + across * float(np.clip((reach[0] - reach[1]) / 2, -GUIDE_SHIFT, GUIDE_SHIFT))
+            level = height(*p) if height(*p) is not None else level
+        out.append(p)
+    line = np.array(out)
+    for _ in range(2):                                  # a smooth line: the mean of each point and its four neighbours
+        line = sum(np.roll(line, s, axis=0) for s in (-2, -1, 0, 1, 2)) / 5.0
+    return line
+
+
 def _start_of(line) -> tuple["np.ndarray", int]:
     """The line in the race direction with its start first: the middle of the longest straight along z, heading +z."""
     import numpy as np
@@ -349,7 +417,10 @@ def course_source(data: bytes, name: str):
                     entries.append(entry)
     tris, entries = np.array(tris, dtype=float), np.array(entries)
     tarmac = np.isin(entries, list(TARMAC_ENTRIES | {PAINT_ENTRY}))
-    line, straight = _start_of(_centre_line(tris[tarmac]))
+    if name in GUIDES:
+        line, straight = _guided_line(tris[tarmac], np.array(GUIDES[name], dtype=float) / COURSE_UNITS), 0
+    else:
+        line, straight = _start_of(_centre_line(tris[tarmac]))
     index = _TriIndex(tris[tarmac])
     heights = []
     for x, z in line:
