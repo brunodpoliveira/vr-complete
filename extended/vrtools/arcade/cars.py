@@ -9,6 +9,10 @@ This module writes, for each PS2 car after the first (the first one is the arcad
 
 - one polygon ROM object, from the car's body model `carNN.bin` (no wheels, 546 to 819 triangles), with its colours from the
   car's swatch texture and vertex colours, as the PS2 courses' faces get theirs;
+- a second object for the cockpit camera: the front part of the body below the eye line (COCKPIT_FRONT, COCKPIT_TOP), as the
+  arcade's own nose object is (0.07 to 0.46 high, from 0.2 behind the middle to the front), and a second row of records for
+  it, as the row that each arcade car has in the third model pointer (COCKPIT_ROW). The disc's driver view model `carNN_Dr.bin`
+  is not used: the arcade camera is where the F-1's driver sits, and in a closed car that model's cabin covers the picture;
 - a table of the car's four wheel places, as the arcade's own at 0xfd3856 (left front, right front, left rear, right rear: x, y,
   z), from the places where the car's full model `lodbNN.bin` touches the ground;
 - a row of six object records as the player's own, with the new object in each body place;
@@ -39,6 +43,7 @@ CAR_DIRECTORY = 0x322000            # in the program ROM's second megabyte, afte
 CAR_DIRECTORY_BYTES = 0x1000
 MAGIC = b"VRXCARS1"
 ENTRY_BYTES = 48                    # name[16], five model pointers, the row's address, the wheel table's address, 4 zero bytes
+COCKPIT_FRONT, COCKPIT_TOP = -0.2, 0.55    # the cockpit object: the body's faces in front of this z and below this y
 WHEEL_SITE = 0xFF10F1               # movea.w FD3856[PC], R10: the wheel places' table for the player's car (7 bytes)
 WHEEL_SITE_BYTES = bytes.fromhex("442af26527feff")
 WHEEL_TABLE = 0xFD3856              # the arcade's: four places of three floats
@@ -138,34 +143,47 @@ def install_ps2_cars(rs: RomSet, disc) -> tuple[RomSet, list[str]]:
     row0 = [struct.unpack_from("<4I", rs.program, PLAYER_ROW - V60_PROGRAM + 16 * k) for k in range(ROW_RECORDS)]
     block = bytearray(MAGIC + struct.pack("<II", len(PS2_CARS), 0))
     rows_at = CAR_DIRECTORY + 16 + ENTRY_BYTES * len(PS2_CARS)
-    wheels_at = rows_at + 16 * ROW_RECORDS * len(PS2_CARS)
+    wheels_at = rows_at + 2 * 16 * ROW_RECORDS * len(PS2_CARS)
+    cockpit0 = [struct.unpack_from("<4I", rs.program, COCKPIT_ROW - V60_PROGRAM + 16 * k) for k in range(ROW_RECORDS)]
     rows, tables = bytearray(), bytearray()
     if rs.boot[WHEEL_SITE - V60_BOOT:WHEEL_SITE - V60_BOOT + len(WHEEL_SITE_BYTES)] != WHEEL_SITE_BYTES:
         raise PatchError(f"the wheel table's site at {WHEEL_SITE:#x} is not the arcade's")
     lines = []
     for k, (car, name) in enumerate(PS2_CARS):
+        def write_object(quads):
+            """The faces as one object in free polygon ROM, with their colour entries: its record (word, colours, count, 0)."""
+            need = len({q.rgb for q in quads}) + 8
+            runs = [r for r in C.free_runs(C.colour_table(out), min_entries=need)]
+            if not runs:
+                raise PatchError(f"car {name}: no free run of {need} colour table entries")
+            tex = max(runs, key=lambda r: r[1])[0] + 4               # (the largest run that is left after the courses)
+            coloured, words = assign_colours(quads, pal, tex_start=tex)
+            blob, layout = encode_object(coloured, tex_start=tex, no_cull=True, max_records=MAX_RECORDS)
+            write_colour_entries(out, words)
+            alloc = Allocator(poly_free_runs(out))
+            word = write_polygons(out, blob, alloc.alloc(len(blob), align=4, unit="bytes"))
+            return (word, tex, layout.record_count, 0), len(blob), len(words)
         quads = ps2_car_quads(disc, car)
-        need = len({q.rgb for q in quads}) + 8
-        runs = [r for r in C.free_runs(C.colour_table(out), min_entries=need)]
-        if not runs:
-            raise PatchError(f"car {name}: no free run of {need} colour table entries")
-        tex = max(runs, key=lambda r: r[1])[0] + 4                   # (the largest run that is left after the courses)
-        coloured, words = assign_colours(quads, pal, tex_start=tex)
-        blob, layout = encode_object(coloured, tex_start=tex, no_cull=True, max_records=MAX_RECORDS)
-        write_colour_entries(out, words)
-        alloc = Allocator(poly_free_runs(out))
-        word = write_polygons(out, blob, alloc.alloc(len(blob), align=4, unit="bytes"))
-        body = (word, tex, layout.record_count, 0)
+        body, size, colour_count = write_object(quads)
+        word, tex = body[0], body[1]
+        front = [q for q in quads if all(p[2] >= COCKPIT_FRONT and p[1] <= COCKPIT_TOP for p in q.p)]
+        if len(front) < 8:
+            raise PatchError(f"car {name}: its body has no front part for the cockpit camera ({len(front)} faces)")
+        seat, seat_size, _ = write_object(front)
         row = rows_at + len(rows)
         for i, rec in enumerate(row0):
             rows += struct.pack("<4I", *(rec if rec[2] <= 8 else body))      # (the records of three large quads stay)
-        pointers = (row, row, COCKPIT_ROW, row, row + 0x20)
+        cockpit = rows_at + len(rows)
+        for i, rec in enumerate(cockpit0):                                   # the first record: what the cockpit camera draws
+            rows += struct.pack("<4I", *(seat if i == 0 else rec if rec[2] <= 8 else body))
+        pointers = (row, row, cockpit, row, row + 0x20)
         places = ps2_wheel_places(disc, car)
         table = wheels_at + len(tables)
         tables += b"".join(struct.pack("<3f", *p) for p in places)
         block += name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table) + bytes(4)
-        lines.append(f"car {k + 1} {name} (PS2 car {car}): {len(quads)} faces, object at word {word:#x}, {layout.record_count} records, "
-                     f"{len(blob)} bytes, {len(words)} colour entries from {tex:#x}, row at {row:#x}, wheels at "
+        lines.append(f"car {k + 1} {name} (PS2 car {car}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
+                     f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
+                     f"({seat_size} bytes), wheels at "
                      + ", ".join(f"({p[0]:+.2f}, {p[2]:+.2f})" for p in places[1::2]))
     image = bytes(block) + bytes(rows) + bytes(tables)
     b = Block(WHEEL_ROUTINE)                              # R10 = the chosen car's table, else the arcade's

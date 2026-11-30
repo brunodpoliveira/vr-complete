@@ -259,14 +259,14 @@ First results, 2026-11-30:
 - The colours come from the small swatch texture of the car and the vertex colours, with the same code as the PS2 courses.
 - Study for step 1: `VR_LOG_CAR_OBJECTS=1` makes the program print each object that a car draws, for each camera, and `vr_course_choice_test --view N` presses a camera button. The results are in `docs/OPTION-B.md`, "Cars and opponents".
 - The wheels: the game draws the body, the four wheels and the cockpit parts as separate objects. Its code at FF10F1 takes the wheel places from a table at FD3856 (front: 0.74, 0.27, 1.40. Rear: 0.68, 0.32, -1.47), and draws the rear wheels 1.2 times wider. The F-1 of the PS2 disc has the same places.
-- Steps 2 and 3: `extended/vrtools/arcade/cars.py` writes the four other PS2 cars into the unified pack (`Pack.cars`), and a car directory at 322000 in the program extension. For each car: one object from its body model `carNN.bin` (546 to 819 triangles, no wheels), a row of six object records as the player's own, and a table of its four wheel places. The wheel places come from the lines where the full model touches the ground. For the F-1 this method gives exactly the values of the arcade table.
+- Steps 2 and 3: `extended/vrtools/arcade/cars.py` writes the four other PS2 cars into the unified pack (`Pack.cars`), and a car directory at 322000 in the program extension. For each car: one object from its body model `carNN.bin` (546 to 819 triangles, no wheels), a second object for the cockpit camera (the front part of the body), two rows of six object records as the player's own, and a table of its four wheel places. The wheel places come from the lines where the full model touches the ground. For the F-1 this method gives exactly the values of the arcade table.
 - The wheel routine: the pack points the game code at FF10F1 at a routine of 30 bytes (322F00). The routine takes the address of the wheel table from a cell in the extra battery RAM (411FF0), or the arcade table when no value is there. So the arcade wheel objects turn and steer at the places of the chosen car.
 - The program reads the directory (`pack_cars`), the menu has a Car row (Game page), and the setting `car` keeps the choice. In the player's own race the program sets the five model pointers of the player's car record and the wheel cell on each frame. The four cars show on the grid with their bodies and with wheels at their own places (`study/pictures/23`).
 
 Limits of this version:
 
 - The wheels are the arcade wheel objects. They have the size of the F-1 wheels on each car.
-- The cockpit camera still shows the nose and the cockpit parts of the arcade car.
+- In the cockpit camera, a new car shows the front part of its own body below the eye line (`study/pictures/24`). The steering wheel and the hands are the arcade car's. On the Prototype and the Coupe, the front wheels show through the cut wheel arches.
 - A crash and the recovery show the red arcade car.
 - The other cars on the course stay arcade cars.
 - A new car drives exactly as the F-1 does, and sounds the same.

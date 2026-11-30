@@ -422,6 +422,13 @@ public:
 			ctx->machine.m_inputs[port] |= CAMERA_CYCLE_INPUT | CAMERA_REAR_INPUT;
 		}
 		const uint8_t phase = ctx->machine.work_ram()[0x1138];
+		// (testing: VR_TEST_CAMERA_PRESSES=N presses the camera button N times at the start of a race)
+		static const int test_presses = getenv("VR_TEST_CAMERA_PRESSES") ? atoi(getenv("VR_TEST_CAMERA_PRESSES")) : 0;
+		if (test_presses > 0) {
+			static int race_frames = 0;
+			race_frames = phase == 0x14 ? race_frames + 1 : 0;
+			for (int k = 0; k < test_presses; k++) pressed |= race_frames >= 30 + 40 * k && race_frames < 34 + 40 * k;
+		}
 		ctx->machine.set_rear_view(rear && (phase == 0x12 || phase == 0x14) && ctx->link_player != 3);
 		cameras.update(ctx->machine, pressed);
 		capture_race_start();
