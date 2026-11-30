@@ -126,6 +126,12 @@ public:
 			low, high, value, standard_steering, speed, seconds);
 	}
 
+	// A course pack's own map (docs/ROADMAP.md, M5): assets/games/vr/vr_pack_map.txt.
+	std::string variant_map(const std::vector<uint8_t> &program) const override
+	{
+		return course_pack_names(program).empty() ? std::string() : std::string("games/vr/vr_pack_map.txt");
+	}
+
 	// The course screens, answered from the menu's choice (course_chooser).
 	int analog_override(model1 &machine, int channel) override
 	{

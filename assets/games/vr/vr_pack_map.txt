@@ -1,0 +1,48 @@
+# Virtua Racing course packs (docs/ROADMAP.md, M5): what the Extended builder (extended/) adds to
+# the arcade program, for the start-up recompiler. Read after vr_map.txt when the set is a pack.
+# Addresses only, as vr_map.txt: no bytes of any program.
+#
+# The weather screen's two routines. The game reaches them through handler pointers, so the
+# recompiler does not find them by following calls (extended/vrtools/arcade/weather/screen.py,
+# the block at 2DF9C0).
+entry 2df9c0
+entry 2dfd42
+# The storm's code. The builder keeps it in a data bank and the game copies it to RAM at the start
+# of each race in the rain, then runs it there (extended/vrtools/arcade/weather/layout.py: "storm
+# RAM image", 522000 + 8000). The recompiler compiles code in this range when it is first called
+# and again when its bytes change.
+ram 522000 52a000
+# Where the storm's code in RAM comes back into the program. The wet-road handling hooks eight
+# routines (extended/vrtools/arcade/weather/handling.py). Each hook jumps to a stub near the end
+# of the boot ROM (the block at FFFEA0), the stub jumps to the code in RAM, and that code comes
+# back to the stub or to the middle of the routine. The recompiler follows the program's own
+# jumps, not the jumps of code in RAM, so each place the RAM code can come back to is named here.
+# tests/games/vr/pack_map_test.py checks this list against the builder's constants.
+#
+# the end of each hooked site (handling.SITES: addr + len(original)): slide, brake, wspin, steer,
+# engine, grip, squeal, opp
+entry fed8c6
+entry fed180
+entry fed198
+entry feb2e7
+entry ffa39c
+entry feb444
+entry ffa475
+entry fec7b0
+# the game's code the wet routines continue in (handling.SLIDE_GROWN, SLIDE_DECAY, BRAKE_LOCK,
+# WSPIN_SLIP, WSPIN_GRIP, STEER_ON; ENGINE_ON is ffa39c above)
+entry fed8e3
+entry fed97e
+entry fed18a
+entry fed1ec
+entry fed1f3
+entry feb339
+# the eight stubs' return points (found by the strict test on both packs)
+entry fffeba
+entry fffee2
+entry ffff0a
+entry ffff32
+entry ffff5a
+entry ffff86
+entry ffffad
+entry ffffd4

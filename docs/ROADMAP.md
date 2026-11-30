@@ -50,7 +50,7 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M2 | The first start asks for the discs. The menu has a "Courses" page that selects the pack, adds a disc and shows the build state. | Done, see below | |
 | M3 | Course, direction and weather in the game menu. The host puts the choice in the game, so the wheel screens are optional. | Done, see below | |
 | M4 | The builder is faster and has no Python install. One process for each course, a cache for each course, and a packed builder. | Done for Linux and Windows, see below | |
-| M5 | No interpreter fallback. The builder writes the entry points of its new code. The storm's RAM range is declared. The strict lockstep test passes on each course. | | 2 |
+| M5 | No interpreter fallback. A pack has a second map for the recompiler, and the strict lockstep test passes on each course. | Done, see below | |
 | M6 | One pack with all 16 courses. See "The 16-course pack". | | 10 to 15 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. | | 15 to 25 |
 | M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). Needs M6. | | 8 to 12 |
@@ -115,6 +115,18 @@ Not done in M4:
 - A release builder for Windows from a real Windows system. The Wine build is a test.
 - A release builder for Linux from the Steam Runtime container. A builder made on a new system does not start on an older one.
 - The PS2 courses still convert one after the other. Their heavy step depends on the room that the course before left.
+
+### M5: what is done
+
+- Measured first: only 9 addresses ran on the interpreter, the same in both packs. Two are routines of the weather screen. Seven are storm code, which the game copies to RAM.
+- `assets/games/vr/vr_pack_map.txt` is a second map for a pack. It has 24 entry points and one RAM range (522000 to 52A000).
+- The recompiler compiles the storm code in RAM at its first call. It uses that code again while the bytes stay the same.
+- The entry points are the places where the wet-handling code comes back into the program. They come from constants in the builder.
+- `python3 tests/games/vr/pack_map_test.py` compares the map with those constants. Run it after each update of `extended/`.
+- `game_host::variant_map` gives the program the map of the pack. The program reads it after `vr_map.txt`.
+- Test: `make test-vr-pack-native VR_PACK_DIR=<pack folder>`. Each race runs with the interpreter beside the native code. One interpreter call or one different byte of RAM fails the test.
+
+Limit: the test races are short (60 frames each, full throttle). The map has each wet-handling path from the constants, but no race ran all of them as native code.
 
 ### The 16-course pack (M6)
 

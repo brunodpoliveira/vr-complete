@@ -1480,7 +1480,11 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	fprintf(stderr, "two cabinets: build %s\n", settings::BUILD);
 	rec::hints map;
 	const std::string map_path = assets + "/" + std::string(game::get(host_game()).recompiler_map);
-	if (!interp && !map.read(map_path)) {
+	// (a variant set's own map adds to the game's: without it its new code runs on the interpreter)
+	if (!interp && map.read(map_path))
+		if (const std::string extra = the_game().variant_map(regions.maincpu); !extra.empty() && !map.read(assets + "/" + extra))
+			fprintf(stderr, "two cabinets: could not read the set's own recompiler map %s\n", extra.c_str());
+	if (!interp && map.entries.empty()) {
 		fprintf(stderr, "two cabinets: could not read recompiler map %s\n", map_path.c_str());
 		return 1;
 	}
@@ -5326,7 +5330,11 @@ int main(int argc, char **argv)
 		std::vector<uint8_t> mem = m.maincpu_rom();
 		mem.resize(0x2000000);
 		rec::native_stats st;
-		const bool ok = map.read(map_path) && rec::build_native(mem, map, &st);
+		bool ok = map.read(map_path);
+		// (a variant set's own map adds to the game's, when the game's own map is the one in use)
+		if (ok && recompiler_map.empty())
+			if (const std::string extra = game_part.variant_map(mem); !extra.empty()) map.read(find_assets() + "/" + extra);
+		ok = ok && rec::build_native(mem, map, &st);
 		if (ok)
 			fprintf(stderr, "recompiled %zu functions (%zu instructions) to %zu KB of native code in %.0f ms\n",
 					st.functions, st.instructions, st.code_bytes / 1024, st.ms);

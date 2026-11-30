@@ -74,6 +74,11 @@ public:
 		return low != high ? (low ? 0 : 255) : value;
 	}
 
+	// A second recompiler map for this set, read after the game's own (VR: a course pack's, with the
+	// builder's routines and the storm's code in RAM): its path under the assets folder, or empty.
+	// program: the main CPU's program region.
+	virtual std::string variant_map(const std::vector<uint8_t> &program) const { return {}; }
+
 	// A raw analog value the game's host puts in itself for this frame (VR: the course screens
 	// answered from the menu's choice); -1: the player's own.
 	virtual int analog_override(model1 &, int channel) { return -1; }

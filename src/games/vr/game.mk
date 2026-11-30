@@ -73,7 +73,13 @@ $(BIN)/vr_course_choice_test: $(OBJ)/tests/games/vr/course_choice_test.o $(OBJ)/
 test-vr-course-choice: $(BIN)/vr_course_choice_test
 	@test -n "$(VR_PACK_DIR)" || { echo "Set VR_PACK_DIR to a built course pack's folder" >&2; exit 1; }
 	$(BIN)/vr_course_choice_test "$(VR_PACK_DIR)"
-.PHONY: test-vr-course-choice
+# The same races with no interpreter fallback allowed and the interpreter beside the native code
+# (docs/ROADMAP.md, M5), and the pack's map against the builder's constants.
+test-vr-pack-native: $(BIN)/vr_course_choice_test
+	@test -n "$(VR_PACK_DIR)" || { echo "Set VR_PACK_DIR to a built course pack's folder" >&2; exit 1; }
+	python3 tests/games/vr/pack_map_test.py
+	$(BIN)/vr_course_choice_test "$(VR_PACK_DIR)" --strict --lockstep
+.PHONY: test-vr-course-choice test-vr-pack-native
 
 $(BIN)/vr_link_test: $(OBJ)/tests/games/vr/link_test.o $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
 	@mkdir -p $(dir $@)
