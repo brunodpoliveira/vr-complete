@@ -68,6 +68,14 @@ These addresses come from the two projects' code and documents. They are the map
 | FED8BE, FED178, FED190, FEB2DF, FFA390, FEB43D, FFA46E, FEC7A7 | Handling: slide, brake, wheelspin, grip. The builder hooks these for the wet road. | Builder (rain), M7 |
 | 5011A8 | Grip base. | M7 |
 
+Read from the ROM on 2026-11-30, as the start of M7:
+
+- The car table at FCD395 has 16 records of 32 bytes. Each has five model pointers into the program ROM (2E0BC0 and up), the line number, the start point, and the performance number (the player: 2.847, the opponents: 1.736 to 2.786). The opponents share their models in pairs.
+- A model record is a list of 16-byte entries, one for each level of detail: a polygon ROM address (a word index), a colour table address, and a count. The first entries of the player's model are 13B908 (count 182 hex), 13C827 (16D hex) and 13D674 (5).
+- So a car model is a polygon ROM object with colours, the same kind of object as course scenery. The builder already writes such objects.
+- The third pointer (2E9630) is the same for all 16 cars. Its purpose is not known yet.
+- The second table at FCD195 has the models for each car colour. The program copies five pointers from it into the player's record on each frame (`src/games/vr/gameplay.cpp`, the car colour). A new car model can use the same method.
+
 Not known: gear ratios, torque, mass. No document has them. M7 needs this reverse engineering, and it is a good first routine set for option B.
 
 ### Drawing
