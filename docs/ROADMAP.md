@@ -512,8 +512,31 @@ The project owner gave this list on 2026-11-30 and said: "none of that is for no
 | More opponents | "edit how many opponents on track (to add up to 40)" | The arcade program has 16 car records. Each feature of this project reads 16. |
 | Full racing rules | "full racing rules (yellow flags, etc)" | Nothing. |
 | Championship saves | "champioship saves (points, relody, team etc stays when you choose to resume)" | The cup and its points, and the RELODY opinions, are in the settings file and stay. There are no teams and no save slots. |
-| Names for the opponents | "names for the opponents that'll appear in..." (the message ends there) | The drivers are "Driver 2" to "Driver 16". Ask him where the names must appear. |
-| On-screen timings | "on-screen timings" | The arcade lap time and total time only. |
+| Names for the opponents | "names for the opponents that'll appear in..." (the message ends there) | The drivers are "Driver 2" to "Driver 16". His later answer is report 7 below. |
+| On-screen timings | "on-screen timings" | The arcade lap time and total time only. See reports 7 and 7.1 below. |
+
+## Reports from the first play of the project owner (2026-11-30, for later)
+
+The project owner played an Arcade Cup on 2026-11-30 and gave this list. His instruction: "again, annotate, for later". No code changed for these reports. The column "What the code says" is a check of each report against the code of that day. It is not a test in the game.
+
+| No. | Report (his words, shortened) | What the code says | State |
+| --- | --- | --- | --- |
+| 1 | "you can change cars mid-race; shouldn't be able to do that" | Confirmed in the code. The Car row applies the car at once (`apply_car` in `src/games/vr/host.cpp`), and the program sets the model pointers and the handling cells on each frame of a race. | A fault |
+| 2 | After the first championship race, the next one does not start by itself. The player must press Start. | This is how the first version works: the roadmap says that the next race starts on Start. He wants it automatic. The test switch `VR_TEST_AUTOPILOT` already starts the next race. | A rule to change |
+| 2.1 | "it won't let me pick manual transmission" | Probable cause, not tested: the program answers the course screen for the player with the accelerator, and that press is the choice of the automatic gears in the arcade game. A cup always answers that screen. | A fault, cause to prove |
+| 2.2 | "it should randomize weather (some races dry, others rain)" | Each cup race is dry. This was a default. | A rule to change |
+| 2.3 | "if the player fails to finish the race, it should tag him as DNF and get no points" | Today the place at the end of the time counts and gives points. This was a default. The race result already says if the player completed the race. | A rule to change |
+| 2.4 | "end-race championship standings (who moved up or down the standings, relody score, etc)" | Today: a notice of some seconds, and the Championship page of the menu. | New work |
+| 2.5 | "end-championship standings, and trigger the victory cutscene if player ends in top three" | Not there. Where the arcade program has its victory scene is not studied. | New work |
+| 3 | "there should be a way for me to see the RELODY scores in-game" | The scores are on the page Game > RELODY of the menu, and in the cup standings when RELODY is on. Nothing shows them on the race screen. | New work. Ask if the menu page counts. |
+| 4 | "visual glitches with the other imported cars (mostly z-fighting on the wheels)" | Not confirmed by a picture yet. A cause to check first: a car of another driver has its wheels in its model, and a hub cap is a flat part on the same plane as the side of the tyre. | A fault, to reproduce |
+| 5 | "checkpoint timers are based on the f1 car", so another car makes a course easier or harder | Confirmed in the code. The time tables of a course are the arcade tables. Only a car with a top speed below 0.9 of the F-1 gets a slower clock (the Go Kart). | A rule to change |
+| 6 | "there should be an option for everyone to have the same car as the player" | The Other cars row has two values: F-1 and Mixed. | New work |
+| 7 | The opponent names and timings appear "instead of the laptimes", in front of the map. It also shows the distance in seconds to the next opponent. | Nothing of this is there. | New work |
+| 7.1 | When the player slowly comes near an opponent: a line as "battle for [position]", with the gap of the two drivers in seconds, and an arrow up (the player gains) or down (the player loses). Example: "^0.576". | Nothing of this is there. The RELODY observer already has the place of each driver against the player on each frame. | New work |
+| 8 | "we should start thinking about those PRs to the other virtua racing repositories soon", and "a cute little README.md for our repository as well" | No PR and no contact with the other authors without his word. He must say which features go to which repository. | A decision of his |
+
+Seen in his screenshot of the result screen on Bay Bridge, and not in his list: large brown letters lie across the picture, as one stretched object. The cause is not known.
 
 ## Rules for this repository
 
