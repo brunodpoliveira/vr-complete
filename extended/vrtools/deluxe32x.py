@@ -12,6 +12,10 @@ The Stock car is in no other version. The format, read from the ROM on 2026-11-3
 - the high byte of the colour word is an entry of a palette of 256 colour words (bit 15 the priority, then 5 bits of
   blue, of green and of red). The models have their shades in the entries: there is no light at run time.
 
+The courses (read on 2026-11-30, not converted yet): the ROM has a grid of 32 by 32 pointers for each of its five courses, at
+COURSE_GRIDS. A cell that is not EMPTY_CELL points at one model in the same format, with its points in world coordinates:
+the ground and the road of that cell. All cells of a grid together are the whole course.
+
 The offsets are those of the known Japanese ROM (3 MB, CRC32 0908E888). Another ROM is refused unless each car model reads
 to its end word."""
 from __future__ import annotations
@@ -29,6 +33,11 @@ PALETTE = 0x3A020                   # the first palette table: the cars' red and
 EDGE = {4: (3, 2), 2: (0, 3), 6: (2, 1)}   # the corners of the face before that a linked face starts from
 END_WORD = 0x0C00
 TYRE = 7                            # the palette entry of each face of a tyre
+# The ground of the five courses: for each, 1024 pointers as the SH2 processors see the ROM (at ROM_AT). The shapes of the
+# first three are Big Forest, Bay Bridge and Acropolis. The last two are Highland and Sand Park: which is which is not known.
+COURSE_GRIDS = (0x15C000, 0x15D000, 0x15E000, 0x15F000, 0x161000)
+EMPTY_CELL = 0x2207FFFE
+ROM_AT = 0x22000000
 UNIT = 0.001                        # metres for a unit of the models
 
 
@@ -69,7 +78,9 @@ def load(path) -> bytes:
 
 def _records(data: bytes, base: int):
     count, again = struct.unpack_from(">2H", data, base)
-    if count != again or not 16 <= count <= 2000:
+    # (the second word is the point count again in a car model. In a piece of a course it is a smaller number, whose
+    # meaning is not known. A piece of a course can have 3 points only.)
+    if again > count or not 3 <= count <= 2000:
         raise DeluxeError(f"no model at {base:#x}: its point counts are {count} and {again}")
     points = [struct.unpack_from(">3h", data, base + 4 + 6 * k) for k in range(count)]
     at = base + 4 + 6 * count
