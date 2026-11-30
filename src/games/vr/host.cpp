@@ -2,6 +2,8 @@
 // shared host's.
 #include <filesystem>
 #include "../../host/game_host.h"
+#include "autopilot.h"
+#include "championship.h"
 #include "controls.h"
 #include "gameplay.h"
 #include "link.h"
@@ -131,6 +133,7 @@ public:
 	{
 		current_pack = current;
 		catalog = all;
+		apply_course_choice();   // (a cup gives its course only in the pack with all courses)
 	}
 
 	// A course pack's own map (docs/ROADMAP.md, M5): assets/games/vr/vr_pack_map.txt.
@@ -144,6 +147,15 @@ public:
 	{
 		if (courses.empty() || (ctx && ctx->link_player)) return -1;
 		chooser.frame(machine);
+		// (testing: VR_TEST_AUTOPILOT=1 drives the player's car in a race, for a test of a full cup with no person)
+		if (test_pilot_on && machine.work_ram()[0x1138] == 0x14 && pilot_frames > 30) {
+			if (pilot_frame != machine.frame_number()) {
+				pilot_frame = machine.frame_number();
+				pilot_values = { 128, 0xff, 0x30 };
+				test_pilot.drive(machine, pilot_frames, pilot_values[0], pilot_values[1], pilot_values[2]);
+			}
+			if (channel >= 0 && channel < 3) return pilot_values[size_t(channel)];
+		}
 		return channel == 0 ? chooser.wheel() : channel == 1 ? chooser.accelerator() : -1;
 	}
 
@@ -157,6 +169,7 @@ public:
 		if (const auto it = settings.find("course_autostart"); it != settings.end()) autostart_pending = it->second == "1";
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
 		if (const auto it = settings.find("other_cars"); it != settings.end()) mixed_rivals = it->second == "mixed";
+		if (const auto it = settings.find("championship"); it != settings.end()) cup_state = championship::from_text(it->second);
 		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
 			if (it->second == "on" || it->second == "off") lod = it->second == "on";
@@ -197,6 +210,7 @@ public:
 		if (autostart) fprintf(f, "course_autostart = 1\n");
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
 		if (mixed_rivals) fprintf(f, "other_cars = mixed\n");
+		if (cup_state.running()) fprintf(f, "championship = %s\n", cup_state.text().c_str());
 	}
 
 	void start(host_context &context) override
@@ -214,6 +228,7 @@ public:
 		cars = pack_cars(context.machine.program_rom());
 		apply_car();
 		apply_course_choice();
+		test_pilot.tune_from_environment();
 	}
 
 	std::vector<menu_item> display_quality_menu_items() override
@@ -296,6 +311,7 @@ private:
 					ctx->settings_changed();
 				} };
 			course.below = [this]() -> std::string {
+				if (cup_race_next()) return "A championship runs: its cup gives the course of the next race.";
 				if (pending_pack.empty()) return "";
 				if (!ctx->switch_variant) return "In another course set: choose that set in Courses.";
 				return std::string("The game starts again with ") + pack_words(pending_pack) + ", then this race.";
@@ -339,6 +355,11 @@ private:
 					apply_course_choice();
 					ctx->settings_changed();
 				} });
+			// The championship (docs/ROADMAP.md, M8). The lock rule: only the pack with all courses has it.
+			if (current_pack == "unified" && !cups(courses).empty())
+				items.push_back({ "Championship", "A cup is a list of courses. Each race gives points to the 16 drivers by their places. "
+					"The cup continues when you start the program again.",
+					[this] { return cup_summary(); }, {}, [this] { ctx->push_page(championship_page()); } });
 		}
 		if (shared) items.push_back({ "Language", "The game's own text for all players and the Live Monitor: Japanese or English. Changing it restarts the game when the menu closes.",
 			[this] {
@@ -417,6 +438,7 @@ public:
 
 	void before_frame() override
 	{
+		championship_frame();
 		// after a change of pack from the Course row: Start, once, when the game shows its demo
 		if (autostart_pending && ctx->pc_mode && !ctx->link_player && in_attract_mode(ctx->machine) && ctx->machine.frame_number() > 240) {
 			autostart_pending = false;
@@ -547,7 +569,14 @@ public:
 			ctx->switch_variant(pack);
 			return restart::none;
 		}
-		return apply_settings() ? restart::game : restart::none;
+		const bool settings_restart = apply_settings();
+		if (cup_start_pending) {
+			// The next race of the cup: Start, when the game shows its demo. A game in another state starts again first.
+			cup_start_pending = false;
+			autostart_pending = true;
+			if (!in_attract_mode(ctx->machine)) return restart::game;
+		}
+		return settings_restart ? restart::game : restart::none;
 	}
 
 private:
@@ -636,8 +665,165 @@ private:
 		choice.course = at == courses.end() ? -1 : int(at - courses.begin());
 		choice.direction = course_direction;
 		choice.weather = course_weather;
+		if (const auto next = cup_race_next()) {   // a championship: the cup's next course, normal and dry
+			const auto cup_at = std::find(courses.begin(), courses.end(), *next);
+			if (cup_at != courses.end()) choice = { int(cup_at - courses.begin()), 0, 0 };
+		}
 		chooser.set(choice, int(courses.size()));
 	}
+
+	// The championship (docs/ROADMAP.md, M8; championship.h has the rules).
+	championship cup_state;
+	race_watcher cup_watcher;
+	int cup_choice = 0;                    // the cup that the page offers
+	bool cup_start_pending = false;        // the menu's "Start": when the menu closes, the next race starts
+	std::optional<cup> running_cup() const
+	{
+		if (!cup_state.running()) return std::nullopt;
+		for (const cup &c : cups(courses))
+			if (c.name == cup_state.cup) return c;
+		return std::nullopt;
+	}
+	// The course of the cup's next race; none when no cup runs here or the cup is complete.
+	std::optional<std::string> cup_race_next() const
+	{
+		if (current_pack != "unified") return std::nullopt;
+		const auto c = running_cup();
+		if (!c || cup_state.race >= int(c->courses.size())) return std::nullopt;
+		return c->courses[size_t(cup_state.race)];
+	}
+	static std::string place_words(int place)
+	{
+		const int last = place % 10, tens = place % 100;
+		return std::to_string(place) + (tens >= 11 && tens <= 13 ? "th" : last == 1 ? "st" : last == 2 ? "nd" : last == 3 ? "rd" : "th");
+	}
+	static std::string points_words(int points) { return std::to_string(points) + (points == 1 ? " point" : " points"); }
+	std::string cup_summary() const
+	{
+		const auto c = running_cup();
+		if (!c) return "Off";
+		if (cup_state.race >= int(c->courses.size())) return c->name + ": complete, you are " + place_words(cup_state.player_rank());
+		return c->name + ": race " + std::to_string(cup_state.race + 1) + " of " + std::to_string(c->courses.size());
+	}
+	// On each frame: the end of the player's own race gives the cup its result.
+	void championship_frame()
+	{
+		if (!ctx || ctx->link_player) return;
+		const uint8_t phase = ctx->machine.work_ram()[0x1138];
+		pilot_frames = phase == 0x14 ? pilot_frames + 1 : 0;
+		if (phase == 0x12) test_pilot.reset();   // (the grid: a new race)
+		const auto result = cup_watcher.frame(ctx->machine);
+		if (!result) return;
+		const auto course = cup_race_next();
+		if (!course) return;
+		const auto c = running_cup();
+		const std::string name = *course;
+		cup_state.add(*result);
+		const int place = cup_state.player_places.back(), count = int(c->courses.size());
+		const bool complete = cup_state.race >= count;
+		const std::string text = c->name + ", race " + std::to_string(cup_state.race) + " of " + std::to_string(count) + " (" + name + "): " +
+			place_words(place) + " place, " + points_words(POINTS[size_t(place - 1)]) + ". " +
+			(complete ? "The cup is complete: you are " : "You are ") + place_words(cup_state.player_rank()) + " with " +
+			points_words(cup_state.points[0]) + ".";
+		fprintf(stderr, "championship: %s%s\n", text.c_str(), result->finished ? "" : " (the time ended before the finish)");
+		if (ctx->toast) ctx->toast(text);
+		apply_course_choice();
+		ctx->settings_changed();
+		if (test_pilot_on && !complete) autostart_pending = true;   // (testing: the next race starts with no person)
+	}
+	menu_page championship_page()
+	{
+		menu_page page{ "Championship", "", {} };
+		const auto list = cups(courses);
+		cup_choice = std::clamp(cup_choice, 0, std::max(int(list.size()) - 1, 0));
+		const auto c = running_cup();
+		const auto again = [this](int selected) { ctx->replace_page(championship_page(), selected); };
+		if (!c) {
+			page.items.push_back({ "Cup", "The list of courses to race. Each race is in the normal direction and on a dry road.",
+				[this, list] { return list[size_t(cup_choice)].name + " (" + std::to_string(list[size_t(cup_choice)].courses.size()) + " races)"; },
+				[this, list, again](int d) {
+					const int n = int(list.size());
+					cup_choice = ((cup_choice + d) % n + n) % n;
+					again(0);
+				} });
+			menu_item courses_line{ "Courses", "", {}, {} };
+			courses_line.info = true;
+			courses_line.value = [this, list] {
+				std::string text;
+				for (const std::string &name : list[size_t(cup_choice)].courses) text += (text.empty() ? "" : ", ") + name;
+				return text;
+			};
+			page.items.push_back(std::move(courses_line));
+			page.items.push_back({ "Start the championship", "The first race starts when this menu closes. Your car is the one of the Car row.", {}, {},
+				[this, list] {
+					cup_state.start(list[size_t(cup_choice)].name);
+					cup_start_pending = true;
+					apply_course_choice();
+					ctx->settings_changed();
+					if (ctx->close_menu) ctx->close_menu();
+				} });
+		} else {
+			const int count = int(c->courses.size());
+			const bool complete = cup_state.race >= count;
+			menu_item state{ c->name, "", {}, {} };
+			state.info = true;
+			state.heading = true;
+			page.items.push_back(std::move(state));
+			// (a row that can have the selection, so that a complete cup's page does not open on its last button)
+			menu_item next{ complete ? "The cup is complete" : "Next race",
+				complete ? "The standings are below. Close the championship to start a new cup." : "The standings are below.", {}, {}, [] {} };
+			next.value = [this, current = *c, count, complete] {
+				return complete || cup_state.race >= count ? "You are " + place_words(cup_state.player_rank()) :
+					std::to_string(cup_state.race + 1) + " of " + std::to_string(count) + ": " + current.courses[size_t(cup_state.race)];
+			};
+			page.items.push_back(std::move(next));
+			if (!complete)
+				page.items.push_back({ cup_state.race ? "Start the next race" : "Start the first race",
+					"The race starts when this menu closes. A race that you leave before its end does not count: you race it again.", {}, {},
+					[this] {
+						cup_start_pending = true;
+						if (ctx->close_menu) ctx->close_menu();
+					} });
+			if (!cup_state.player_places.empty()) {
+				menu_item places{ "Your places", "", {}, {} };
+				places.info = true;
+				places.value = [this] {
+					std::string text;
+					for (int place : cup_state.player_places) text += (text.empty() ? "" : ", ") + place_words(place);
+					return text;
+				};
+				page.items.push_back(std::move(places));
+			}
+			menu_item table{ "Standings", "", {}, {} };
+			table.info = true;
+			table.heading = true;
+			page.items.push_back(std::move(table));
+			int rank = 0;
+			for (const auto &[driver, points] : cup_state.standings()) {
+				menu_item row{ std::to_string(++rank) + ". " + driver_name(driver), "", {}, {} };
+				row.info = true;
+				row.value = [points] { return std::to_string(points); };
+				page.items.push_back(std::move(row));
+			}
+			page.items.push_back({ complete ? "Close the championship" : "Stop the championship",
+				complete ? "Removes this cup's result, so that you can start a new cup." : "Ends this cup and removes its points.", {}, {},
+				[this, again] {
+					cup_state.stop();
+					cup_start_pending = false;
+					apply_course_choice();
+					ctx->settings_changed();
+					again(0);
+				} });
+		}
+		page.items.push_back(ctx->back_item());
+		return page;
+	}
+	// (testing: the driver of VR_TEST_AUTOPILOT)
+	autopilot test_pilot;
+	const bool test_pilot_on = getenv("VR_TEST_AUTOPILOT") != nullptr;
+	int pilot_frames = 0;
+	uint64_t pilot_frame = 0;
+	std::array<int, 3> pilot_values{ 128, 0xff, 0x30 };
 	bool default_blue_pending = false;
 	camera_cycle cameras;
 	int arcade_coin = -1;

@@ -54,7 +54,7 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M6a | One course list. The Game menu offers the courses of each built pack. A course of another pack changes the pack and starts the race. | Done, see below | |
 | M6b | One unified pack with all 13 courses (3 arcade, 7 Saturn, 3 PS2), built and used by the program itself. See "The unified pack". | Done 2026-11-30 | 15 to 25 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. See "The cars". | In progress | 15 to 25 |
-| M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses the unified pack of M6b, so no race needs a new start of the program. | | 8 to 12 |
+| M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses the unified pack of M6b, so no race needs a new start of the program. See "The championship". | In progress | 8 to 12 |
 | M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. | | 13 to 15 |
 | M10 | Linked play on the new courses (split screen and LAN). | | 10 to 20 |
 | M11 | Custom tracks: an importer from a model file and a line file. | | 10 to 15 |
@@ -307,6 +307,46 @@ Limits of this version:
 - Each handling value of a new car is an estimate. The wheelspin and the weight are the same as for the arcade car. The project owner must drive each car.
 - A new car has 750 to 1,100 polygon records. The arcade car has 386. The effect on the frame rate is not measured.
 - No person used the Car row of the menu yet. The tests set the `car` setting in the settings file.
+
+### The championship (M8)
+
+Started 2026-11-30. The rules of this first version are defaults. The project owner did not decide them yet.
+
+- A cup is a list of courses: the Arcade Cup (3 races), the Saturn Cup (7), the PS2 Cup (3), and the Grand Championship (13).
+- Each race is in the normal direction, on a dry road, with the car of the Car row.
+- A race gives points to the 16 drivers by their places at its end: 25, 18, 15, 12, 10, 8, 6, 4, 2, 1, then 0.
+- The place counts at the finish, and also when the time ends before the finish.
+- A race that the player leaves before its end does not count. The player races it again.
+- The cup is in the settings file (the key `championship`), so it continues after the program starts again.
+- The lock rule: the Game page has the Championship row only in the pack with all courses.
+
+The steps, each with its gate:
+
+| Step | Work | Gate | State |
+| --- | --- | --- | --- |
+| 1 | The logic: cups, points, standings, the settings text (`src/games/vr/championship.h`) | `vr_championship_test` | Done 2026-11-30 |
+| 2 | The race result: the place of each driver at the end of a race | The drive test prints the 16 places at a finish and at an end of the time | Done 2026-11-30 |
+| 3 | The program: the cup gives the course of the next race, takes the result, saves the state, and shows a notice | A hidden run races a full cup with the test driver | Tests passed 2026-11-30 |
+| 4 | The menu: the Championship page with the cup, the next race and the standings | A picture of each state of the page | Tests passed 2026-11-30. No person used the page yet. |
+| 5 | A person plays a cup | The project owner completes a cup | |
+
+How it works:
+
+- The other drivers are "Driver 2" to "Driver 16", by their places on the starting grid. Driver 16 starts at the front.
+- The program reads the place of each car on the frame where the phase leaves 14 (`race_watcher`).
+- The next race starts when the player presses Start, or from the button of the Championship page.
+- `VR_TEST_AUTOPILOT=1` makes the program drive the car of the player (`src/games/vr/autopilot.h`). It also starts the next race of a cup. This is for tests only.
+
+The test of step 3 (`/home/pc/vr-sets/tools/m8-cup.sh`, 15 minutes): a test folder with a new Arcade Cup in its settings. The program raced Big Forest, Bay Bridge and Acropolis one after the other with the test driver, with no person. The time ended before the finish in each race, at the places 13, 10 and 13. The saved cup has race 3 of 3, 1 point for the player, and 75 points for Driver 16.
+
+The test of step 4: key events open the Championship page in a hidden run. The pictures show the page with no cup, with a cup in progress, and with a complete cup (`study/pictures/30`). The button "Start the championship" closed the menu, and the first race started on Big Forest.
+
+Limits of this version:
+
+- The other drivers finish in almost the same order in each race, because the arcade program gives each one a fixed speed. So the cup result depends on the places of the player only. RELODY (M9) changes this.
+- The player starts each race at the last place, as in the arcade game.
+- The standings show only in the menu, and a notice shows after each race. The game screens do not show the cup.
+- A cup has no reverse race and no rain race yet.
 
 ## Rules for this repository
 

@@ -2419,6 +2419,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		context.capture = [&](const std::string &hint, std::function<bool(const SDL_Event &)> input,
 			std::function<void()> cancel) { join_overlay.capture(hint, std::move(input), std::move(cancel)); };
 		context.refresh_menu = [&] { join_overlay.refresh(); };
+		context.toast = [&](const std::string &text) { join_overlay.toast(text, 8); };
+		context.close_menu = [&] { join_overlay.close(); };
 		context.service_menu = [&, player] {
 			service_menu_player = player;
 			join_overlay.close();
@@ -3227,7 +3229,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			{},
 			[&] {
 				join_overlay.toast(course_packs::all_built(data_dir) ?
-					"Unlocked. Championship is not in this version yet." :
+					"Unlocked. The Championship is on the Game page." :
 					"Add both the Saturn and the PS2 courses to unlock them.");
 			}};
 		page.items.push_back(std::move(modes));
@@ -6427,6 +6429,8 @@ int main(int argc, char **argv)
 		menu.capture(hint, std::move(input), std::move(cancel));
 	};
 	game_ctx.refresh_menu = [&] { menu.refresh(); };
+	game_ctx.toast = [&](const std::string &text) { menu.toast(text, 8); };
+	game_ctx.close_menu = [&] { menu.close(); paused = false; };
 	auto display_page = [&] {
 		display_menu_actions actions;
 		actions.push_page = [&](menu_page p) { menu.push(std::move(p)); };

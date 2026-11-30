@@ -56,6 +56,8 @@ struct host_context
 	// Saves, then starts the program again with another variant of the game (VR: a course pack's
 	// name, or "arcade"); empty where the host cannot (a linked cabinet).
 	std::function<void(const std::string &)> switch_variant;
+	std::function<void(const std::string &)> toast;   // a notice over the game for some seconds
+	std::function<void()> close_menu;                  // closes our menu, and the game continues
 };
 
 class game_host
