@@ -49,7 +49,7 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M1 | Packs. The program builds a pack (`--build-pack`), keeps it in the data folder, and starts with it. Saves are separate for each pack. | Done, see below | |
 | M2 | The first start asks for the discs. The menu has a "Courses" page that selects the pack, adds a disc and shows the build state. | Done, see below | |
 | M3 | Course, direction and weather in the game menu. The host puts the choice in the game, so the wheel screens are optional. | Done, see below | |
-| M4 | The builder is fast and has no Python install. One process for each course, a cache for each course, and a packed builder for Windows, macOS and Linux. | Next | 5 |
+| M4 | The builder is faster and has no Python install. One process for each course, a cache for each course, and a packed builder. | Done for Linux and Windows, see below | |
 | M5 | No interpreter fallback. The builder writes the entry points of its new code. The storm's RAM range is declared. The strict lockstep test passes on each course. | | 2 |
 | M6 | One pack with all 16 courses. See "The 16-course pack". | | 10 to 15 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. | | 15 to 25 |
@@ -90,6 +90,32 @@ Not tested by a script: the two first-start dialogs and the file picker. They ne
 
 Limits: the chooser is off for a linked cabinet, and the arcade set keeps its own "Course select" setting.
 
+### M4: what is done
+
+Speed, measured on a 4-core PC from 2016:
+
+| Pack | Before | Now |
+| --- | --- | --- |
+| Saturn (7 courses) | 45 minutes | 25 minutes with 3 worker processes |
+| PS2 (3 courses) | 13 to 16 minutes | 10 minutes |
+
+Each build gives the same pack as before, byte for byte (all 45 files of each pack).
+
+- Saturn: 87 % of a course's time is its collision and 10 % is its backdrop. `extended/vrtools/arcade/precompute.py` converts these for each course in a process of its own. Set `VR_BUILD_JOBS` to change the count.
+- PS2: half of the time was one colour search. `assign_colours` now keeps each colour's answer.
+- Cache: a converted Saturn course stays in `<data folder>/packs/cache`. A build that the player stopped does not convert that course again.
+- Progress: the builder prints lines that start with `progress: `. The Courses page shows the last one under the row.
+- Packed builder: `tools/vr/builder/package.sh` makes `vrtools-builder` with PyInstaller, one file with its own Python. The program uses it when it is beside the program. A development build still uses `python3` and `extended/`.
+- Windows on Linux: `tools/win/package.sh` builds `VirtuaRacing.exe` with MinGW-w64. `tools/vr/builder/wine.sh` builds `vrtools-builder.exe` under Wine 11 or later.
+- The package scripts for Windows, Linux and the Mac copy the packed builder into the package when it exists.
+
+Not done in M4:
+
+- The Mac builder. No Mac was available. Run `VR_BUILDER_OUT=build/mac tools/vr/builder/package.sh` on a Mac.
+- A release builder for Windows from a real Windows system. The Wine build is a test.
+- A release builder for Linux from the Steam Runtime container. A builder made on a new system does not start on an older one.
+- The PS2 courses still convert one after the other. Their heavy step depends on the room that the course before left.
+
 ### The 16-course pack (M6)
 
 The two packs exist because MAME fixes each ROM size. This program does not have that limit:
@@ -117,5 +143,5 @@ The fixed counts are in the builder: `ENTRIES = 10` (`directory.py`), `NEW_COURS
 - The build progress is the elapsed time only. The builder reports nothing until it ends (M4 changes this).
 - A build stops when the player closes the program. It starts from zero the next time.
 - Linked play (split screen, LAN) races the three arcade courses only, in each pack.
-- The builder needs Python 3.12 or later with numpy until M4.
-- A pack build takes 16 to 45 minutes on a slow computer.
+- A development build needs Python 3.12 or later with numpy for the builder. A package with the packed builder does not.
+- A pack build takes 10 to 25 minutes on a slow computer.

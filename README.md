@@ -34,7 +34,9 @@ This project forks Mr. Finster's superb [Virtua Fighter recomp](https://github.c
 > build/bin/vr-native --pack ps2      # or: --pack saturn, --pack arcade
 > ```
 >
-> A pack build needs Python 3.12 or later with numpy, and takes 16 to 45 minutes on a slow computer.
+> A pack build takes 10 to 25 minutes on a slow computer. A development build runs the builder with
+> Python 3.12 or later and numpy; `tools/vr/builder/package.sh` packs the builder into one program
+> that needs no Python.
 
 <h2 align="center" id="common-features">Features</h2>
 
