@@ -247,7 +247,7 @@ The steps, each with its gate:
 | 2 | Write a PS2 car as an arcade object, with its colours | The PS2 car shows on the grid, and the strict lockstep test passes | Tests passed 2026-11-30 |
 | 3 | A car directory in the pack, and a Car row in the menu that sets the player's car | Each car can start a race from the menu | Tests passed 2026-11-30 through the `car` setting. No person used the menu row yet. |
 | 4 | The opponents use the new cars | A grid with more than one car type | Tests passed 2026-11-30 |
-| 5 | Handling values for each car (the gears, the engine force and the grip; the brakes are not done) | Each car has another top speed and another lap time | First version: tests passed 2026-11-30 (the top speed and the lap frames differ for each car). The numbers wait for a drive by the project owner. |
+| 5 | Handling values for each car (the gears, the engine force, the grip and the brakes) | Each car has another top speed and another lap time | First version: tests passed 2026-11-30 (the top speed and the lap frames differ for each car). The numbers wait for a drive by the project owner. |
 | 6 | Engine sound for each car | A person hears the difference | First version (the pitch only): tests passed 2026-11-30. No person heard it yet. |
 | 7 | The Saturn cars: a reader for their models | A Saturn car shows on the grid | Tests passed 2026-11-30 for the player's car |
 
@@ -282,6 +282,20 @@ First results, 2026-11-30:
 - Engine sound, 2026-11-30 (step 6, first version): the game makes a level of 1 to 127 from the engine speed of the car of the player, and sends it to the sound board. For a car of the directory, the pack changes the level to level times a factor plus a shift (`cars.ENGINE`). The Classic and the two Coupes sound lower, and the Go Kart and the F-160 sound higher. The sound itself is the F-1 engine for each car.
 - A test read the sound word in a race on Bay Bridge: the arcade car gives C036 to C066, the Classic C038 to C04D, and the Go Kart up to C07F. No person heard the cars yet.
 - Layout, 2026-11-30: an entry of the car directory now has 88 bytes, and the header of the directory gives the entry size. The program reads the size, so it also reads a pack with entries of 72 bytes. The wheel tables and the routines of the cars are in a new block at 326000. The directory block now has room for 10 cars.
+- Brakes, 2026-11-30: the game makes the brake force from the pedal times 1820. It keeps the net force at -1820 or above. The pack changes the three instructions with that number, and each one now reads a cell. The program sets the two cells to the force of the car (`cars.BRAKE`, a share of 1820).
+- A stop test at full brake gives the speed that a car loses for each frame (`VR_TEST_BRAKE=300`, Big Forest). The table has the brake share of each car and the test result.
+
+| Car | Brake share | Speed lost for each frame |
+| --- | --- | --- |
+| Arcade F-1 | 1.0 | 1.75 |
+| Prototype | 1.0 | not measured |
+| GTP | 1.0 | 1.75 |
+| F-160 | 0.95 | not measured |
+| F-1 70's | 0.90 | 1.58 |
+| Coupe | 0.85 | 1.49 |
+| Saturn Coupe | 0.85 | not measured |
+| Classic | 0.75 | 1.32 |
+| Go Kart | 0.70 | 1.23 |
 
 Limits of this version:
 
@@ -289,7 +303,7 @@ Limits of this version:
 - In the cockpit camera, a new car shows the front part of its own body below the eye line (`study/pictures/24`). The steering wheel and the hands are the arcade car's. On the Prototype and the Coupe, the front wheels show through the cut wheel arches.
 - Damage: the arcade program has 18 bodies of the F-1 with bent or lost wings (`docs/OPTION-B.md`). It uses them only when the cell 501934 is 1, which is not the normal race mode. A new car has no such bodies. In a test crash in the normal mode, the model of the car did not change, so a new car stays itself. An earlier note said that a crash shows the red arcade car. That note came from the code only, and the test does not confirm it.
 - The wheels of the cars of the other drivers do not turn.
-- The top speed, the engine force, the grip and the engine pitch of each new car are estimates. The brakes, the wheelspin and the weight are the F-1's. The project owner must drive each car.
+- Each handling value of a new car is an estimate. The wheelspin and the weight are the same as for the arcade car. The project owner must drive each car.
 - A new car has 750 to 1,100 polygon records. The arcade car has 386. The effect on the frame rate is not measured.
 - No person used the Car row of the menu yet. The tests set the `car` setting in the settings file.
 

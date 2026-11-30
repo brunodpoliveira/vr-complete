@@ -48,7 +48,8 @@ MAGIC = b"VRXCARS1"
 ENTRY_BYTES = 88                    # name[16], five model pointers for the player, the row's address, the wheel table's address,
                                     # five model pointers for another driver's car (0: none), the handling tables' address,
                                     # the grip (16 bits with a sign), the clock's share (16 bits); from +72: the engine
-                                    # pitch's factor in 1/64 (16 bits) and its shift (16 bits with a sign), 12 zero bytes
+                                    # pitch's factor in 1/64 (16 bits) and its shift (16 bits with a sign), the brake
+                                    # force (a float), 8 zero bytes
 OLD_ENTRY_BYTES = 72                # (a directory whose header has 0 for the entry size: a pack from before 2026-11-30)
 
 # The handling (M7 step 5). The arcade program keeps the drive train of the player's car in six tables of its boot ROM, which
@@ -115,6 +116,26 @@ ENGINE = {"F-1 70'S": (58, -4), "PROTOTYPE": (54, 0), "COUPE": (48, 0), "CLASSIC
 ENGINE_SITE = 0xFFA3E6
 ENGINE_SITE_BYTES = bytes.fromhex("a220f47f008a20f400c0")
 ENGINE_CELL = 0x411FC4              # in the runtime's battery RAM: the factor (low half) and the shift (high half); 0: none
+
+
+# The brakes (docs/OPTION-B.md, "Brakes"). The game's code makes the brake force from the pedal (a table of shares) times
+# 1820.0, an immediate at BRAKE_SITE (`mov.w #1820.0, [R24]`). The pack changes that instruction to read BRAKE_CELL (the
+# same length), which the runtime sets to the car's force, or to the arcade's. The game limits the net force at -1820 and
+# locks the wheels there, so a force above the arcade's only locks the wheels sooner: BRAKE[name] is a share of 1820, at
+# most 1. These numbers are estimates too.
+BRAKE = {"F-1 70'S": 0.90, "PROTOTYPE": 1.0, "COUPE": 0.85, "CLASSIC": 0.75, "GO KART": 0.70, "F-160": 0.95, "SATURN COUPE": 0.85,
+         "GTP": 1.0}
+BRAKE_FORCE = 1820.0
+BRAKE_SITE = 0xFED153
+BRAKE_SITE_BYTES = bytes.fromhex("2d80f40080e34478")
+BRAKE_CELL = 0x411FC0               # in the runtime's battery RAM: the brake force as a float (it must hold one at each moment)
+# The game keeps the net force at -1820 or above, and locks the wheels at that limit: `cmpf.s #-1820.0, R11` (BRAKE_LIMIT_TEST)
+# and `mov.w #-1820.0, R11` (BRAKE_LIMIT_SITE). With the weather, the test is in the stub of the weather's brake site, so the
+# pack looks for it. Each one reads BRAKE_LIMIT_CELL instead (the same length): the car's force with a minus sign.
+BRAKE_LIMIT_TEST = bytes.fromhex("5ca0f40080e3c46b")
+BRAKE_LIMIT_SITE = 0xFED183
+BRAKE_LIMIT_SITE_BYTES = bytes.fromhex("2d2bf40080e3c4")
+BRAKE_LIMIT_CELL = 0x411FBC
 
 
 def clock_skip(name: str) -> int:
@@ -462,7 +483,7 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
             handling += handling_tables(rs, *HANDLING[name])
         block += (name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table)
                   + struct.pack("<5I", *rival) + struct.pack("<IhH", drive, GRIP.get(name, 0), clock_skip(name))
-                  + struct.pack("<Hh", *ENGINE.get(name, (0, 0))) + bytes(12))
+                  + struct.pack("<Hhf", *ENGINE.get(name, (0, 0)), BRAKE_FORCE * min(1.0, BRAKE.get(name, 1.0))) + bytes(8))
         lines.append(f"car {k + 1} {name} ({origin}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
                      f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
                      f"({seat_size} bytes){rival_note}, wheels at "
@@ -578,4 +599,14 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     call(GRIP_SITE, GRIP_SITE_BYTES, grip_routine, "the grip code")
     call(CLOCK_SITE, CLOCK_SITE_BYTES, clock_routine, "the race clock's code")
     call(ENGINE_SITE, ENGINE_SITE_BYTES, engine_routine, "the engine sound's code")
+    if out.boot[BRAKE_SITE - V60_BOOT:BRAKE_SITE - V60_BOOT + len(BRAKE_SITE_BYTES)] != BRAKE_SITE_BYTES:
+        raise PatchError(f"the brake force's code at {BRAKE_SITE:#x} is not the arcade's")
+    # (`mov.w #imm, [R24]` to `mov.w BRAKE_CELL, [R24]`: the source's mode byte f4 to f3, the direct address)
+    patch_span(out, BRAKE_SITE, BRAKE_SITE_BYTES[:2] + b"\xf3" + struct.pack("<I", BRAKE_CELL) + BRAKE_SITE_BYTES[-1:], len(BRAKE_SITE_BYTES))
+    tests = [i for i in range(len(out.boot) - 8) if out.boot[i:i + 8] == BRAKE_LIMIT_TEST]
+    if len(tests) != 1 or out.boot[BRAKE_LIMIT_SITE - V60_BOOT:BRAKE_LIMIT_SITE - V60_BOOT + 7] != BRAKE_LIMIT_SITE_BYTES:
+        raise PatchError(f"the brake limit's code is not the arcade's (the test: {len(tests)} places)")
+    limit = b"\xf3" + struct.pack("<I", BRAKE_LIMIT_CELL)
+    patch_span(out, V60_BOOT + tests[0], BRAKE_LIMIT_TEST[:2] + limit + BRAKE_LIMIT_TEST[-1:], 8)
+    patch_span(out, BRAKE_LIMIT_SITE, BRAKE_LIMIT_SITE_BYTES[:2] + limit, 7)
     return out, lines

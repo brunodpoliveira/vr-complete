@@ -33,6 +33,10 @@ constexpr uint32_t CAR_CLOCK = 70;             // in an entry, 16 bits: the shar
 constexpr uint32_t CAR_CLOCK_CELL = 0x411fec;  // that share for the pack's clock routine (0: the arcade's clock)
 constexpr uint32_t CAR_ENGINE = 72;            // in an entry of 76 bytes or more: the engine pitch's factor and shift (cars.py, ENGINE)
 constexpr uint32_t CAR_ENGINE_CELL = 0x411fc4; // that word for the pack's engine sound routine (0: the arcade's pitch)
+constexpr uint32_t CAR_BRAKE = 76;             // in an entry of 80 bytes or more: the brake force, a float (cars.py, BRAKE)
+constexpr uint32_t CAR_BRAKE_CELL = 0x411fc0;  // that float for the pack's brake code: it must hold one at each moment
+constexpr uint32_t ARCADE_BRAKE = 0x44e38000;  // 1820.0, the arcade's brake force
+constexpr uint32_t CAR_BRAKE_LIMIT_CELL = 0x411fbc;   // the same force with a minus sign: the limit of the net force
 constexpr uint32_t CAR_WHEEL_CELL = 0x411ff0;  // the wheel table's address for the game's wheel code (cars.py, WHEEL_CELL)
 constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
 
@@ -257,6 +261,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			machine.write32(CAR_GRIP_CELL, 0);
 			machine.write32(CAR_CLOCK_CELL, 0);
 			machine.write32(CAR_ENGINE_CELL, 0);
+			machine.write32(CAR_BRAKE_CELL, ARCADE_BRAKE);
+			machine.write32(CAR_BRAKE_LIMIT_CELL, ARCADE_BRAKE | 0x80000000u);
 		}
 		machine.set_rear_view(false);
 		state->scenery_pending = false;
@@ -341,6 +347,10 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			if (machine.read32(CAR_CLOCK_CELL) != clock) machine.write32(CAR_CLOCK_CELL, clock);
 			const uint32_t engine = own_race && state->car > 0 && state->car_entry_bytes >= int(CAR_ENGINE) + 4 ? machine.read32(entry + CAR_ENGINE) : 0;
 			if (machine.read32(CAR_ENGINE_CELL) != engine) machine.write32(CAR_ENGINE_CELL, engine);
+			uint32_t brake = own_race && state->car > 0 && state->car_entry_bytes >= int(CAR_BRAKE) + 4 ? machine.read32(entry + CAR_BRAKE) : 0;
+			if (!brake) brake = ARCADE_BRAKE;
+			if (machine.read32(CAR_BRAKE_CELL) != brake) machine.write32(CAR_BRAKE_CELL, brake);
+			if (machine.read32(CAR_BRAKE_LIMIT_CELL) != (brake | 0x80000000u)) machine.write32(CAR_BRAKE_LIMIT_CELL, brake | 0x80000000u);
 		}
 		if (!own_race) return;
 		// The other drivers' cars (M7 step 4): each one takes, by its record's number, the next

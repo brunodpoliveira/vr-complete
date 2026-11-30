@@ -32,6 +32,8 @@ static float performance = 0;   // --performance X: a study of M7: the player's 
 static const char *ram_dump = nullptr;
 static bool damage_log = false;
 static uint32_t damage_seen[7] = {};
+static int brake_pedal = 0xff;   // VR_TEST_BRAKE_PEDAL: the pedal value of that test
+static int brake_at = -1, brake_speed = 0, brake_frames = -1;   // VR_TEST_BRAKE=N: full brake from race frame N; the frames to a stop
 static int swerve_at = -1;   // VR_TEST_SWERVE=N: from race frame N the wheel is at full lock (to make a crash)
 static int top_speed = 0;       // the highest speed word (+14) of the player's car in the race
 // --autopilot (docs/ROADMAP.md, M7): the test drives the player's car along the line that the game's own drivers follow (the
@@ -176,6 +178,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	damage_log = getenv("VR_LOG_DAMAGE") != nullptr;
 	ram_dump = getenv("VR_RAM_DUMP");
 	if (const char *e = getenv("VR_TEST_SWERVE")) swerve_at = atoi(e);
+	if (const char *e = getenv("VR_TEST_BRAKE")) brake_at = atoi(e);
+	if (const char *e = getenv("VR_TEST_BRAKE_PEDAL")) brake_pedal = atoi(e);
 	if (const char *e = getenv("VR_PILOT_CAUTION")) pilot_caution = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_GAIN")) pilot_gain = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_PASS")) pilot_pass = float(atof(e));
@@ -198,6 +202,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		int gas = chooser.accelerator() >= 0 ? chooser.accelerator() : phase == 0x14 ? 0xff : 0x30, brake = 0x30;
 		if (autopilot && phase == 0x14 && racing > 30) pilot(m, pilot_data, racing, wheel, gas, brake, pilot_debug);
 		if (swerve_at >= 0 && phase == 0x14 && racing >= swerve_at && racing < swerve_at + 40) wheel = 40;
+		if (brake_at >= 0 && phase == 0x14 && racing >= brake_at) { gas = 0x30; brake = brake_pedal; }
 		if (!m.set_analog_input(0, uint8_t(wheel)) || !m.set_analog_input(1, uint8_t(gas)) ||
 			!m.set_analog_input(2, uint8_t(brake))) { fprintf(stderr, "missing I/O board\n"); return false; }
 		m.run_frame();
@@ -211,6 +216,14 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 					m.write32(player + 0x48, bits);
 				}
 				top_speed = std::max(top_speed, int(m.read8(player + 0x14) | m.read8(player + 0x15) << 8));
+				if (brake_at >= 0) {
+					const int speed_now = m.read8(player + 0x14) | m.read8(player + 0x15) << 8;
+					if (racing == brake_at) { brake_speed = speed_now; brake_frames = -1; }
+					if (racing > brake_at && brake_frames < 0 && speed_now < 5) {
+						brake_frames = racing - brake_at;
+						fprintf(stderr, "brake: from speed %d to a stop in %d race frames\n", brake_speed, brake_frames);
+					}
+				}
 				if (damage_log) {   // VR_LOG_DAMAGE: each change of the damage bits (+1AB), the flags (+0) and the near model (+18)
 					const uint32_t now[7] = { m.read8(player + 0x1ab), m.read32(player), m.read32(player + 0x18), m.read32(player + 0xac),
 						m.read32(player + 0xa2), m.read32(player + 0xa8), m.read32(player + 0xb0) };
