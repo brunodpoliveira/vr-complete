@@ -845,6 +845,10 @@ namespace course_packs {
 // The pack with each course of the two discs in one set (docs/ROADMAP.md, M6b): built from the two
 // discs when both other packs are there, with no question to the player.
 inline constexpr const char *UNIFIED = "unified";
+// What the unified pack holds. A unified pack from an older version of the program has less: the program builds it again by
+// itself (unified_wanted). 1: the 13 courses. 2 (2026-11-30): the cars with their wheels, handling, brakes and engine pitch.
+inline constexpr int UNIFIED_VERSION = 2;
+inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // the packs there are, in the order the game tries them
 inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2" };
 
@@ -915,7 +919,8 @@ void keep_disc(const std::string &data, const std::string &name, const std::stri
 	out << disc << "\n";
 }
 
-// True when the unified pack can be built now and is missing or older than one of the two packs.
+// True when the unified pack can be built now and is missing, older than one of the two packs, or from an older version of
+// the program.
 bool unified_wanted(const std::string &data)
 {
 	namespace fs = std::filesystem;
@@ -925,6 +930,11 @@ bool unified_wanted(const std::string &data)
 	if (!fs::is_regular_file(saturn, ec) || !fs::is_regular_file(ps2, ec)) return false;
 	if (disc_of(data, "saturn").empty() || disc_of(data, "ps2").empty()) return false;
 	if (!fs::is_regular_file(unified, ec)) return true;
+	{   // (a pack with no version file is from before the cars)
+		std::ifstream in(packs / UNIFIED / VERSION_FILE);
+		int version = 1;
+		if (!(in >> version) || version < UNIFIED_VERSION) return true;
+	}
 	const auto made = fs::last_write_time(unified, ec);
 	return fs::last_write_time(saturn, ec) > made || fs::last_write_time(ps2, ec) > made;
 }
@@ -1128,6 +1138,10 @@ int poll(job &j, bool wait, std::string &error)
 		if (ec) { error = "Cannot move " + e.path().string() + ": " + ec.message(); return 1; }
 	}
 	fs::remove_all(j.work, ec);
+	if (j.name == UNIFIED) {
+		std::ofstream out(j.pack / VERSION_FILE);
+		out << UNIFIED_VERSION << "\n";
+	}
 	fprintf(stderr, "course pack %s: built in %s (%d minutes)\n", j.name.c_str(), j.pack.string().c_str(), j.minutes());
 	return 0;
 }
