@@ -7,6 +7,7 @@
 #include "controls.h"
 #include "gameplay.h"
 #include "link.h"
+#include "relody.h"
 #include "romset.h"
 #include "../../machine/linked_pair.h"
 #include <algorithm>
@@ -170,6 +171,8 @@ public:
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
 		if (const auto it = settings.find("other_cars"); it != settings.end()) mixed_rivals = it->second == "mixed";
 		if (const auto it = settings.find("championship"); it != settings.end()) cup_state = championship::from_text(it->second);
+		if (const auto it = settings.find("relody"); it != settings.end()) relody_on = it->second == "on";
+		if (const auto it = settings.find("relody_opinions"); it != settings.end()) opinions = relody_opinions::from_text(it->second);
 		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
 			if (it->second == "on" || it->second == "off") lod = it->second == "on";
@@ -211,6 +214,8 @@ public:
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
 		if (mixed_rivals) fprintf(f, "other_cars = mixed\n");
 		if (cup_state.running()) fprintf(f, "championship = %s\n", cup_state.text().c_str());
+		if (relody_on) fprintf(f, "relody = on\n");
+		if (opinions.text() != relody_opinions{}.text()) fprintf(f, "relody_opinions = %s\n", opinions.text().c_str());
 	}
 
 	void start(host_context &context) override
@@ -360,6 +365,11 @@ private:
 				items.push_back({ "Championship", "A cup is a list of courses. Each race gives points to the 16 drivers by their places. "
 					"The cup continues when you start the program again.",
 					[this] { return cup_summary(); }, {}, [this] { ctx->push_page(championship_page()); } });
+			// RELODY (docs/ROADMAP.md, M9), under the same lock rule.
+			if (current_pack == "unified")
+				items.push_back({ "RELODY", "Racers Like Or Dislike You. The other drivers get an opinion of you from how you race them: a clean "
+					"pass and a fair fight make friends, a hit makes enemies. A hostile driver defends and attacks harder. A friendly driver lets you pass.",
+					[this] { return std::string(relody_on ? "On" : "Off"); }, {}, [this] { ctx->push_page(relody_page()); } });
 		}
 		if (shared) items.push_back({ "Language", "The game's own text for all players and the Live Monitor: Japanese or English. Changing it restarts the game when the menu closes.",
 			[this] {
@@ -712,6 +722,7 @@ private:
 		const uint8_t phase = ctx->machine.work_ram()[0x1138];
 		pilot_frames = phase == 0x14 ? pilot_frames + 1 : 0;
 		if (phase == 0x12) test_pilot.reset();   // (the grid: a new race)
+		relody_frame(phase);
 		const auto result = cup_watcher.frame(ctx->machine);
 		if (!result) return;
 		const auto course = cup_race_next();
@@ -815,6 +826,59 @@ private:
 					again(0);
 				} });
 		}
+		page.items.push_back(ctx->back_item());
+		return page;
+	}
+	// RELODY (docs/ROADMAP.md, M9; relody.h has the rules): in the player's own race the drivers' pace follows their opinions,
+	// and what happens in the race changes the opinions. The opinions stay in the settings.
+	bool relody_on = false;
+	relody_opinions opinions;
+	relody_observer relody_watch;
+	relody_pacer relody_pace_now;
+	bool relody_race = false;   // the last frame was a frame of a race with RELODY
+	void relody_frame(uint8_t phase)
+	{
+		const bool race = relody_on && phase == 0x14 && current_pack == "unified" && ctx->machine.read8(0x40dc8c) == 0;
+		if (phase == 0x12) { relody_watch.reset(); relody_pace_now.reset(); }
+		if (race) {
+			relody_pace_now.frame(ctx->machine, opinions);
+			for (const auto &event : relody_watch.frame(ctx->machine)) {
+				opinions.add(event);
+				fprintf(stderr, "RELODY: driver %d, %s: its opinion is now %d\n", event.driver + 1, relody_event_name(event.what), opinions.value[size_t(event.driver)]);
+			}
+		} else if (relody_race) ctx->settings_changed();   // (the race's end: the opinions go to the settings)
+		relody_race = race;
+	}
+	menu_page relody_page()
+	{
+		menu_page page{ "RELODY", "", {} };
+		const auto again = [this](int selected) { ctx->replace_page(relody_page(), selected); };
+		page.items.push_back({ "RELODY", "On: the opinions of the other drivers change their pace near you, and your races change their opinions. "
+			"Off: the drivers race as in the arcade game, and the opinions stay as they are.",
+			[this] { return std::string(relody_on ? "On" : "Off"); },
+			[this](int) {
+				relody_on = !relody_on;
+				ctx->settings_changed();
+			} });
+		menu_item heading{ "What the drivers think of you", "", {}, {} };
+		heading.info = true;
+		heading.heading = true;
+		page.items.push_back(std::move(heading));
+		for (int driver = 1; driver < RELODY_DRIVERS; driver++) {
+			menu_item row{ driver_name(driver), "", {}, {} };
+			row.info = true;
+			row.value = [this, driver] {
+				const int v = opinions.value[size_t(driver)];
+				return std::string(relody_opinions::word(v)) + " (" + (v > 0 ? "+" : "") + std::to_string(v) + ")";
+			};
+			page.items.push_back(std::move(row));
+		}
+		page.items.push_back({ "Forget all opinions", "Each driver is neutral again.", {}, {},
+			[this, again] {
+				opinions = {};
+				ctx->settings_changed();
+				again(0);
+			} });
 		page.items.push_back(ctx->back_item());
 		return page;
 	}

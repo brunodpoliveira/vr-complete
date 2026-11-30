@@ -1,0 +1,201 @@
+#include "relody.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <sstream>
+
+namespace game::vr {
+
+namespace {
+// docs/OPTION-B.md, "Cars and opponents": the car records and their fields.
+constexpr uint32_t PLAYER_POINTER = 0x501320;
+constexpr uint32_t CARS = 0x400d00, CAR_BYTES = 0x280;
+constexpr uint32_t CAR_X = 0x1e, CAR_Z = 0x26, CAR_YAW = 0x36, CAR_PERFORMANCE = 0x3c;
+// A car is 1.5 wide and 4.2 long. Two cars touch when their middles are nearer than this, along and across.
+constexpr float TOUCH_ALONG = 4.0f, TOUCH_ACROSS = 1.45f;
+constexpr float SIDE_ALONG = 3.0f, SIDE_ACROSS = 4.0f;   // side by side: beside each other on the same road
+constexpr float PASS_ACROSS = 9.0f;                      // a pass counts only for a car on the same road
+constexpr int CONTACT_GAP = 90;        // frames: one contact gives one event
+constexpr int ROUGH_FRAMES = 240;      // a pass in the four seconds after a contact is a rough pass
+constexpr int SIDE_FRAMES = 120;       // two seconds side by side give one event
+constexpr int PASS_GAP = 180;          // frames: a car that goes in front and behind again gives one event
+// The pace: the most that a driver's performance number changes near the player, at an opinion of 60 or more against 0.
+// The other drivers have 4/5 of the F-1's speed on a straight, so a small change does not change a race.
+// A friendly driver that slows on the line is also in the way, so its change is small.
+constexpr float HOSTILE_DEFENDS = 0.18f, HOSTILE_ATTACKS = 0.22f, FRIEND_YIELDS = 0.08f;
+
+float read_float(model1 &m, uint32_t a)
+{
+	const uint32_t bits = m.read32(a);
+	float f;
+	std::memcpy(&f, &bits, 4);
+	return f;
+}
+
+// The player's record, or 0.
+uint32_t player_record(model1 &m)
+{
+	const uint32_t player = m.read32(PLAYER_POINTER);
+	return player < CARS || player >= CARS + RELODY_DRIVERS * CAR_BYTES || (player - CARS) % CAR_BYTES ? 0 : player;
+}
+}
+
+const char *relody_event_name(relody_event::kind what)
+{
+	using kind = relody_event::kind;
+	switch (what) {
+	case kind::hit_from_behind: return "the player hit the driver from behind";
+	case kind::side_contact: return "a contact side by side";
+	case kind::hit_by_driver: return "the driver hit the player from behind";
+	case kind::clean_pass: return "a clean pass by the player";
+	case kind::rough_pass: return "a pass by the player after a contact";
+	case kind::passed_by_driver: return "the driver passed the player";
+	case kind::wheel_to_wheel: return "two seconds side by side with no contact";
+	}
+	return "";
+}
+
+int relody_event_value(relody_event::kind what)
+{
+	using kind = relody_event::kind;
+	switch (what) {
+	case kind::hit_from_behind: return -12;
+	case kind::side_contact: return -6;
+	case kind::hit_by_driver: return -1;
+	case kind::clean_pass: return 3;
+	case kind::rough_pass: return -4;
+	case kind::passed_by_driver: return 1;
+	case kind::wheel_to_wheel: return 2;
+	}
+	return 0;
+}
+
+std::vector<relody_event> relody_observer::frame(model1 &machine)
+{
+	std::vector<relody_event> events;
+	const uint32_t player = player_record(machine);
+	if (!player) return events;
+	m_frame++;
+	const float x = read_float(machine, player + CAR_X), z = read_float(machine, player + CAR_Z);
+	// (the heading word turns against atan2(x, z): autopilot.h)
+	const float yaw = -float(int16_t(machine.read8(player + CAR_YAW) | machine.read8(player + CAR_YAW + 1) << 8)) * (3.14159265f / 32768.0f);
+	const float fx = std::sin(yaw), fz = std::cos(yaw);
+	int driver = 0;
+	for (int record = 0; record < RELODY_DRIVERS; record++) {
+		const uint32_t car = CARS + CAR_BYTES * uint32_t(record);
+		if (car == player) continue;
+		driver++;
+		seen &s = m_seen[size_t(driver)];
+		const float dx = read_float(machine, car + CAR_X) - x, dz = read_float(machine, car + CAR_Z) - z;
+		const float ahead = dx * fx + dz * fz, lateral = dx * fz - dz * fx;
+		const bool touch = std::fabs(ahead) < TOUCH_ALONG && std::fabs(lateral) < TOUCH_ACROSS;
+		if (touch && m_frame - s.last_contact > CONTACT_GAP) {
+			using kind = relody_event::kind;
+			// Which car ran into the other: the one behind, when the cars are one after the other.
+			const kind what = std::fabs(ahead) < 1.5f ? kind::side_contact : ahead > 0 ? kind::hit_from_behind : kind::hit_by_driver;
+			events.push_back({ what, driver, m_frame });
+		}
+		if (touch) { s.last_contact = m_frame; s.side_frames = 0; }
+		if (s.known && std::fabs(lateral) < PASS_ACROSS && std::fabs(ahead) < 30.0f && m_frame - s.pass_guard > PASS_GAP) {
+			using kind = relody_event::kind;
+			if (s.ahead > 0 && ahead <= 0) {          // the driver was in front and is now behind: the player passed
+				events.push_back({ m_frame - s.last_contact <= ROUGH_FRAMES ? kind::rough_pass : kind::clean_pass, driver, m_frame });
+				s.pass_guard = m_frame;
+			} else if (s.ahead < 0 && ahead >= 0) {   // the driver passed the player
+				events.push_back({ kind::passed_by_driver, driver, m_frame });
+				s.pass_guard = m_frame;
+			}
+		}
+		if (!touch && std::fabs(ahead) < SIDE_ALONG && std::fabs(lateral) < SIDE_ACROSS) {
+			if (++s.side_frames == SIDE_FRAMES) {
+				events.push_back({ relody_event::kind::wheel_to_wheel, driver, m_frame });
+				s.side_frames = 0;
+			}
+		} else if (!touch) s.side_frames = 0;
+		s.known = true;
+		s.ahead = ahead;
+		s.lateral = lateral;
+	}
+	return events;
+}
+
+void relody_opinions::add(const relody_event &event)
+{
+	if (event.driver < 1 || event.driver >= RELODY_DRIVERS) return;
+	int &v = value[size_t(event.driver)];
+	v = std::clamp(v + relody_event_value(event.what), -100, 100);
+}
+
+const char *relody_opinions::word(int value)
+{
+	return value <= -40 ? "Hostile" : value <= -12 ? "Cold" : value < 12 ? "Neutral" : value < 40 ? "Friendly" : "Ally";
+}
+
+std::string relody_opinions::text() const
+{
+	std::ostringstream out;
+	for (int k = 1; k < RELODY_DRIVERS; k++) out << (k > 1 ? "," : "") << value[size_t(k)];
+	return out.str();
+}
+
+relody_opinions relody_opinions::from_text(const std::string &text)
+{
+	relody_opinions out, none;
+	std::istringstream in(text);
+	int k = 1;
+	for (std::string item; std::getline(in, item, ',');) {
+		char *end = nullptr;
+		const long v = strtol(item.c_str(), &end, 10);
+		if (end == item.c_str() || *end || v < -100 || v > 100 || k >= RELODY_DRIVERS) return none;
+		out.value[size_t(k++)] = int(v);
+	}
+	return k == RELODY_DRIVERS ? out : none;
+}
+
+float relody_pace(int opinion, float ahead, float lateral)
+{
+	if (std::fabs(lateral) > 12.0f) return 1.0f;               // (another road part)
+	const float strength = std::clamp(float(std::abs(opinion)) / 60.0f, 0.0f, 1.0f);
+	if (opinion <= -12) {
+		// hostile: it defends in front of the player (to 40 behind it), and attacks from behind (to 60)
+		if (ahead > 0 && ahead < 40.0f) return 1.0f + HOSTILE_DEFENDS * strength;
+		if (ahead <= 0 && ahead > -60.0f) return 1.0f + HOSTILE_ATTACKS * strength;
+	} else if (opinion >= 12) {
+		// friendly: it lets the player pass when the player is close behind it
+		if (ahead > 0 && ahead < 25.0f) return 1.0f - FRIEND_YIELDS * strength;
+	}
+	return 1.0f;
+}
+
+void relody_pacer::frame(model1 &machine, const relody_opinions &opinions)
+{
+	const uint32_t player = player_record(machine);
+	if (!player) return;
+	const float x = read_float(machine, player + CAR_X), z = read_float(machine, player + CAR_Z);
+	const float yaw = -float(int16_t(machine.read8(player + CAR_YAW) | machine.read8(player + CAR_YAW + 1) << 8)) * (3.14159265f / 32768.0f);
+	const float fx = std::sin(yaw), fz = std::cos(yaw);
+	int driver = 0;
+	for (int record = 0; record < RELODY_DRIVERS; record++) {
+		const uint32_t car = CARS + CAR_BYTES * uint32_t(record);
+		if (car == player) continue;
+		driver++;
+		const size_t r = size_t(record);
+		// The game's own number: what the record holds when it is not what this code wrote.
+		const uint32_t now = machine.read32(car + CAR_PERFORMANCE);
+		if (now != m_written[r] || !m_base[r]) m_base[r] = now;
+		if (!m_base[r]) continue;
+		const float dx = read_float(machine, car + CAR_X) - x, dz = read_float(machine, car + CAR_Z) - z;
+		const float factor = relody_pace(opinions.value[size_t(driver)], dx * fx + dz * fz, dx * fz - dz * fx);
+		float value;
+		std::memcpy(&value, &m_base[r], 4);
+		value *= factor;
+		uint32_t bits;
+		std::memcpy(&bits, &value, 4);
+		if (factor == 1.0f) bits = m_base[r];
+		if (bits != now) machine.write32(car + CAR_PERFORMANCE, bits);
+		m_written[r] = bits;
+	}
+}
+
+}

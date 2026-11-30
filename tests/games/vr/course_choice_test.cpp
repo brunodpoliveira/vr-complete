@@ -12,6 +12,7 @@
 #include "../../../src/games/vr/autopilot.h"
 #include "../../../src/games/vr/championship.h"
 #include "../../../src/games/vr/gameplay.h"
+#include "../../../src/games/vr/relody.h"
 #include "../../../src/games/vr/romset.h"
 #include "../../../src/machine/model1_romset.h"
 #include "../../../src/rt/native.h"
@@ -35,6 +36,8 @@ static const char *ram_dump = nullptr;
 static bool damage_log = false, phase_log = false;
 static int phase_seen = -1, after_race = 0;
 static bool endless_time = false;
+static float rival_factor = 0;
+static uint32_t rival_base[16] = {};
 static uint32_t damage_seen[7] = {};
 static int brake_pedal = 0xff;   // VR_TEST_BRAKE_PEDAL: the pedal value of that test
 static int brake_at = -1, brake_speed = 0, brake_frames = -1;   // VR_TEST_BRAKE=N: full brake from race frame N; the frames to a stop
@@ -78,10 +81,20 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	bool ok = true;
 	game::vr::autopilot pilot;
 	game::vr::race_watcher watcher;   // (docs/ROADMAP.md, M8: the places at the race's end)
+	// VR_TEST_RELODY (docs/ROADMAP.md, M9): the events between the player and each driver, and the opinions at the end;
+	// VR_TEST_RELODY=opinions (15 numbers, as the settings line) gives the opinions at the start and turns the pace on
+	game::vr::relody_observer relody_watch;
+	game::vr::relody_pacer relody_pace, relody_pace_reference;
+	game::vr::relody_opinions opinions;
+	const char *relody = getenv("VR_TEST_RELODY");
+	const bool relody_acts = relody && strchr(relody, ',');
+	if (relody_acts) opinions = game::vr::relody_opinions::from_text(relody);
+	int relody_counts[7] = {};
 	pilot.tune_from_environment();
 	damage_log = getenv("VR_LOG_DAMAGE") != nullptr;
 	phase_log = getenv("VR_LOG_PHASES") != nullptr;
 	endless_time = getenv("VR_TEST_TIME") != nullptr;
+	if (const char *e = getenv("VR_TEST_RIVALS")) rival_factor = float(atof(e));
 	ram_dump = getenv("VR_RAM_DUMP");
 	if (const char *e = getenv("VR_TEST_SWERVE")) swerve_at = atoi(e);
 	if (const char *e = getenv("VR_TEST_BRAKE")) brake_at = atoi(e);
@@ -162,9 +175,43 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				fclose(f);
 			}
 		}
+		// VR_TEST_RIVALS=F (a study for RELODY): the performance number (+3C) of each other car is F times the game's own value.
+		// The game sets the number after the start, so the test takes the base when it first is not 0.
+		if (rival_factor > 0 && m.work_ram()[0x1138] == 0x14) {
+			const uint32_t own = m.read32(0x501320);
+			for (uint32_t k = 0; k < 16; k++) {
+				const uint32_t record = 0x400d00 + 0x280 * k;
+				if (record == own) continue;
+				if (racing <= 1) rival_base[k] = 0;
+				if (k == 5 && (racing == 1 || racing == 200 || racing == 400 || racing == 1000 || racing == 3000))
+					fprintf(stderr, "rival 5 at race frame %d: +3C %08x, +48 %08x, speed %d\n", racing, m.read32(record + 0x3c), m.read32(record + 0x48),
+						m.read8(record + 0x14) | m.read8(record + 0x15) << 8);
+				if (!rival_base[k]) { rival_base[k] = m.read32(record + 0x3c); if (!rival_base[k]) continue; }
+				float value;
+				std::memcpy(&value, &rival_base[k], 4);
+				value *= rival_factor;
+				uint32_t bits;
+				std::memcpy(&bits, &value, 4);
+				m.write32(record + 0x3c, bits);
+			}
+		}
 		// VR_TEST_TIME: the race clock never ends the race (the time left stays at 600 steps or more)
 		if (endless_time && m.work_ram()[0x1138] == 0x14 && int32_t(m.read32(0x50116c)) < 600) m.write32(0x50116c, 600);
+		if (relody && m.work_ram()[0x1138] == 0x14) {
+			if (relody_acts) relody_pace.frame(m, opinions);
+			if (relody_acts && reference) relody_pace_reference.frame(*reference, opinions);   // (the same writes on the interpreter's machine)
+			for (const auto &event : relody_watch.frame(m)) {
+				opinions.add(event);
+				relody_counts[int(event.what)]++;
+				if (getenv("VR_TEST_RELODY_LOG")) fprintf(stderr, "relody: race frame %d, driver %d: %s\n", event.frame, event.driver + 1, game::vr::relody_event_name(event.what));
+			}
+		}
 		if (const auto result = watcher.frame(m)) {
+			if (relody) {
+				printf("%-14s: RELODY events:", names[size_t(course)].c_str());
+				for (int k = 0; k < 7; k++) printf(" %d %s%s", relody_counts[k], game::vr::relody_event_name(game::vr::relody_event::kind(k)), k < 6 ? "," : "\n");
+				printf("%-14s: RELODY opinions of the drivers 2 to 16: %s\n", names[size_t(course)].c_str(), opinions.text().c_str());
+			}
 			printf("%-14s: the race ended after %d race frames, %s; the places of the drivers (the player first):", names[size_t(course)].c_str(), racing,
 				result->finished ? "at the finish" : "at the end of the time");
 			for (int place : result->places) printf(" %d", place + 1);

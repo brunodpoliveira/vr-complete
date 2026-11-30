@@ -55,7 +55,7 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M6b | One unified pack with all 13 courses (3 arcade, 7 Saturn, 3 PS2), built and used by the program itself. See "The unified pack". | Done 2026-11-30 | 15 to 25 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. See "The cars". | In progress | 15 to 25 |
 | M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses the unified pack of M6b, so no race needs a new start of the program. See "The championship". | In progress | 8 to 12 |
-| M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. | | 13 to 15 |
+| M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. See "RELODY, level 1". | In progress | 13 to 15 |
 | M10 | Linked play on the new courses (split screen and LAN). | | 10 to 20 |
 | M11 | Custom tracks: an importer from a model file and a line file. | | 10 to 15 |
 | M12 | RELODY level 2: the opponent routine in C++. This is the first real piece of option B. | | 15 to 30 |
@@ -351,6 +351,51 @@ Limits of this version:
 - The player starts each race at the last place, as in the arcade game.
 - The standings show only in the menu, and a notice shows after each race. The game screens do not show the cup.
 - A cup has no reverse race and no rain race yet.
+
+### RELODY, level 1 (M9)
+
+Started 2026-11-30. RELODY is "Racers Like Or Dislike You". The rules and the numbers of this first version are defaults. The project owner did not decide them yet.
+
+- Each of the 15 other drivers has an opinion of the player: a number from -100 to 100, 0 at the start.
+- Events in a race change the opinion. The table gives each event and its value.
+- The opinion changes the pace of the driver near the player. A hostile driver in front of the player is faster by up to 18 %, and a hostile driver behind the player by up to 22 %. A friendly driver in front of the player is slower by up to 8 %.
+- The opinions are in the settings file (the key `relody_opinions`), so they stay between races and between cups.
+- The Game page has the RELODY row in the pack with all courses (the lock rule). RELODY is off at the start, because it changes the races.
+
+| Event | Value |
+| --- | --- |
+| The player hits the driver from behind | -12 |
+| A contact side by side | -6 |
+| The player passes the driver in the 4 seconds after a contact | -4 |
+| The driver hits the player from behind | -1 |
+| The driver passes the player | +1 |
+| Two seconds side by side with no contact | +2 |
+| The player passes the driver with no contact | +3 |
+
+The steps, each with its gate:
+
+| Step | Work | Gate | State |
+| --- | --- | --- | --- |
+| 1 | The observer: the events between the player and each driver, from the 16 car records (`src/games/vr/relody.h`) | The drive test prints the events of a race | Done 2026-11-30 |
+| 2 | The pace: the program changes the performance number of a driver | The same race with hostile drivers and with neutral drivers gives other lap frames. The strict lockstep test passes with the pace. | Tests passed 2026-11-30 |
+| 3 | The program: RELODY in a race, the opinions in the settings, the menu page | A hidden race with RELODY on changes the saved opinions | Tests passed 2026-11-30 |
+| 4 | The line: a hostile driver moves in front of the player, a friendly driver moves away | A picture, and a test of the car positions | |
+| 5 | A person races with RELODY | The project owner feels the difference | |
+
+What the tests found:
+
+- The speed of another driver follows its performance number (+3C of its car record) in proportion: 2.083 gives the speed 240, 0.81 times that number gives 194, and 1.21 times gives 290. The game sets the number at the start of a race.
+- The other drivers have about 4/5 of the speed of the F-1 on a straight. A first pace change of 6 to 8 % did not change the place of the player at the end of a race.
+- A race of the test driver on Bay Bridge gave 6 clean passes, 2 passes by another driver and 1 or 2 hits from behind.
+- With each driver hostile (-60), the first lap of the test driver needed 3,648 frames. With each driver neutral it needed 3,326.
+- A driver that slows on the line is also in the way: with each driver friendly (+60) and a first value of 15 %, the test driver hit more cars. So the value for a friendly driver is 8 % for now, and step 4 is the real answer.
+- In a hidden race of the program with RELODY on, a hostile driver (-50) passed the player again after the player passed it. The program saved the new opinions (`study/pictures/31` shows the menu page).
+
+Limits of this version:
+
+- The drivers have no names and no faces. The opinions show only in the menu.
+- RELODY acts only in a single race of the pack with all courses.
+- A contact is two cars nearer than 4.0 along and 1.45 across. The game's own collision code is not read yet.
 
 ## Rules for this repository
 

@@ -1,0 +1,90 @@
+#pragma once
+
+#include "../../machine/model1.h"
+#include <array>
+#include <string>
+#include <vector>
+
+namespace game::vr {
+
+// RELODY, level 1 (docs/ROADMAP.md, M9): the other drivers get an opinion of the player from what the player does to them in
+// a race, and the opinion changes their pace near the player. A driver is a car record of the game that is not the player's:
+// driver 1 to 15, as in the championship (championship.h).
+//
+// This file has three parts: the observer (what happened between the player and each driver in this frame), the opinions
+// (a number for each driver, kept in the settings), and the pace (a factor for a driver's performance number).
+
+constexpr int RELODY_DRIVERS = 16;   // 0 is the player and has no opinion
+
+struct relody_event
+{
+	enum class kind {
+		hit_from_behind,   // the player ran into the driver's rear
+		side_contact,      // the two cars touched side by side
+		hit_by_driver,     // the driver ran into the player's rear
+		clean_pass,        // the player passed the driver with no contact in the seconds before
+		rough_pass,        // the player passed the driver after a contact
+		passed_by_driver,  // the driver passed the player
+		wheel_to_wheel,    // two seconds side by side with no contact
+	};
+	kind what;
+	int driver = 0;
+	int frame = 0;   // the race frame
+};
+const char *relody_event_name(relody_event::kind what);
+// What an event adds to the driver's opinion of the player.
+int relody_event_value(relody_event::kind what);
+
+// Watches the 16 car records. frame() gives the events of this frame. Call it on each frame of the player's own race, and
+// reset() at a race's start.
+class relody_observer
+{
+public:
+	void reset() { *this = relody_observer{}; }
+	std::vector<relody_event> frame(model1 &machine);
+
+private:
+	struct seen
+	{
+		bool known = false;
+		float ahead = 0, lateral = 0;   // the driver's place against the player's car: along its heading, and to its side
+		int last_contact = -100000;     // the race frame of the last contact
+		int side_frames = 0;            // frames side by side with no contact
+		int pass_guard = -100000;       // the race frame of the last pass event (one pass gives one event)
+	};
+	std::array<seen, RELODY_DRIVERS> m_seen{};
+	int m_frame = 0;
+};
+
+// The opinions: -100 (the driver hates the player) to 100 (the driver likes the player), 0 at the start.
+struct relody_opinions
+{
+	std::array<int, RELODY_DRIVERS> value{};
+	void add(const relody_event &event);
+	// One word for the menu: "Hostile", "Cold", "Neutral", "Friendly", "Ally".
+	static const char *word(int value);
+	// A line for the settings file, and back (a text that is not such a line gives no opinions).
+	std::string text() const;
+	static relody_opinions from_text(const std::string &text);
+};
+
+// The pace of a driver near the player, as a factor for its performance number (+3C of its car record, which sets its
+// speed in proportion). `ahead` is the driver's place along the player's heading (a positive value: the driver is in front).
+// A hostile driver in front defends: it is faster while the player is close behind. A hostile driver behind attacks.
+// A friendly driver in front lets the player pass. Far from the player the factor is 1.
+float relody_pace(int opinion, float ahead, float lateral);
+
+// Applies the pace: on each frame of the player's own race, the performance number of each driver is the game's own value
+// times its factor. reset() at a race's start.
+class relody_pacer
+{
+public:
+	void reset() { *this = relody_pacer{}; }
+	void frame(model1 &machine, const relody_opinions &opinions);
+
+private:
+	std::array<uint32_t, RELODY_DRIVERS> m_base{};   // the game's own performance number of each car record (float bits; 0: not seen yet)
+	std::array<uint32_t, RELODY_DRIVERS> m_written{};
+};
+
+}
