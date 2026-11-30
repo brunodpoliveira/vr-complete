@@ -22,6 +22,13 @@ $(BIN)/vr_gameplay_test: $(OBJ)/tests/games/vr/gameplay_test.o $(GAMES_LINK) $(c
 test-vr-gameplay: $(BIN)/vr_gameplay_test
 	$(BIN)/vr_gameplay_test
 
+# the championship's logic (docs/ROADMAP.md, M8)
+$(BIN)/vr_championship_test: $(OBJ)/tests/games/vr/championship_test.o $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+test-vr-championship: $(BIN)/vr_championship_test
+	$(BIN)/vr_championship_test
+
 $(OBJ)/tests/games/vr/local_host_test.o: CXXFLAGS += $(SDL_CFLAGS)
 $(BIN)/vr_local_host_test: $(OBJ)/tests/games/vr/local_host_test.o $(OBJ)/src/games/vr/host.o $(OBJ)/src/games/vr/romset.o $(call objs,$(ROMSET)) $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
 	@mkdir -p $(dir $@)

@@ -10,6 +10,7 @@
 // centre, and the line gives a hash of the 16 car records at the end. Two packs with the same courses
 // must give the same hash: the cars go where the road, the walls and the other cars put them.
 #include "../../../src/games/vr/autopilot.h"
+#include "../../../src/games/vr/championship.h"
 #include "../../../src/games/vr/gameplay.h"
 #include "../../../src/games/vr/romset.h"
 #include "../../../src/machine/model1_romset.h"
@@ -31,7 +32,9 @@ static int view = -1;        // --view N: press the camera button N (0 to 3) at 
 static int car = 0;          // --car N: the player's car is car N of the pack's car directory (docs/ROADMAP.md, M7)
 static float performance = 0;   // --performance X: a study of M7: the player's performance number (car record +3C and +48)
 static const char *ram_dump = nullptr;
-static bool damage_log = false;
+static bool damage_log = false, phase_log = false;
+static int phase_seen = -1, after_race = 0;
+static bool endless_time = false;
 static uint32_t damage_seen[7] = {};
 static int brake_pedal = 0xff;   // VR_TEST_BRAKE_PEDAL: the pedal value of that test
 static int brake_at = -1, brake_speed = 0, brake_frames = -1;   // VR_TEST_BRAKE=N: full brake from race frame N; the frames to a stop
@@ -74,16 +77,25 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	int racing = 0, selecting = 0;
 	bool ok = true;
 	game::vr::autopilot pilot;
+	game::vr::race_watcher watcher;   // (docs/ROADMAP.md, M8: the places at the race's end)
 	pilot.tune_from_environment();
 	damage_log = getenv("VR_LOG_DAMAGE") != nullptr;
+	phase_log = getenv("VR_LOG_PHASES") != nullptr;
+	endless_time = getenv("VR_TEST_TIME") != nullptr;
 	ram_dump = getenv("VR_RAM_DUMP");
 	if (const char *e = getenv("VR_TEST_SWERVE")) swerve_at = atoi(e);
 	if (const char *e = getenv("VR_TEST_BRAKE")) brake_at = atoi(e);
 	if (const char *e = getenv("VR_TEST_BRAKE_PEDAL")) brake_pedal = atoi(e);
-	for (int frame = 1; frame <= 7000 + drive && racing < drive && ok; frame++) {
+	for (int frame = 1; frame <= 7000 + drive + (phase_log ? 2400 : 0) && racing < drive && ok; frame++) {
 		chooser.frame(m);
 		const uint8_t phase = m.work_ram()[0x1138];
-		if (autopilot && racing > 600 && phase != 0x14) break;   // (the race ended: the laps so far are the result)
+		if (phase_log && phase != phase_seen) {   // VR_LOG_PHASES: each change of the game's phase, and 2400 frames after the race
+			const uint32_t player = m.read32(0x501320);
+			fprintf(stderr, "phase: frame %d (race frame %d): %02x to %02x, player position %d, time left %d\n", frame, racing, phase_seen, phase,
+				player >= 0x400d00 && player < 0x403500 ? m.read8(player + 0x123) + 1 : 0, int(int32_t(m.read32(0x50116c))));
+			phase_seen = phase;
+		}
+		if (autopilot && racing > 600 && phase != 0x14 && (!phase_log || ++after_race > 2400)) break;   // (the race ended: the laps so far are the result)
 		const bool coin = frame >= 1000 && frame < 1010, start = frame >= 1120 && frame < 1130;
 		m.m_inputs[0] = uint8_t(~((coin ? 1 : 0) | (start ? 0x10 : 0)));
 		m.m_inputs[1] = m.m_inputs[2] = 0xff;
@@ -149,6 +161,14 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				fwrite(m.nvram().data(), 1, m.nvram().size(), f);
 				fclose(f);
 			}
+		}
+		// VR_TEST_TIME: the race clock never ends the race (the time left stays at 600 steps or more)
+		if (endless_time && m.work_ram()[0x1138] == 0x14 && int32_t(m.read32(0x50116c)) < 600) m.write32(0x50116c, 600);
+		if (const auto result = watcher.frame(m)) {
+			printf("%-14s: the race ended after %d race frames, %s; the places of the drivers (the player first):", names[size_t(course)].c_str(), racing,
+				result->finished ? "at the finish" : "at the end of the time");
+			for (int place : result->places) printf(" %d", place + 1);
+			printf("\n");
 		}
 		if (m.work_ram()[0x1138] == 0x10) selecting++;
 		if (m.work_ram()[0x1138] == 0x14) {

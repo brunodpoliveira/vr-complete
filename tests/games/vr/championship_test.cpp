@@ -1,0 +1,69 @@
+// The championship's logic (docs/ROADMAP.md, M8): the cups of a pack, the points, the standings and the settings text.
+#include "../../../src/games/vr/championship.h"
+#include <cstdio>
+#include <cstdlib>
+
+using namespace game::vr;
+
+static int failures = 0;
+#define CHECK(what) do { if (!(what)) { fprintf(stderr, "FAILED line %d: %s\n", __LINE__, #what); failures++; } } while (0)
+
+int main()
+{
+	const std::vector<std::string> arcade{ "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" };
+	std::vector<std::string> all = arcade;
+	for (const char *name : { "ALPINE", "AMAZON FALLS", "DIABLO CANYON", "METROPOLIS", "PACIFIC COAST", "SURFERS OVAL", "SURFERS ROAD", "ISLAND",
+			"MOUNTAIN", "BELTWAY" })
+		all.push_back(name);
+	CHECK(cups(arcade).size() == 1 && cups(arcade)[0].name == "Arcade Cup");
+	CHECK(cups(all).size() == 4 && cups(all)[3].courses.size() == 13);
+	CHECK(cups({}).empty());
+
+	championship c;
+	CHECK(!c.running() && c.text().empty());
+	c.start("Arcade Cup");
+	CHECK(c.running() && c.race == 0 && c.player_rank() == 1);
+	race_result first;   // the player 3rd, driver 15 the winner, driver 14 the second
+	first.finished = true;
+	for (int k = 0; k < DRIVERS; k++) first.places[size_t(k)] = k;
+	first.places[0] = 2; first.places[15] = 0; first.places[14] = 1; first.places[2] = 15; first.places[1] = 14;
+	c.add(first);
+	CHECK(c.race == 1 && c.points[0] == 15 && c.points[15] == 25 && c.points[14] == 18 && c.points[2] == 0);
+	CHECK(c.player_places.size() == 1 && c.player_places[0] == 3 && c.player_rank() == 3);
+	race_result second = first;   // the player wins, driver 15 is second
+	second.places[0] = 0; second.places[15] = 1; second.places[14] = 2;
+	c.add(second);
+	CHECK(c.points[0] == 40 && c.points[15] == 43 && c.points[14] == 33 && c.player_rank() == 2);
+	const auto table = c.standings();
+	CHECK(table.size() == DRIVERS && table[0].first == 15 && table[1].first == 0 && table[2].first == 14);
+	// equal points: the better place in the last race is first
+	championship tie;
+	tie.start("PS2 Cup");
+	race_result a, b;
+	for (int k = 0; k < DRIVERS; k++) a.places[size_t(k)] = b.places[size_t(k)] = k;
+	a.places[0] = 0; a.places[1] = 1; a.places[2] = 2;
+	b.places[0] = 1; b.places[1] = 0; b.places[2] = 2;
+	tie.add(a);
+	tie.add(b);
+	CHECK(tie.points[0] == tie.points[1] && tie.standings()[0].first == 1 && tie.player_rank() == 2);
+
+	// the settings text, and back
+	const std::string text = c.text();
+	const championship again = championship::from_text(text);
+	CHECK(again.running() && again.cup == "Arcade Cup" && again.race == 2 && again.points == c.points && again.player_places == c.player_places);
+	CHECK(again.text() == text && again.standings() == c.standings());
+	championship fresh;
+	fresh.start("Saturn Cup");
+	CHECK(championship::from_text(fresh.text()).cup == "Saturn Cup" && championship::from_text(fresh.text()).race == 0);
+	for (const char *bad : { "", "x", "Arcade Cup|1|2", "Arcade Cup|1|0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0|0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15|",
+			"Arcade Cup|1|0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0|0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,99|3", "|0|0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0|0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0|",
+			"Arcade Cup|a|0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0|0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0|" })
+		CHECK(!championship::from_text(bad).running());
+	CHECK(driver_name(0) == "You" && driver_name(15) == "Driver 16");
+	int sum = 0;
+	for (int p : POINTS) sum += p;
+	CHECK(sum == 101);
+	if (failures) return 1;
+	printf("the championship's logic: all checks passed\n");
+	return 0;
+}
