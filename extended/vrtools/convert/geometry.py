@@ -389,6 +389,9 @@ def _normal(p: tuple[Point, ...]) -> Point:
     return tuple(float(v) for v in n / L)
 
 
+_NEAREST: dict = {}        # palette entries -> {colour: nearest index} (assign_colours)
+
+
 def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tuple[list[Quad], dict[int, int]]:
     """Sort quads by nearest palette index; one colour-table entry per colour change from tex_start.
 
@@ -397,7 +400,17 @@ def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tupl
     record from the side its corners' right-hand normal faces (the originals' culled ground faces up that way: 9 177 of
     9 793 horizontal records on Big Forest), the opposite of the Saturn's winding (the converted road's points down). A quad with a
     `palette` index (Phase 29: an arcade prop's face) takes that entry instead of the nearest colour."""
-    keyed = sorted(((nearest(pal, qd.rgb) if qd.palette is None else PALETTE_BASE + qd.palette, i, qd) for i, qd in enumerate(quads)),
+    # vr-complete (docs/ROADMAP.md, M4): `nearest` scans the whole palette, and a course's faces share a few hundred colours
+    # (it was half of a PS2 course's conversion time): each colour's answer is kept, per palette. The answers are the same.
+    memo = _NEAREST.setdefault(tuple(pal.entries), {})
+
+    def near(colour):
+        colour = tuple(colour)
+        index = memo.get(colour)
+        if index is None:
+            index = memo[colour] = nearest(pal, colour)
+        return index
+    keyed = sorted(((near(qd.rgb) if qd.palette is None else PALETTE_BASE + qd.palette, i, qd) for i, qd in enumerate(quads)),
                    key=lambda k: (k[0], k[1]))
     out: list[Quad] = []
     words: dict[int, int] = {}

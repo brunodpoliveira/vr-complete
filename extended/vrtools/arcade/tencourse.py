@@ -919,8 +919,13 @@ class CourseCollision(NamedTuple):
     pts: list                  # centreline(lap): the resampling road_tables uses
 
 
+# vr-complete (docs/ROADMAP.md, M4): the heavy steps of a course, made ahead by `precompute.precompute` in a process per
+# course: name -> precompute.Heavy. `convert_course` takes its course's entry out; without one it computes as before.
+PRECOMPUTED: dict = {}
+
+
 def course_collision(sat: SaturnCourse, pl, template: int, min_coverage: float = 0.98, merge: bool = True, banking: bool = False,
-                     camber: bool = True, lane_points: tuple = ()) -> CourseCollision:
+                     camber: bool = True, lane_points: tuple = (), precomputed=None) -> CourseCollision:
     """The lap, heights and collision `convert_course` builds for `sat` at the placement `pl` (`course_placement`); called inside
     `placed(pl.angle, pl.tx, pl.tz)`. Shared with the tests that need the build's own collision (the pit quads go into the ROM by
     index; the final review of Phase 26 stage 4)."""
@@ -931,8 +936,10 @@ def course_collision(sat: SaturnCourse, pl, template: int, min_coverage: float =
     heights = road_profile(sat, lap)
     hfn = banked_height(lap, heights, mesh_height(_ground_quads(sat))) if banking else \
         arc_height(lap, heights, sat.segments, camber=camber, ground=sat)           # Phase 16 (22a: the drawn banking): the arc profile (no 2-D steps) + the camber
-    col, cells = saturn_collision(sat, hfn, lap=lap, merge=merge, cover=True, lane_points=lane_points,   # every AI line on tarmac (Phase 11)
-                                  grid_clear=GRID_CLEAR_OF_COURSE[COURSE_OF_TEMPLATE[template]])   # 22n: the lines keep still at the grid
+    # (`precomputed`: this very call's (col, cells), made in another process; the height function, a closure, is made here)
+    col, cells = precomputed if precomputed is not None else \
+        saturn_collision(sat, hfn, lap=lap, merge=merge, cover=True, lane_points=lane_points,   # every AI line on tarmac (Phase 11)
+                         grid_clear=GRID_CLEAR_OF_COURSE[COURSE_OF_TEMPLATE[template]])   # 22n: the lines keep still at the grid
     pts = centreline(lap)                                                       # the same resampling road_tables uses
     return CourseCollision(lap, sat, hidden_gates, heights, hfn, col, cells, pts)
 
@@ -976,9 +983,11 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
     PatchError names the course when its collision or blob does not fit."""
     host = HOST_OF_BANK[bank]
     pl = course_placement(rs, sat, template, min_coverage=min_coverage, flag_start=flag_start)
+    heavy = PRECOMPUTED.pop(name, None) if merge else None                      # (made ahead with the build's own arguments)
     with placed(pl.angle, pl.tx, pl.tz):
         lap, sat, hidden_gates, heights, hfn, col, cells, pts = course_collision(
-            sat, pl, template, min_coverage=min_coverage, merge=merge, banking=banking, camber=camber, lane_points=lane_points)
+            sat, pl, template, min_coverage=min_coverage, merge=merge, banking=banking, camber=camber, lane_points=lane_points,
+            precomputed=heavy.collision if heavy else None)
         pit_quad = pit_entry_quad(sat, col, pts)                                # Phase 22f: the pit lane's mouth, else none; Phase 22i:
         box = pit_box(sat, col, pts) if pit_quad is not None else None          # the pit sequence parks the car at the course's own box
         if pit_quad is not None and not pit_lane_of(sat).pit_stop:
@@ -995,7 +1004,8 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
             out, cell_map = install_collision(rs, col, tgp_slot, cell_offsets=cells)      # refuses original or taken slots
             gfx_dir, backdrop_report = None, None
             if backdrop and saturn_cue is not None:
-                pano, backdrop_report = backdrop_for(rs, bank, load_saturn_backdrop(saturn_cue, name), column_offset_for(sat, min_coverage))
+                pano, backdrop_report = heavy.backdrop if heavy and heavy.backdrop else \
+                    backdrop_for(rs, bank, load_saturn_backdrop(saturn_cue, name), column_offset_for(sat, min_coverage))
                 out, image = place_blob(out, bank, lambda b: encode_panorama(pano, b)[0])
                 blob, gfx_dir = encode_panorama(pano, image)                                # the directory follows GFX_MAGIC
                 backdrop_report["bytes"] = len(blob)
@@ -1111,7 +1121,10 @@ def build_all(rs: RomSet, saturn_cue: Path, plans: list[CoursePlan] = COURSES) -
     from vrtools.arcade.gantry import install_start_gantry
     out, converted = install_dirscreen_block(rs), []                           # Phase 26 stage 3 (D11): before every first-fit writer
     gantry_list = start_gantry_address()
+    from vrtools.arcade.precompute import precompute, progress                  # vr-complete (M4): the heavy steps, a process per course
+    precompute(rs, saturn_cue, plans)
     for k, p in enumerate(plans):
+        progress(f"writing course {k + 1} of {len(plans)}: {p.name}")
         sat = load_saturn_course(saturn_cue, p.path)
         out, c = convert_course(out, sat, p.name, p.bank, p.tgp_slot, p.template, tile_table_address(k), label=p.label,
                                 min_coverage=p.min_coverage, thin=p.thin, terrain_thin=p.terrain_thin, race_blob=race_blob_address(k), laps=p.laps,

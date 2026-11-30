@@ -181,6 +181,9 @@ def build_pack(rs, pack: Pack, ps2_disc=None):
             if ps2_disc is None:
                 raise PackError(f"{pack.name}: {p.name} is a PS2 course and no PS2 disc was given (--ps2)")
             disc = Ps2Disc(ps2_disc)
+        from vrtools.arcade.precompute import progress                  # vr-complete (M4): how far the build is, for the program
+        n_ps2 = sum(isinstance(q, Ps2Plan) for q in pack.slots)
+        progress(f"converting course {sum(isinstance(q, Ps2Plan) for q in pack.slots[:k]) + 1} of {n_ps2}: {p.name}")
         out, c = convert_ps2_course(out, load_from_disc(disc, p.index), p, k, gantry_list)
         converted.append(c)
     if any(c.report.get("start_gantry_list") for c in converted):

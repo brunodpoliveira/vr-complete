@@ -196,6 +196,7 @@ def build(roms: Path, saturn: Path, out: Path, tune: dict[str, dict[str, float |
     before = tgp_budget(rs)
     try:
         patched, converted = build_all(rs, saturn, plans)
+        print("progress: writing the set", flush=True)          # vr-complete (M4)
         patched = ten_course_set(patched, converted, weather=weather, weather_tunes=weather_tunes)
     except PatchError as e:
         print(f"build failed: {e}")
@@ -249,6 +250,7 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
     except (PatchError, ConvertError, packs.PackError, Ps2ReadError, IsoError) as e:      # a course that does not fit, or the
         print(f"build failed: {e}")                                                     # disc's files not as this build reads
         return 2
+    print("progress: writing the set", flush=True)
     patched.to_zip(out / "vr.zip", source=roms / "vr.zip")
     for extra in EXTRA_ZIPS:
         if (roms / extra).is_file():
