@@ -425,7 +425,16 @@ Not started. A first look on 2026-11-30:
 - The ROM `Virtua Racing Deluxe (Japan).32x` has 3 MB and no course names or car names as text.
 - A public disassembly of the 32X game is at https://github.com/matiaszanolli/sega-vr-disasm (1,986 files, with analysis notes). No person of this project checked its notes.
 - Its note `analysis/TRACK_DATA_FORMAT.md` describes the road surface data: a grid of cells with a table for each course. Its notes on the 3D engine describe the structures in RAM (a vertex of 32 bytes, a polygon record of 20 bytes), not the stored models.
-- So the reader needs its own study of the stored models of the cars and the courses. The notes `analysis/RENDERING_PIPELINE.md` and `analysis/ENTITY_OBJECT_ARCHITECTURE.md` are the place to start.
+- So the reader needs its own study of the stored models of the cars and the courses.
+
+First facts from the ROM itself (2026-11-30, not complete):
+
+- The SH2 processors see the ROM at 22000000. The ROM has tables of pointers of that form. Some tables point at pictures (a header with a width and a height, then one byte for each pixel).
+- The table at 013504 has 5 pointers to models: ROM offsets 2B5FF2, 2B7106, 2B911E, 2BA9EC and 2BC8F0, of 4 KB to 8 KB each.
+- The first model starts with two words (336 and 336), then points of three 16-bit numbers (x, y, z). Its first 56 points have a mirror symmetry in x. Their box is 1.34 wide and 4.2 long when a unit is 1 mm. The arcade F-1 is 1.5 wide and 4.22 long. So this is a car, probably the Formula.
+- More points follow, with wheels: points at x from 751 to 1058 on each side, in a ring of 0.5 in height.
+- After the points the model has a list of 3-word entries with 0 as their first word, and then records of 4 words: a multiple of 256, two multiples of 16, and a flag word (528, 1040, 1044 or 1552). The two multiples of 16 look like references to points. This looks like the strips of the arcade polygon format, where a record adds two points to the two points before it.
+- Not known: the meaning of each word of a record, where the colours are, and which of the 5 models is the Stock car.
 
 ## Rules for this repository
 
