@@ -469,13 +469,13 @@ Results of steps 2 and 3:
 
 A scan of the ROM finds 426 models in this format, with 13,500 faces in all. Four of the largest are small models of whole courses, for the course select screen. About 300 smaller models from 240000 to 2B0000 are the pieces of the courses and their scenery.
 
-The courses, 2026-11-30: the ROM has a grid of 32 by 32 pointers for each of its five courses. The grids are at 15C000, 15D000, 15E000, 15F000 and 161000. A used cell points at one model in the car model format, with its points in world coordinates. This model is the ground and the road of that cell. The models of a grid together are the whole course, with 5,000 to 6,600 faces. The picture `study/pictures/39` shows the five courses from above. The shapes of the first three are Big Forest, Bay Bridge and Acropolis. The last two are Highland and Sand Park.
+The courses, 2026-11-30: the ROM has a grid of 32 by 32 pointers for each of its five courses. The grids are at 15C000, 15D000, 15E000, 15F000 and 161000. A used cell points at one model in the car model format, with its points in world coordinates. This model is the ground and the road of that cell. The models of a grid together are the whole course, with 5,000 to 6,600 faces. The picture `study/pictures/39` shows the five courses from above. The shapes of the first three are Big Forest, Bay Bridge and Acropolis. Each course has its own palette: the tables from 03A238, in the order of the grids. With its palette, the fourth course is green with a lake and the fifth is sand. So the fourth is Highland and the fifth is Sand Park. A unit of a course is larger than a unit of a car: Bay Bridge is 54,000 units long, and about 1,270 in the units of the arcade game.
 
 In a piece of a course, the second word of the model is not the point count again. It is a smaller number, and its meaning is not known.
 
 Windows, 2026-11-30: the Windows builder and the Windows package compile with the M13 code. They are not run yet.
 
-Not known yet for a course: its palette, its scenery objects, the road data for the physics, the lines of the other drivers, the start places and the checkpoints. Not known for the cars: the real handling values.
+Not known yet for a course: its exact scale, its scenery objects, the road data for the physics, the lines of the other drivers, the start places and the checkpoints. Not known for the cars: the real handling values.
 
 ## Rules for this repository
 

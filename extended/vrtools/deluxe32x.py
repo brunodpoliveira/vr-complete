@@ -33,9 +33,11 @@ PALETTE = 0x3A020                   # the first palette table: the cars' red and
 EDGE = {4: (3, 2), 2: (0, 3), 6: (2, 1)}   # the corners of the face before that a linked face starts from
 END_WORD = 0x0C00
 TYRE = 7                            # the palette entry of each face of a tyre
-# The ground of the five courses: for each, 1024 pointers as the SH2 processors see the ROM (at ROM_AT). The shapes of the
-# first three are Big Forest, Bay Bridge and Acropolis. The last two are Highland and Sand Park: which is which is not known.
-COURSE_GRIDS = (0x15C000, 0x15D000, 0x15E000, 0x15F000, 0x161000)
+# The ground of the five courses: for each, 1024 pointers as the SH2 processors see the ROM (at ROM_AT), and its palette
+# table. With its palette, the fourth course is green with a lake and the fifth is sand: Highland and Sand Park.
+COURSES = (("BIG FOREST", 0x15C000, 0x3A238), ("BAY BRIDGE", 0x15D000, 0x3A438), ("ACROPOLIS", 0x15E000, 0x3A638),
+           ("HIGHLAND", 0x15F000, 0x3A838), ("SAND PARK", 0x161000, 0x3AA38))
+COURSE_GRIDS = tuple(grid for _, grid, _ in COURSES)
 EMPTY_CELL = 0x2207FFFE
 ROM_AT = 0x22000000
 UNIT = 0.001                        # metres for a unit of the models
@@ -119,8 +121,22 @@ def _faces(records):
     return out
 
 
-def palette(data: bytes) -> list[tuple[int, int, int]]:
-    return [tuple(((w >> shift) & 31) * 255 // 31 for shift in (0, 5, 10)) for w in struct.unpack_from(">256H", data, PALETTE)]
+def palette(data: bytes, base: int = PALETTE) -> list[tuple[int, int, int]]:
+    return [tuple(((w >> shift) & 31) * 255 // 31 for shift in (0, 5, 10)) for w in struct.unpack_from(">256H", data, base)]
+
+
+def course_ground(data: bytes, name: str) -> list[tuple[tuple, tuple[int, int, int]]]:
+    """The ground of the course `name` (a name of COURSES): each face as (its corner points in the ROM's units and frame,
+    its colour). A study function: the builder does not convert a 32X course yet."""
+    _, grid, pal = next(c for c in COURSES if c[0] == name)
+    colours = palette(data, pal)
+    out = []
+    for cell in struct.unpack_from(">1024I", data, grid):
+        if cell == EMPTY_CELL:
+            continue
+        points, records = _records(data, cell - ROM_AT)
+        out += [(tuple(points[i] for i in corners), colours[entry]) for corners, entry in _faces(records)]
+    return out
 
 
 def car(data: bytes, name: str) -> Car:
