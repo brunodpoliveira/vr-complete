@@ -12,6 +12,12 @@ namespace {
 constexpr uint32_t PLAYER_POINTER = 0x501320;
 constexpr uint32_t CARS = 0x400d00, CAR_BYTES = 0x280;
 constexpr uint32_t CAR_X = 0x1e, CAR_Z = 0x26, CAR_YAW = 0x36, CAR_PERFORMANCE = 0x3c;
+// A car's line: the address of its table of 16-byte points (x and z as floats at +0 and +4), its place in the table as a
+// byte offset, and the count of points.
+constexpr uint32_t CAR_LINE = 0xdd, CAR_LINE_AT = 0xe1, CAR_LINE_POINTS = 0xe3;
+constexpr int LINE_OPINION = 30;       // a driver changes its line from this opinion, for or against the player
+constexpr float LINE_AHEAD = 30.0f, LINE_ACROSS = 9.0f;   // ... while it is this near in front of the player
+constexpr int LINE_GAP = 60;           // frames between two line changes of a driver
 // A car is 1.5 wide and 4.2 long. Two cars touch when their middles are nearer than this, along and across.
 constexpr float TOUCH_ALONG = 4.0f, TOUCH_ACROSS = 1.45f;
 constexpr float SIDE_ALONG = 3.0f, SIDE_ACROSS = 4.0f;   // side by side: beside each other on the same road
@@ -195,6 +201,53 @@ void relody_pacer::frame(model1 &machine, const relody_opinions &opinions)
 		if (factor == 1.0f) bits = m_base[r];
 		if (bits != now) machine.write32(car + CAR_PERFORMANCE, bits);
 		m_written[r] = bits;
+	}
+	if (!lines) return;
+	// The lines. Each record's own line is the one that it has when this code first sees it.
+	m_frame++;
+	for (int record = 0; record < RELODY_DRIVERS; record++) {
+		const uint32_t car = CARS + CAR_BYTES * uint32_t(record);
+		if (!m_own[size_t(record)].base)
+			m_own[size_t(record)] = { machine.read32(car + CAR_LINE), int(machine.read8(car + CAR_LINE_POINTS) | machine.read8(car + CAR_LINE_POINTS + 1) << 8) };
+	}
+	driver = 0;
+	for (int record = 0; record < RELODY_DRIVERS; record++) {
+		const uint32_t car = CARS + CAR_BYTES * uint32_t(record);
+		if (car == player) continue;
+		driver++;
+		const size_t r = size_t(record);
+		const line own = m_own[r];
+		if (!own.base || own.points < 8) continue;
+		const int opinion = opinions.value[size_t(driver)];
+		const float cx = read_float(machine, car + CAR_X), cz = read_float(machine, car + CAR_Z);
+		const float dx = cx - x, dz = cz - z, ahead = dx * fx + dz * fz, lateral = dx * fz - dz * fx;
+		line want = own;
+		if (std::abs(opinion) >= LINE_OPINION && ahead > 2.0f && ahead < LINE_AHEAD && std::fabs(lateral) < LINE_ACROSS) {
+			// The place in front of the player at the driver's distance, and each line's point where the driver is on its line.
+			const float px = x + fx * ahead, pz = z + fz * ahead;
+			const uint32_t at = machine.read8(car + CAR_LINE_AT) | uint32_t(machine.read8(car + CAR_LINE_AT + 1)) << 8;
+			float best = opinion < 0 ? 1e30f : -1.0f;
+			for (int other = 0; other < RELODY_DRIVERS; other++) {
+				const line candidate = m_own[size_t(other)];
+				if (CARS + CAR_BYTES * uint32_t(other) == player || !candidate.base || at + 32 >= uint32_t(candidate.points) * 16) continue;
+				const float lx = read_float(machine, candidate.base + at + 16), lz = read_float(machine, candidate.base + at + 20);
+				// (a point that is not near the driver is not a point of this road part: the line is not used)
+				if (!std::isfinite(lx) || !std::isfinite(lz) || (lx - cx) * (lx - cx) + (lz - cz) * (lz - cz) > 60.0f * 60.0f) continue;
+				const float d = (lx - px) * (lx - px) + (lz - pz) * (lz - pz);
+				if (opinion < 0 ? d < best : d > best) { best = d; want = candidate; }
+			}
+		}
+		const uint32_t now = machine.read32(car + CAR_LINE);
+		if (want.base == now || m_frame - m_line_frame[r] < LINE_GAP) continue;
+		// (only a line of this race is replaced: a value that is not one of the 16 own lines is the game's business)
+		bool known = false;
+		for (const line &l : m_own) known = known || l.base == now;
+		if (!known) continue;
+		machine.write32(car + CAR_LINE, want.base);
+		machine.write8(car + CAR_LINE_POINTS, uint8_t(want.points));
+		machine.write8(car + CAR_LINE_POINTS + 1, uint8_t(want.points >> 8));
+		m_line_frame[r] = m_frame;
+		line_changes++;
 	}
 }
 

@@ -90,6 +90,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	const bool relody_acts = relody && strchr(relody, ',');
 	if (relody_acts) opinions = game::vr::relody_opinions::from_text(relody);
 	int relody_counts[7] = {};
+	double near_side = 0;   // the sum of how far to the side the nearest driver in front of the player is, and its frames
+	int near_frames = 0;
+	if (getenv("VR_TEST_RELODY_NO_LINES")) relody_pace.lines = relody_pace_reference.lines = false;
 	pilot.tune_from_environment();
 	damage_log = getenv("VR_LOG_DAMAGE") != nullptr;
 	phase_log = getenv("VR_LOG_PHASES") != nullptr;
@@ -197,9 +200,52 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		}
 		// VR_TEST_TIME: the race clock never ends the race (the time left stays at 600 steps or more)
 		if (endless_time && m.work_ram()[0x1138] == 0x14 && int32_t(m.read32(0x50116c)) < 600) m.write32(0x50116c, 600);
+		// VR_TEST_LINES (a study for RELODY): at race frame 100, each line table of the 16 cars against the player's line: how far
+		// to the side its points are (the mean, the least and the most), by the nearest point of the player's line
+		if (getenv("VR_TEST_LINES") && m.work_ram()[0x1138] == 0x14 && racing == 100) {
+			const auto number = [&](uint32_t a) { const uint32_t bits = m.read32(a); float f; std::memcpy(&f, &bits, 4); return f; };
+			const uint32_t own = m.read32(0x501320);
+			const uint32_t base0 = m.read32(own + 0xdd);
+			const int n0 = m.read8(own + 0xe3) | m.read8(own + 0xe4) << 8;
+			uint32_t done[16] = {};
+			for (uint32_t k = 0; k < 16; k++) {
+				const uint32_t record = 0x400d00 + 0x280 * k, base = m.read32(record + 0xdd);
+				const int n = m.read8(record + 0xe3) | m.read8(record + 0xe4) << 8;
+				if (std::find(done, done + 16, base) != done + 16) continue;
+				done[k] = base;
+				double sum = 0, least = 1e9, most = -1e9;
+				for (int i = 0; i < n; i++) {
+					const float x = number(base + 16 * uint32_t(i)), z = number(base + 16 * uint32_t(i) + 4);
+					int best = 0; float best_d = 1e30f;
+					for (int j = 0; j < n0; j++) {
+						const float dx = number(base0 + 16 * uint32_t(j)) - x, dz = number(base0 + 16 * uint32_t(j) + 4) - z;
+						if (dx * dx + dz * dz < best_d) { best_d = dx * dx + dz * dz; best = j; }
+					}
+					const uint32_t a = base0 + 16 * uint32_t(best), b = base0 + 16 * uint32_t((best + 1) % n0);
+					const float hx = number(b) - number(a), hz = number(b + 4) - number(a + 4), len = std::sqrt(hx * hx + hz * hz);
+					const float side = len > 0 ? ((x - number(a)) * hz - (z - number(a + 4)) * hx) / len : 0;
+					sum += side; least = std::min(least, double(side)); most = std::max(most, double(side));
+				}
+				fprintf(stderr, "line of car %u at %06x, %d points: to the side of the player's line by %.2f (mean), %.2f to %.2f\n", k, base, n, n ? sum / n : 0, least, most);
+			}
+		}
 		if (relody && m.work_ram()[0x1138] == 0x14) {
 			if (relody_acts) relody_pace.frame(m, opinions);
 			if (relody_acts && reference) relody_pace_reference.frame(*reference, opinions);   // (the same writes on the interpreter's machine)
+			{   // the nearest driver in front of the player, within 30 along and 9 across: how far to the side it is
+				const auto number = [&](uint32_t a) { const uint32_t bits = m.read32(a); float f; std::memcpy(&f, &bits, 4); return f; };
+				const uint32_t own = m.read32(0x501320);
+				const float yaw = -float(int16_t(m.read8(own + 0x36) | m.read8(own + 0x37) << 8)) * (3.14159265f / 32768.0f);
+				float best_ahead = 1e9f, best_side = 0;
+				for (uint32_t k = 0; k < 16; k++) {
+					const uint32_t record = 0x400d00 + 0x280 * k;
+					if (record == own) continue;
+					const float dx = number(record + 0x1e) - number(own + 0x1e), dz = number(record + 0x26) - number(own + 0x26);
+					const float ahead = dx * std::sin(yaw) + dz * std::cos(yaw), side = dx * std::cos(yaw) - dz * std::sin(yaw);
+					if (ahead > 2 && ahead < 30 && std::fabs(side) < 9 && ahead < best_ahead) { best_ahead = ahead; best_side = std::fabs(side); }
+				}
+				if (best_ahead < 1e8f) { near_side += best_side; near_frames++; }
+			}
 			for (const auto &event : relody_watch.frame(m)) {
 				opinions.add(event);
 				relody_counts[int(event.what)]++;
@@ -211,6 +257,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				printf("%-14s: RELODY events:", names[size_t(course)].c_str());
 				for (int k = 0; k < 7; k++) printf(" %d %s%s", relody_counts[k], game::vr::relody_event_name(game::vr::relody_event::kind(k)), k < 6 ? "," : "\n");
 				printf("%-14s: RELODY opinions of the drivers 2 to 16: %s\n", names[size_t(course)].c_str(), opinions.text().c_str());
+				printf("%-14s: RELODY: a driver was near in front of the player for %d frames, %.2f to the side on average; %d line changes\n",
+					names[size_t(course)].c_str(), near_frames, near_frames ? near_side / near_frames : 0.0, relody_pace.line_changes);
 			}
 			printf("%-14s: the race ended after %d race frames, %s; the places of the drivers (the player first):", names[size_t(course)].c_str(), racing,
 				result->finished ? "at the finish" : "at the end of the time");

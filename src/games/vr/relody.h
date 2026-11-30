@@ -74,17 +74,26 @@ struct relody_opinions
 // A friendly driver in front lets the player pass. Far from the player the factor is 1.
 float relody_pace(int opinion, float ahead, float lateral);
 
-// Applies the pace: on each frame of the player's own race, the performance number of each driver is the game's own value
-// times its factor. reset() at a race's start.
+// Applies the pace and the line: on each frame of the player's own race, the performance number of each driver is the
+// game's own value times its factor. A driver near and in front of the player also changes its line: the game's drivers
+// follow 7 lines (two drivers for each), which are up to 10 m to the side of each other. A hostile driver takes the line
+// that is nearest to the place in front of the player (it blocks). A friendly driver takes the line that is farthest from
+// that place (it gives room). Away from the player a driver has its own line again. reset() at a race's start.
 class relody_pacer
 {
 public:
 	void reset() { *this = relody_pacer{}; }
 	void frame(model1 &machine, const relody_opinions &opinions);
+	bool lines = true;       // false: the pace only
+	int line_changes = 0;    // how many times a driver got another line, for a test
 
 private:
 	std::array<uint32_t, RELODY_DRIVERS> m_base{};   // the game's own performance number of each car record (float bits; 0: not seen yet)
 	std::array<uint32_t, RELODY_DRIVERS> m_written{};
+	struct line { uint32_t base = 0; int points = 0; };
+	std::array<line, RELODY_DRIVERS> m_own{};        // each car record's own line
+	std::array<int, RELODY_DRIVERS> m_line_frame{};  // the frame of the record's last line change
+	int m_frame = 0;
 };
 
 }

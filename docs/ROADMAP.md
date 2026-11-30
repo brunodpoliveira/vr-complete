@@ -359,6 +359,7 @@ Started 2026-11-30. RELODY is "Racers Like Or Dislike You". The rules and the nu
 - Each of the 15 other drivers has an opinion of the player: a number from -100 to 100, 0 at the start.
 - Events in a race change the opinion. The table gives each event and its value.
 - The opinion changes the pace of the driver near the player. A hostile driver in front of the player is faster by up to 18 %, and a hostile driver behind the player by up to 22 %. A friendly driver in front of the player is slower by up to 8 %.
+- From an opinion of 30, for or against, a driver near in front of the player also changes its line. A hostile driver takes the line in front of the player. A friendly driver takes the line away from it.
 - The opinions are in the settings file (the key `relody_opinions`), so they stay between races and between cups.
 - The Game page has the RELODY row in the pack with all courses (the lock rule). RELODY is off at the start, because it changes the races.
 
@@ -379,7 +380,7 @@ The steps, each with its gate:
 | 1 | The observer: the events between the player and each driver, from the 16 car records (`src/games/vr/relody.h`) | The drive test prints the events of a race | Done 2026-11-30 |
 | 2 | The pace: the program changes the performance number of a driver | The same race with hostile drivers and with neutral drivers gives other lap frames. The strict lockstep test passes with the pace. | Tests passed 2026-11-30 |
 | 3 | The program: RELODY in a race, the opinions in the settings, the menu page | A hidden race with RELODY on changes the saved opinions | Tests passed 2026-11-30 |
-| 4 | The line: a hostile driver moves in front of the player, a friendly driver moves away | A picture, and a test of the car positions | |
+| 4 | The line: a hostile driver moves in front of the player, a friendly driver moves away | A test of the car positions | Tests passed 2026-11-30 |
 | 5 | A person races with RELODY | The project owner feels the difference | |
 
 What the tests found:
@@ -389,6 +390,10 @@ What the tests found:
 - A race of the test driver on Bay Bridge gave 6 clean passes, 2 passes by another driver and 1 or 2 hits from behind.
 - With each driver hostile (-60), the first lap of the test driver needed 3,648 frames. With each driver neutral it needed 3,326.
 - A driver that slows on the line is also in the way: with each driver friendly (+60) and a first value of 15 %, the test driver hit more cars. So the value for a friendly driver is 8 % for now, and step 4 is the real answer.
+- The lines (step 4): the game has 7 line tables for the 15 drivers, two drivers for each, and one more for the car of the player. A car record has the address of its table (+DD), its place in the table as a byte offset (+E1), and the count of points (+E3). On Bay Bridge the lines are up to 11 to the side of each other. On a Saturn course their averages are from 10 on one side to 5 on the other side.
+- The test for the lines measures the frames in which a driver is near in front of the player (2 to 30 along, less than 9 across). Amazon Falls: 2,482 frames with neutral drivers, 3,963 with hostile drivers and the pace only, 5,511 with hostile drivers and the line change, 1,135 with friendly drivers. Bay Bridge: 1,554, 2,504, 3,672 and 1,020.
+- On Amazon Falls the hostile driver in front is 2.5 to the side of the player on average with the line change, against 5.0 without it. On Bay Bridge this value does not change, because the arcade lines are near each other at most points.
+- The strict lockstep test passes with the pace and the line change on Bay Bridge and on Island.
 - In a hidden race of the program with RELODY on, a hostile driver (-50) passed the player again after the player passed it. The program saved the new opinions (`study/pictures/31` shows the menu page).
 
 Limits of this version:
