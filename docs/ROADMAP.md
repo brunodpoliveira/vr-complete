@@ -473,6 +473,8 @@ A sample track comes from numbers only (`tools/vr/custom/sample_track.py`): a ro
 
 Tests (`/home/pc/vr-sets/tools/m11-tests.sh`, 6 minutes, with two sample tracks of 2,229 and 3,344 metres on the hosts Bay Bridge and Acropolis): the pack test passes, and the strict lockstep test passes on the 12 races of the pack. The test driver completes its laps on the line and 4 units to each side. The other drivers do not stand, but for 76 frames in one race. Three linked races pass, with a vote between the two tracks. The cursor selects each of the 5 courses. In a hidden run the program built the pack from its tracks folder in 3 minutes (`/home/pc/vr-sets/tools/m11-auto.sh`), and it then started on that pack and raced the two tracks.
 
+The two identity gates pass with these changes: the PS2 pack and the Saturn pack are equal to their reference packs in each of their 50 files.
+
 Limits found with the sample:
 
 - The lap must be 2,100 metres or longer. With a lap of 1,810 metres or less, a driver of the arcade game completes its first lap and then drives in small circles near the start line, and its line counter runs ahead. With 2,020 metres or more this does not occur. The cause in the arcade program is not known. The importer refuses a shorter lap.
