@@ -403,6 +403,12 @@ Limits of this version:
 - RELODY acts only in a single race of the pack with all courses.
 - A contact is two cars nearer than 4.0 along and 1.45 across. The game's own collision code is not read yet.
 
+### The new features together: a test
+
+2026-11-30: a hidden run of the program with the PS2 Cup, the Go Kart, mixed cars for the other drivers, and RELODY on with four hostile or friendly drivers. The test driver raced Island to the end of the time (the slow clock of the Go Kart was on). The program gave the cup its result (place 16), counted 44 RELODY events, saved the cup and the opinions, and ended with no fault (`study/pictures/33`).
+
+A limit that the picture shows: the shadow of a new car is the shadow of the F-1.
+
 ### Linked play on the new courses (M10): a first check
 
 Not started as a milestone. A first check on 2026-11-30:
