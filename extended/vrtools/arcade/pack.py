@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from vrtools.arcade.ranking import NEW_MAGIC
+from vrtools.arcade import shape
 from vrtools.arcade.select import MENU
 from vrtools.arcade.tencourse import BANK_ONE_GRID, BANK_ONE_PAIRS, COURSES, NEW_COURSES, CoursePlan  # noqa: F401
 
@@ -81,6 +82,12 @@ class Pack:
     magic: bytes = NEW_MAGIC
     reserve_weather: bool = False       # the storm's bank-0 blocks kept out of the select panels' and pictures' first fit
 
+    @property
+    def entries(self) -> int:
+        """vr-complete (M6b): the menu entries of the pack's set, the originals with them: the value its build runs under
+        (`shape.using`)."""
+        return shape.ORIGINALS + len(self.slots)
+
 
 def ps2_names(pack: Pack) -> list[str]:
     return [s.name for s in pack.slots if isinstance(s, Ps2Plan)]
@@ -90,8 +97,8 @@ def check(pack: Pack) -> Pack:
     """PackError unless the plan can be built: seven slots; unique names and TGP slots (0..15, past the originals' 0..2); each
     course in a bank 1..3 hosted by its template; the Hidden slots last, copying an earlier visible slot, and exactly the slots
     past the wheel; gantry and magic as known."""
-    if len(pack.slots) != NEW_COURSES:
-        raise PackError(f"{pack.name}: {len(pack.slots)} slots, {NEW_COURSES} needed")
+    if not NEW_COURSES <= len(pack.slots) <= shape.MOST - shape.ORIGINALS:      # vr-complete (M6b): seven, as released, or more
+        raise PackError(f"{pack.name}: {len(pack.slots)} slots, {NEW_COURSES} to {shape.MOST - shape.ORIGINALS} needed")
     visible = [s for s in pack.slots if not isinstance(s, Hidden)]
     names = [s.name for s in visible]
     if len(set(names)) != len(names):
@@ -104,7 +111,7 @@ def check(pack: Pack) -> Pack:
             raise PackError(f"{pack.name}: {s.name} in bank {s.bank} with template {s.template} (bank 1 Bay Bridge 0, 2 Acropolis 1, "
                             "3 Big Forest 2)")
     hidden = [k for k, s in enumerate(pack.slots) if isinstance(s, Hidden)]
-    if hidden != list(range(pack.menu - 3, NEW_COURSES)):
+    if hidden != list(range(pack.menu - 3, len(pack.slots))):
         raise PackError(f"{pack.name}: hidden slots {hidden} for a wheel of {pack.menu} entries")
     for k in hidden:
         if not (0 <= pack.slots[k].of < pack.menu - 3):

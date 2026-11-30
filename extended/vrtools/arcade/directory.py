@@ -66,11 +66,12 @@ from vrtools.arcade.patch import PatchError
 from vrtools.arcade.race import CAR_TABLES, LAP_COUNT, race_blob_layout
 from vrtools.arcade.ranking import patch_ranking_sites, ranking_ids, ranking_image, ranking_layout, ranking_size
 from vrtools.arcade.romset import V60_PROGRAM, RomSet
+from vrtools.arcade import shape
 from vrtools.arcade.select import (BANDS, CHAR_RAM, DRAW_SITE, DRAW_SITE_LEN, SLOT_A, SLOT_B, SLOT_CHAR, SLOT_PAL, SLOT_X, SLOT_Y,
-                                   START_SITE, START_SITE_LEN, ZONES, ZONES_LEN, MENU, encode_bands, select_routines, slot_of)
+                                   START_SITE, START_SITE_LEN, ZONES, ZONES_LEN, MENU, bands, encode_bands, select_routines, slot_of)
 from vrtools.arcade.v60asm import Block
 
-ENTRIES = 10
+ENTRIES = 10                    # the released packs' count; the set in the build: shape.entries() (vr-complete, M6b)
 SELECT_ROUTINES = ("band", "draw", "picture", "start")
 SELECT_SIZE = 24
 LOAD_SIZE = 64
@@ -166,7 +167,7 @@ def _check(e: CourseEntry10) -> None:
     for a, what in ((e.tile_table, "tile table"), (e.spawn_table, "spawn table"), (e.panel_map, "panel map"), (e.panel_b, "panel B map")):
         if not (0 <= a < 1 << 32):
             raise PatchError(f"{e.name}: {what} address {a:#x}")
-    if not (0 <= e.art < ENTRIES):
+    if not (0 <= e.art < shape.entries()):
         raise PatchError(f"{e.name}: art {e.art}")
     if not (0 <= e.music < 0x10000):
         raise PatchError(f"{e.name}: music command {e.music:#x}")
@@ -201,20 +202,20 @@ def _check(e: CourseEntry10) -> None:
 
 def _table_layout(code_base: int) -> dict[str, int]:
     """The tables' addresses (everything before the routines) and "entry", where the routines start."""
-    lay = {"select": code_base, "load": code_base + ENTRIES * SELECT_SIZE}
-    lay["bands"] = lay["load"] + ENTRIES * LOAD_SIZE
-    lay["slot_a"] = lay["bands"] + 4 * len(BANDS)
+    lay = {"select": code_base, "load": code_base + shape.entries() * SELECT_SIZE}
+    lay["bands"] = lay["load"] + shape.entries() * LOAD_SIZE
+    lay["slot_a"] = lay["bands"] + 4 * len(bands())
     lay["slot_b"] = lay["slot_a"] + 12
     lay["fallback"] = lay["slot_b"] + 12
     lay["spawn"] = lay["fallback"] + 4
     lay["pictures"] = lay["spawn"] + 4 * EMPTY_SPAWN_WORDS      # Phase 21: ten picture record addresses
-    lay["slot_char"] = lay["pictures"] + 4 * ENTRIES            # per slot: its first character's address,
+    lay["slot_char"] = lay["pictures"] + 4 * shape.entries()            # per slot: its first character's address,
     lay["slot_pal"] = lay["slot_char"] + 12                     # its palettes' address,
     lay["slot_tile"] = lay["slot_pal"] + 12                     # its tile word base
     lay["maps"] = lay["slot_tile"] + 12                         # Phase 22b: per entry a 16-byte outline object list, 64-byte stride
                                                                 # (the load record's address + a constant; zero = the host's)
-    lay["reverse"] = lay["maps"] + LOAD_SIZE * ENTRIES          # Phase 26: per entry its ReverseRecord.at, 0 = none
-    lay["entry"] = lay["reverse"] + 4 * ENTRIES
+    lay["reverse"] = lay["maps"] + LOAD_SIZE * shape.entries()          # Phase 26: per entry its ReverseRecord.at, 0 = none
+    lay["entry"] = lay["reverse"] + 4 * shape.entries()
     return lay
 
 
@@ -258,9 +259,10 @@ def directory_layout(code_base: int = CODE_FREE[0]) -> dict[str, int]:
     return lay
 
 
-def encode_directory(d: Directory, base: int, menu: int = MENU) -> bytes:
-    if len(d) != ENTRIES:
-        raise PatchError(f"the directory has {len(d)} entries, {ENTRIES} are needed")
+def encode_directory(d: Directory, base: int, menu: int | None = None) -> bytes:
+    if len(d) != shape.entries():
+        raise PatchError(f"the directory has {len(d)} entries, {shape.entries()} are needed")
+    menu = shape.entries() if menu is None else menu
     for e in d:
         _check(e)
     ids = ranking_ids(d)                                          # Phase 22r: the ranking id in the data index word's second byte
@@ -302,9 +304,9 @@ def decode_directory(rs: RomSet, base: int = CODE_FREE[0]) -> Directory:
     lay = _table_layout(base)
     maps, reverse = lay["maps"] - V60_PROGRAM, lay["reverse"] - V60_PROGRAM
     out = []
-    for i in range(ENTRIES):
+    for i in range(shape.entries()):
         _, _, panel, _, _, _ = struct.unpack_from("<ffIiiI", rs.program, off + i * SELECT_SIZE)
-        e = _decode_record(rs.program, off + ENTRIES * SELECT_SIZE + i * LOAD_SIZE, maps + i * LOAD_SIZE, panel)
+        e = _decode_record(rs.program, off + shape.entries() * SELECT_SIZE + i * LOAD_SIZE, maps + i * LOAD_SIZE, panel)
         at = struct.unpack_from("<I", rs.program, reverse + 4 * i)[0]
         if at:                                                   # Phase 26: the variant's records, with the entry's panel map
             v = _decode_record(rs.program, at - V60_PROGRAM, at - V60_PROGRAM + maps_offset(), panel)
@@ -678,13 +680,14 @@ def _routines(lay: dict[str, int]) -> dict[str, bytes]:
     return code
 
 
-def install_directory(rs: RomSet, d: Directory, code_base: int = CODE_FREE[0], crew: bool = True, menu: int = MENU,
+def install_directory(rs: RomSet, d: Directory, code_base: int = CODE_FREE[0], crew: bool = True, menu: int | None = None,
                       magic: bytes | None = None) -> RomSet:
     """A new RomSet with the directory and routines at `code_base` and the three code sites routed through them. `crew` False
     (a switch for the tests only, stage 4 Task 5): the set without Task 5's crew change, the pit crew's four spawn sites left as
     the original's and `figmirror` holding for the start figures only (padded: every address is the product's). Phase 90 (packs):
     `menu`, the entries on the wheel (`select.bands_for`; the entries past it must be `hidden`); `magic`, the battery RAM's magic
     (`ranking.NEW_MAGIC` when None): a pack's own magic is its tag, so a battery RAM saved by another pack is cleared at boot."""
+    menu = shape.entries() if menu is None else menu
     if [e.hidden for e in d] != [k >= menu for k in range(len(d))]:
         raise PatchError(f"a wheel of {menu} entries needs exactly the entries past it hidden")
     blob = encode_directory(d, code_base, menu)
@@ -696,13 +699,13 @@ def install_directory(rs: RomSet, d: Directory, code_base: int = CODE_FREE[0], c
     assert code_base + len(image) == lay["spawn"]
     image += bytes(4 * EMPTY_SPAWN_WORDS)
     assert code_base + len(image) == lay["pictures"]
-    image += struct.pack(f"<{ENTRIES}I", *(e.picture for e in d))
+    image += struct.pack(f"<{shape.entries()}I", *(e.picture for e in d))
     image += struct.pack("<3I", *(CHAR_RAM + 32 * c for c in SLOT_CHAR)) + struct.pack("<3I", *SLOT_PAL)
     image += struct.pack("<3I", *(0x8000 | c for c in SLOT_CHAR))
     assert code_base + len(image) == lay["maps"]
     image += b"".join(_maps_record(e) for e in d)
     assert code_base + len(image) == lay["reverse"]
-    image += struct.pack(f"<{ENTRIES}I", *(e.reverse.at if e.reverse else 0 for e in d))      # Phase 26
+    image += struct.pack(f"<{shape.entries()}I", *(e.reverse.at if e.reverse else 0 for e in d))      # Phase 26
     sel_code = select_routines(lay, menu)
     for name in ROUTINES + SELECT_ROUTINES:
         assert code_base + len(image) == lay[name], name

@@ -44,6 +44,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from vrtools.arcade.patch import PatchError
+from vrtools.arcade import shape
 from vrtools.arcade.romset import RomSet
 
 SPACES = ("program", "bank0", "program site", "boot site", "ram", "boot", "bank3", "polygon",
@@ -183,7 +184,7 @@ def _reserved() -> list[tuple[str, int, int]]:
     from vrtools.arcade.spawn import SPAWN_LIST_BYTES
     out = [(n, a, e) for n, (a, e) in tencourse.reserved_blocks().items()]
     first = tencourse.spawn_list_address(0)
-    out.append(("spawn-list slots", first, tencourse.spawn_list_address(tencourse.NEW_COURSES - 1)
+    out.append(("spawn-list slots", first, tencourse.spawn_list_address(shape.new_courses() - 1)
                 + SPAWN_LIST_BYTES(tencourse.MAX_ENTITIES)))
     return out
 
@@ -216,7 +217,7 @@ def annex_span(rs: RomSet) -> tuple[int, int] | None:
     from vrtools.arcade.directory import ENTRIES, decode_directory, directory_layout
     from vrtools.arcade.race import RACE_BLOB_BYTES
     at = directory_layout()["reverse"] - 0x200000
-    if all(w in (0, 0xFFFFFFFF) for w in struct.unpack_from(f"<{ENTRIES}I", rs.program, at)):
+    if all(w in (0, 0xFFFFFFFF) for w in struct.unpack_from(f"<{shape.entries()}I", rs.program, at)):
         return None
     rv = [e.reverse for e in decode_directory(rs) if e.reverse is not None]
     return min(r.at for r in rv), max(r.entry.race for r in rv) + RACE_BLOB_BYTES

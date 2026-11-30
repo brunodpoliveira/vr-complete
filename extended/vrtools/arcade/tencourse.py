@@ -29,6 +29,7 @@ from vrtools.arcade.race import LEVELS, RACE_BLOB_BYTES, VARIANTS, CarEntry, Rac
 from vrtools.arcade.race import checkpoints as checkpoints_at
 from vrtools.arcade.patch import (TILE_TABLE_BYTES, PatchError, copro_free_runs, install_collision, patch_course_tiles, poly_free_runs, write_data, write_program_blob,
                                   write_tile_table)
+from vrtools.arcade import shape
 from vrtools.arcade.romset import V60_PROGRAM, RomSet
 from vrtools.arcade.spawn import SPAWN_LIST_BYTES, decode_spawn_list, encode_spawn_list, replace_entities
 from vrtools.arcade.title import install_title
@@ -332,7 +333,7 @@ def interior_on_the_left(centreline: list[tuple[float, float]]) -> bool:
 
 def race_blob_address(k: int, code_base: int = CODE_FREE[0]) -> int:
     """Program-ROM address of the k-th course's race blob, after the seven tile tables."""
-    addr = tile_table_address(NEW_COURSES, code_base) + k * RACE_BLOB_BYTES
+    addr = tile_table_address(shape.new_courses(), code_base) + k * RACE_BLOB_BYTES
     if addr + RACE_BLOB_BYTES > code_base + CODE_FREE[1]:
         raise PatchError(f"race blob {k} does not fit the free program ROM")
     return addr
@@ -344,7 +345,7 @@ MAX_ENTITIES = 32
 def spawn_list_address(k: int, code_base: int = CODE_FREE[0]) -> int:
     """Program-ROM address of the k-th course's spawn list, after the seven race blobs."""
     size = SPAWN_LIST_BYTES(MAX_ENTITIES)
-    addr = race_blob_address(NEW_COURSES, code_base) + k * size
+    addr = race_blob_address(shape.new_courses(), code_base) + k * size
     if addr + size > code_base + CODE_FREE[1]:
         raise PatchError(f"spawn list {k} does not fit the free program ROM")
     return addr
@@ -360,7 +361,7 @@ def start_gantry_address(code_base: int = CODE_FREE[0]) -> int:
     the colour-table run, not in the code area.)"""
     from vrtools.arcade.gantry import BLOCK_BYTES
     addr = code_base + CODE_FREE[1] - BLOCK_BYTES
-    layout_end = spawn_list_address(NEW_COURSES - 1, code_base) + SPAWN_LIST_BYTES(MAX_ENTITIES)
+    layout_end = spawn_list_address(shape.new_courses() - 1, code_base) + SPAWN_LIST_BYTES(MAX_ENTITIES)
     if addr < layout_end or addr % 16:
         raise PatchError(f"the start gantry's {BLOCK_BYTES}-byte block at {addr:#x} would overlap the fixed layout of the code area "
                          f"(the last spawn list ends at {layout_end:#x})")
@@ -381,7 +382,7 @@ def far_colour_block(code_base: int = CODE_FREE[0]) -> tuple[int, int]:
     upload, which reads the whole program ROM. PatchError when it would overlap the fixed layout."""
     hi = start_gantry_address(code_base)
     lo = hi - FAR_COLOUR_BYTES
-    layout_end = spawn_list_address(NEW_COURSES - 1, code_base) + SPAWN_LIST_BYTES(MAX_ENTITIES)
+    layout_end = spawn_list_address(shape.new_courses() - 1, code_base) + SPAWN_LIST_BYTES(MAX_ENTITIES)
     if lo < layout_end or lo % 16:
         raise PatchError(f"the far copies' {FAR_COLOUR_BYTES}-byte colour block at {lo:#x} would overlap the fixed layout of the "
                          f"code area (the last spawn list ends at {layout_end:#x})")
@@ -397,7 +398,7 @@ def origrev_address(code_base: int = CODE_FREE[0]) -> int:
     fixed layout of the code area (the directory image, the tile tables, race blobs and spawn-list slots)."""
     from vrtools.arcade.origrev import BLOCK_BYTES
     addr = far_colour_block(code_base)[0] - BLOCK_BYTES
-    layout_end = spawn_list_address(NEW_COURSES - 1, code_base) + SPAWN_LIST_BYTES(MAX_ENTITIES)
+    layout_end = spawn_list_address(shape.new_courses() - 1, code_base) + SPAWN_LIST_BYTES(MAX_ENTITIES)
     if addr < layout_end or addr % 16:
         raise PatchError(f"the originals' reverse block ({BLOCK_BYTES} bytes) at {addr:#x} would overlap the fixed layout of the code "
                          f"area (the last spawn list ends at {layout_end:#x})")
@@ -409,7 +410,7 @@ def origpic_address(code_base: int = CODE_FREE[0]) -> int:
     below the originals' reverse block; the annex's first region ends at it and the pictures' search leaves it out."""
     from vrtools.arcade.origpic import BLOCK_BYTES
     addr = origrev_address(code_base) - BLOCK_BYTES
-    layout_end = spawn_list_address(NEW_COURSES - 1, code_base) + SPAWN_LIST_BYTES(MAX_ENTITIES)
+    layout_end = spawn_list_address(shape.new_courses() - 1, code_base) + SPAWN_LIST_BYTES(MAX_ENTITIES)
     if addr < layout_end or addr % 16:
         raise PatchError(f"the originals' picture block ({BLOCK_BYTES} bytes) at {addr:#x} would overlap the fixed layout of the code "
                          f"area (the last spawn list ends at {layout_end:#x})")
@@ -1334,7 +1335,7 @@ def install_reverse(rs: RomSet, entry: CourseEntry10, rev: Reversed, at: int, ra
 
 def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converted | None = None,
                    panels: bool = True, reverse: bool = True, crew: bool = True, originals_reverse: bool = True,
-                   weather: bool = True, weather_tunes=None, menu: int = 10, magic: bytes | None = None,
+                   weather: bool = True, weather_tunes=None, menu: int | None = None, magic: bytes | None = None,
                    reserve_weather: bool = False) -> RomSet:
     """The directory for the three originals followed by `converted` (in order); remaining entries up to ten
     repeat `placeholder` (or the last converted course) under the remaining Saturn names. With `panels`, every
@@ -1362,7 +1363,7 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     outlines = [c.centreline for c in converted]
     names = [n for n in SATURN_NAMES.values() if n not in {e.name for e in ORIGINALS + entries}]
     filler = placeholder or converted[-1]
-    while len(entries) < 7:
+    while len(entries) < shape.new_courses():
         entries.append(replace(filler.entry, name=names.pop(0)))
         outlines.append(filler.centreline)
     out = rs

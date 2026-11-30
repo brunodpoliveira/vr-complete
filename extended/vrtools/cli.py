@@ -245,25 +245,27 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
     rs = RomSet.from_zip(roms / "vr.zip")
     if os.environ.get("VR_POLY_BYTES"):                              # vr-complete (M6b): a polygon ROM past the board's 16 MB
         rs = rs.with_room(polygons=int(os.environ["VR_POLY_BYTES"], 0))
-    before = tgp_budget(rs)
-    try:
-        patched, converted = packs.build_pack(rs, plan, ps2)
-        patched = packs.pack_set(patched, converted, plan, weather=weather, tunes=weather_tunes)
-    except (PatchError, ConvertError, packs.PackError, Ps2ReadError, IsoError) as e:      # a course that does not fit, or the
-        print(f"build failed: {e}")                                                     # disc's files not as this build reads
-        return 2
-    print("progress: writing the set", flush=True)
-    patched.to_zip(out / "vr.zip", source=roms / "vr.zip")
-    for extra in EXTRA_ZIPS:
-        if (roms / extra).is_file():
-            shutil.copy(roms / extra, out / extra)
-    lines = [f"the {'PS2' if name == 'ps2' else name} courses' set (--pack {name}): a wheel of {plan.menu} entries, battery RAM "
-             f"tag {plan.magic.rstrip(bytes(1)).decode('ascii')!r}"] + report_lines(before, tgp_budget(patched), converted, list(plan.slots), poly_left=poly_budget(patched),
-                                            directory=decode_directory(patched))
-    lines.append(run_line(out, name))
-    (out / "build-report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines))
-    return 0
+    from vrtools.arcade import shape
+    with shape.using(plan.entries):                                  # vr-complete (M6b): the pack's count of menu entries
+        before = tgp_budget(rs)
+        try:
+            patched, converted = packs.build_pack(rs, plan, ps2)
+            patched = packs.pack_set(patched, converted, plan, weather=weather, tunes=weather_tunes)
+        except (PatchError, ConvertError, packs.PackError, Ps2ReadError, IsoError) as e:      # a course that does not fit, or the
+            print(f"build failed: {e}")                                                     # disc's files not as this build reads
+            return 2
+        print("progress: writing the set", flush=True)
+        patched.to_zip(out / "vr.zip", source=roms / "vr.zip")
+        for extra in EXTRA_ZIPS:
+            if (roms / extra).is_file():
+                shutil.copy(roms / extra, out / extra)
+        lines = [f"the {'PS2' if name == 'ps2' else name} courses' set (--pack {name}): a wheel of {plan.menu} entries, battery RAM "
+                 f"tag {plan.magic.rstrip(bytes(1)).decode('ascii')!r}"] + report_lines(before, tgp_budget(patched), converted, list(plan.slots), poly_left=poly_budget(patched),
+                                                directory=decode_directory(patched))
+        lines.append(run_line(out, name))
+        (out / "build-report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print("\n".join(lines))
+        return 0
 
 
 def run_line(out: Path, pack: str = "saturn") -> str:

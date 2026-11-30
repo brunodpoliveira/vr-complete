@@ -71,6 +71,7 @@ from vrtools.arcade.codepatch import patch_span
 from vrtools.arcade.course import DIRECTION_RAM
 from vrtools.arcade.patch import PatchError
 from vrtools.arcade.race import CHECKPOINT_TABLE, MAX_CHECKPOINTS, TIME_TABLES, race_blob_layout
+from vrtools.arcade import shape
 from vrtools.arcade.romset import V60_BOOT, V60_PROGRAM, RomSet
 from vrtools.arcade.v60asm import Block, asm
 
@@ -153,6 +154,24 @@ ORIG_NAME_STRINGS = (0xFC400B, 0xFC4012, 0xFC4019)  # the game's own "MEDIUM", "
 ORIG_NAMES = ("MEDIUM", "EXPERT", "BEGINNER")       # RANKING), by ranking id 0..2: the level words its own titles print
 REVERSE_IDS = len(REVERSE_TABLES) + len(ORIG_REVERSE_TABLES)   # ids 10..19
 IDS = COURSES + REVERSE_IDS                        # the setter's arrays: ranking ids 0..19
+
+
+def orig_reverse_shift() -> int:
+    """vr-complete (M6b): ORIG_REVERSE_SHIFT for the set in the build (`shape`): the ranking ids of the originals' reverse tables
+    come after the entries' ids and the new courses' reverse ids."""
+    return shape.entries() + shape.new_courses()
+
+
+def reverse_id_count() -> int:
+    """vr-complete (M6b): REVERSE_IDS for the set in the build."""
+    return shape.new_courses() + len(ORIG_REVERSE_TABLES)
+
+
+def id_count() -> int:
+    """vr-complete (M6b): IDS for the set in the build."""
+    return shape.entries() + reverse_id_count()
+
+
 LAST_OFFSET = TABLE_BYTES - 24                     # 0x228: a 24-entry table's last entry
 SHORT_LAST_OFFSET = 24 * (SHORT_ENTRIES - 1)       # 0x48
 ROWS = 6                                           # the page's rows a screen (the original's `mov.w #6, R3`)
@@ -187,13 +206,13 @@ def ranking_ids(d) -> list[int]:
 
 def reverse_ids(d) -> list[int]:
     """The ranking ids (10..16) of the converted entries that have a reverse variant: the entry + REVERSE_ID_SHIFT."""
-    return [i + REVERSE_ID_SHIFT for i, e in enumerate(d) if i >= 3 and e.reverse is not None]
+    return [i + shape.new_courses() for i, e in enumerate(d) if i >= 3 and e.reverse is not None]
 
 
 def original_reverse_ids(d) -> list[int]:
     """Phase 35: the ranking ids (17..19) of the originals that have a reverse variant: the original's ranking id (its data
     index) + ORIG_REVERSE_SHIFT, in id order."""
-    return sorted(e.template + ORIG_REVERSE_SHIFT for e in d[:3] if e.race == 0 and e.reverse is not None)
+    return sorted(e.template + orig_reverse_shift() for e in d[:3] if e.race == 0 and e.reverse is not None)
 
 
 def attract_groups(d) -> list[list[int]]:
@@ -204,8 +223,8 @@ def attract_groups(d) -> list[list[int]]:
     ids = ranking_ids(d)
     hosted = [i for i, e in enumerate(d) if i >= 3 and e.race and not getattr(e, "hidden", False)]
     own = original_reverse_ids(d)
-    return [[k] + [k + ORIG_REVERSE_SHIFT] * (k + ORIG_REVERSE_SHIFT in own)
-            + [x for i in hosted if d[i].template == k for x in [ids[i]] + ([i + REVERSE_ID_SHIFT] if d[i].reverse else [])]
+    return [[k] + [k + orig_reverse_shift()] * (k + orig_reverse_shift() in own)
+            + [x for i in hosted if d[i].template == k for x in [ids[i]] + ([i + shape.new_courses()] if d[i].reverse else [])]
             for k in range(3)]
 
 
@@ -213,7 +232,7 @@ def attract_positions(d) -> list[int]:
     """Per ranking id 0..19 (Phase 27b; Phase 35: the originals' reverse ids): its position in the attract group that holds it (`attract_groups`), the value `raceend`
     puts in that group's counter at a race's end so that the attract's next page of the group shows the id's table; 0 (the
     group's first member) for an id in no group (a reverse id of an entry without a variant: never chosen at a race's end)."""
-    pos = [0] * IDS
+    pos = [0] * id_count()
     for g in attract_groups(d):
         for k, r in enumerate(g):
             pos[r] = k
@@ -276,7 +295,7 @@ def reverse_defaults(rs: RomSet, d) -> list[list[int]]:
     an entry without a variant (it never sets the direction flag) still gets its table, with the same defaults."""
     arr = _arrays(rs, d)
     out = []
-    for r in range(3, COURSES):
+    for r in range(3, shape.entries()):
         first = _first_default(rs, arr["records"][r], arr["counts"][r])
         out.append([first + DEFAULT_STEP * k for k in range(SHORT_ENTRIES)])
     return out
@@ -321,24 +340,24 @@ def ranking_layout(base: int) -> dict[str, int]:
     the reverse tables' first default times and `revtitle`'s arguments (ids 10..19), the positions (Phase 27b: a byte by ranking
     id 0..19), the routines, end."""
     lay = {"bases": base}
-    lay["slots"] = lay["bases"] + 4 * IDS
-    lay["counts"] = lay["slots"] + 4 * IDS
-    lay["records"] = lay["counts"] + 4 * COURSES
-    lay["records_oper"] = lay["records"] + 4 * COURSES
-    lay["pairs"] = lay["records_oper"] + 4 * COURSES
-    lay["magic"] = lay["pairs"] + 8 * COURSES
+    lay["slots"] = lay["bases"] + 4 * id_count()
+    lay["counts"] = lay["slots"] + 4 * id_count()
+    lay["records"] = lay["counts"] + 4 * shape.entries()
+    lay["records_oper"] = lay["records"] + 4 * shape.entries()
+    lay["pairs"] = lay["records_oper"] + 4 * shape.entries()
+    lay["magic"] = lay["pairs"] + 8 * shape.entries()
     lay["groups"] = lay["magic"] + 20                                                         # 3 x (count, ids...) in GROUP_BYTES
     lay["titles"] = lay["groups"] + 3 * GROUP_BYTES                                           # title routine addresses by id 0..19
-    lay["names"] = lay["titles"] + 4 * IDS                                                    # seven NAME_BYTES strings
-    lay["revword"] = lay["names"] + NAME_BYTES * (COURSES - 3)                                # Phase 27: "REVERSE" and its NUL
+    lay["names"] = lay["titles"] + 4 * id_count()                                                    # seven NAME_BYTES strings
+    lay["revword"] = lay["names"] + NAME_BYTES * (shape.entries() - 3)                                # Phase 27: "REVERSE" and its NUL
     lay["firsts"] = lay["revword"] + len(REVERSE_WORD) + 1                                    # ten first default times (ids 10..19)
-    lay["revargs"] = lay["firsts"] + 4 * REVERSE_IDS                                          # REVERSE_ARGS arrays of ten words
-    lay["positions"] = lay["revargs"] + 4 * REVERSE_ARGS * REVERSE_IDS                        # Phase 27b: `attract_positions`
-    lay["setter"] = lay["positions"] + IDS
+    lay["revargs"] = lay["firsts"] + 4 * reverse_id_count()                                          # REVERSE_ARGS arrays of ten words
+    lay["positions"] = lay["revargs"] + 4 * REVERSE_ARGS * reverse_id_count()                        # Phase 27b: `attract_positions`
+    lay["setter"] = lay["positions"] + id_count()
     lay["title_bytes"] = TITLE_BYTES
     zero = {"slot_init": 0, "id_store": 0, "prologue": 0, "attract": 0, "title": 0, "common": 0, "pagecmp": 0, "pagerows": 0,
             "revinit": 0, "revtag": 0, "revtitle": 0, "raceend": 0, "originit": 0}
-    code = _routines({**lay, **zero}, [NEW_TABLES[0]] * COURSES, [NEW_SLOTS] * COURSES)
+    code = _routines({**lay, **zero}, [NEW_TABLES[0]] * shape.entries(), [NEW_SLOTS] * shape.entries())
     lay["common"] = _setter(lay).addr("common")                                              # the setter after its id choice
     lay["slot_init"] = lay["setter"] + len(code["setter"])                                   # (absolute code: sized with
     lay["id_store"] = lay["slot_init"] + len(code["slot_init"])                              # placeholder addresses)
@@ -353,7 +372,7 @@ def ranking_layout(base: int) -> dict[str, int]:
     lay["raceend"] = lay["revtitle"] + len(code["revtitle"])                                # Phase 27b: the race end's jump
     lay["originit"] = lay["raceend"] + len(code["raceend"])                                 # Phase 35: the originals' reverse tables
     lay["title3"] = lay["originit"] + len(code["originit"])                                 # the converted courses' titles
-    lay["end"] = lay["title3"] + TITLE_BYTES * (COURSES - 3)
+    lay["end"] = lay["title3"] + TITLE_BYTES * (shape.entries() - 3)
     return lay
 
 
@@ -372,16 +391,16 @@ def _setter(lay: dict[str, int]) -> Block:
     b.branch("be", "common")
     b.emit("cmp.w imm,reg", 3, "r0")                                          # an original's id: its reverse table (Phase 35)
     b.branch("blt", "original")
-    b.emit("cmp.w imm,reg", COURSES, "r0")
+    b.emit("cmp.w imm,reg", shape.entries(), "r0")
     b.branch("bge", "common")
-    b.emit("add.w imm,reg", REVERSE_ID_SHIFT, "r0")                           # the entry's reverse table
+    b.emit("add.w imm,reg", shape.new_courses(), "r0")                           # the entry's reverse table
     b.label("common")                                                         # `common`: the table of ranking id R0
     b.emit("mov.b reg,abs", "r0", SHOWN_ID)
     b.emit("mov.w abs(reg),reg", lay["bases"], "r0", "r1")
     b.emit("mov.w reg,abs", "r1", TABLE_RAM)
     b.emit("mov.w abs(reg),reg", lay["slots"], "r0", "r1")
     b.emit("mov.w reg,abs", "r1", SLOT_RAM)
-    b.emit("cmp.w imm,reg", COURSES, "r0")
+    b.emit("cmp.w imm,reg", shape.entries(), "r0")
     b.branch("bge", "short")
     b.emit("mov.w imm,abs", LAST_OFFSET, LAST_OFFSET_CELL)                   # a 24-entry table: the insert and page as the game's
     b.emit("mov.b imm,abs", ROWS, ROWS_CELL)
@@ -391,7 +410,7 @@ def _setter(lay: dict[str, int]) -> Block:
     b.emit("mov.b imm,abs", SHORT_ENTRIES, ROWS_CELL)
     b.emit("rsr")
     b.label("original")                                                       # Phase 35, out of line: ids 0..2 with the flag set
-    b.emit("add.w imm,reg", ORIG_REVERSE_SHIFT, "r0")
+    b.emit("add.w imm,reg", orig_reverse_shift(), "r0")
     b.branch("br", "common")
     return b
 
@@ -455,7 +474,7 @@ def _routines(lay: dict[str, int], bases: list[int], slots: list[int]) -> dict[s
     attract = b.bytes()
     b = Block(lay["title"])                                                   # the title of the table the setters chose
     b.emit("movz.bw abs,reg", SHOWN_ID, "r0")
-    b.emit("cmp.w imm,reg", IDS, "r0")                                        # (ids 10..19: `revtitle`)
+    b.emit("cmp.w imm,reg", id_count(), "r0")                                        # (ids 10..19: `revtitle`)
     b.branch("blt", "id_ok")
     b.emit("movz.bw abs,reg", DATA_INDEX, "r0")                               # never set yet: by data index, as the game
     b.label("id_ok")
@@ -477,7 +496,7 @@ def _routines(lay: dict[str, int], bases: list[int], slots: list[int]) -> dict[s
     b.emit("movz.bw abs,reg", ROWS_CELL, "r3")
     b.emit("rsr")
     pagerows = b.bytes()
-    first_reverse = 4 * COURSES                                               # ids 10..19's offset in a word array by id
+    first_reverse = 4 * shape.entries()                                               # ids 10..19's offset in a word array by id
 
     def tables(at: int, first: int, last: int, tag: bytes, tag_at: int) -> bytes:
         """The reverse tables first..last-1 (id 10 + k), their slots and `tag`: `revinit` (the seven) and `originit` (Phase 35:
@@ -514,7 +533,7 @@ def _routines(lay: dict[str, int], bases: list[int], slots: list[int]) -> dict[s
         return b.bytes()
 
     revinit = tables(lay["revinit"], 0, len(REVERSE_TABLES), REVERSE_TAG_BYTES, REVERSE_TAG)
-    originit = tables(lay["originit"], len(REVERSE_TABLES), REVERSE_IDS, ORIG_TAG_BYTES, ORIG_TAG)
+    originit = tables(lay["originit"], len(REVERSE_TABLES), reverse_id_count(), ORIG_TAG_BYTES, ORIG_TAG)
     b = Block(lay["revtag"])                                                  # TAG_SITE: the reverse block made once, then the
     b.emit("cmp.w imm,abs", struct.unpack("<I", REVERSE_TAG_BYTES)[0], REVERSE_TAG)   # instruction replaced (absolute)
     b.branch("be", "made")
@@ -529,7 +548,7 @@ def _routines(lay: dict[str, int], bases: list[int], slots: list[int]) -> dict[s
     revtag = b.bytes()
     b = Block(lay["revtitle"])                                                # a reverse id's title: three prints by the shown
     b.emit("movz.bw abs,reg", SHOWN_ID, "r0")                                 # id (STRING_PRINT keeps R0)
-    arg = lambda k: lay["revargs"] + 4 * REVERSE_IDS * k - first_reverse
+    arg = lambda k: lay["revargs"] + 4 * reverse_id_count() * k - first_reverse
     push_arg = lambda k: bytes.fromhex("2de0c0f3") + struct.pack("<I", arg(k)) + b"\xbf"          # mov.w X(R0), [-SP]
     push_attr = lambda attr: bytes.fromhex("1da0f4") + struct.pack("<H", attr) + b"\xbf"           # movz.hw #attr, [-SP]
     b.raw(push_attr(NAME_ATTR) + push_arg(1) + push_arg(0) + STRING_CALL)                         # the name
@@ -549,11 +568,11 @@ def _routines(lay: dict[str, int], bases: list[int], slots: list[int]) -> dict[s
 
 def _arrays(rs: RomSet, d) -> dict[str, list[int]]:
     """Per ranking id: the table base, the slot, the checkpoint record, the normal and the operator record sets."""
-    if len(d) != COURSES:
-        raise PatchError(f"the directory has {len(d)} entries, {COURSES} are needed")
+    if len(d) != shape.entries():
+        raise PatchError(f"the directory has {len(d)} entries, {shape.entries()} are needed")
     boot = lambda addr: struct.unpack_from("<I", rs.boot, addr - V60_BOOT)[0]
     out: dict[str, list[int]] = {k: [] for k in ("bases", "slots", "counts", "records", "records_oper")}
-    for r in range(COURSES):
+    for r in range(shape.entries()):
         if r < 3:
             out["bases"].append(ORIG_TABLES[r]); out["slots"].append(ORIG_SLOTS[r])
             out["counts"].append(boot(CHECKPOINT_TABLE + 4 * r))
@@ -577,8 +596,8 @@ def ranking_image(rs: RomSet, d, base: int, magic: bytes | None = None) -> bytes
     arr = _arrays(rs, d)
     reverse = {"bases": REVERSE_TABLES + ORIG_REVERSE_TABLES,                                                   # ids 10..16, 17..19
                "slots": [REVERSE_SLOTS + 4 * k for k in range(len(REVERSE_TABLES))] + [ORIG_REVERSE_SLOTS + 4 * r for r in range(3)]}
-    img = b"".join(struct.pack(f"<{IDS}I", *arr[k], *reverse[k]) for k in ("bases", "slots"))
-    img += b"".join(struct.pack(f"<{COURSES}I", *arr[k]) for k in ("counts", "records", "records_oper"))
+    img = b"".join(struct.pack(f"<{id_count()}I", *arr[k], *reverse[k]) for k in ("bases", "slots"))
+    img += b"".join(struct.pack(f"<{shape.entries()}I", *arr[k]) for k in ("counts", "records", "records_oper"))
     img += b"".join(struct.pack("<II", DEFAULT_NAMES, b) for b in arr["bases"])
     magic = NEW_MAGIC if magic is None else magic
     if len(magic) != len(NEW_MAGIC) or magic[-1:] != b"\0":
@@ -586,30 +605,30 @@ def ranking_image(rs: RomSet, d, base: int, magic: bytes | None = None) -> bytes
     img += magic.ljust(20, b"\0")
     for g in attract_groups(d):
         img += bytes([len(g), *g]).ljust(GROUP_BYTES, b"\0")
-    names = [lay["names"] + NAME_BYTES * (r - 3) for r in range(3, COURSES)]
+    names = [lay["names"] + NAME_BYTES * (r - 3) for r in range(3, shape.entries())]
     titles = [struct.unpack_from("<I", rs.boot, TITLE_TABLE - V60_BOOT + 4 * r)[0] for r in range(3)]
-    titles += [lay["title3"] + TITLE_BYTES * (r - 3) for r in range(3, COURSES)]
-    titles += [lay["revtitle"]] * REVERSE_IDS                                             # Phase 27: ids 10..16; Phase 35: 17..19
-    img += struct.pack(f"<{IDS}I", *titles)
-    for r in range(3, COURSES):
+    titles += [lay["title3"] + TITLE_BYTES * (r - 3) for r in range(3, shape.entries())]
+    titles += [lay["revtitle"]] * reverse_id_count()                                             # Phase 27: ids 10..16; Phase 35: 17..19
+    img += struct.pack(f"<{id_count()}I", *titles)
+    for r in range(3, shape.entries()):
         title_columns(d[r].name)
         img += d[r].name.encode().ljust(NAME_BYTES, b"\0")
     img += REVERSE_WORD.encode() + b"\0"
-    img += struct.pack(f"<{REVERSE_IDS}I", *(times[0] for times in reverse_defaults(rs, d) + original_reverse_defaults(rs, d)))
+    img += struct.pack(f"<{reverse_id_count()}I", *(times[0] for times in reverse_defaults(rs, d) + original_reverse_defaults(rs, d)))
     for r, word in enumerate(ORIG_NAMES):                                                 # Phase 35: the game's own level words
         _expect(rs, ORIG_NAME_STRINGS[r], word.encode() + b"\0", f"the game's title word {word}")
-    cols = [reverse_title_columns(d[r].name) for r in range(3, COURSES)] + [reverse_title_columns(w) for w in ORIG_NAMES]
+    cols = [reverse_title_columns(d[r].name) for r in range(3, shape.entries())] + [reverse_title_columns(w) for w in ORIG_NAMES]
     empty = lay["revword"] + len(REVERSE_WORD)                                            # "": the NUL after REVERSE
     args = ([names + list(ORIG_NAME_STRINGS), [TITLE_ROW + 2 * n for n, _, _ in cols], [TITLE_ROW + 2 * c for _, c, _ in cols],
              [empty if r is None else RANKING_STRING for _, _, r in cols], [TITLE_ROW + 2 * (r or 0) for _, _, r in cols]])
-    img += b"".join(struct.pack(f"<{REVERSE_IDS}I", *a) for a in args)
+    img += b"".join(struct.pack(f"<{reverse_id_count()}I", *a) for a in args)
     img += bytes(attract_positions(d))                                                    # Phase 27b: `raceend`'s positions
     code = _routines(lay, arr["bases"], arr["slots"])
     for name in ("setter", "slot_init", "id_store", "prologue", "attract", "title", "pagecmp", "pagerows", "revinit", "revtag",
                  "revtitle", "raceend", "originit"):
         assert base + len(img) == lay[name], name
         img += code[name]
-    for r in range(3, COURSES):
+    for r in range(3, shape.entries()):
         img += title_routine(d[r].name, names[r - 3])
     assert len(img) == lay["end"] - base
     return img
@@ -640,7 +659,7 @@ def patch_ranking_sites(rs: RomSet, lay: dict[str, int]) -> None:
     _expect(rs, SETTER, SETTER_BYTES, "the ranking setter")
     b = Block(SETTER); b.emit("jmp abs", lay["setter"]); patch_span(rs, SETTER, b.bytes(), SETTER_LEN)
     _expect(rs, INIT_COUNT, INIT_COUNT_BYTES, "the initialiser's table count")
-    patch_span(rs, INIT_COUNT, asm("mov.w imm,reg", COURSES, "r9"), len(INIT_COUNT_BYTES))
+    patch_span(rs, INIT_COUNT, asm("mov.w imm,reg", shape.entries(), "r9"), len(INIT_COUNT_BYTES))
     for name, site in INIT_ARRAYS.items():
         _repoint(rs, site, lay[name], INIT_ARRAY_TARGETS[name], f"the initialiser's {name} array")
     _expect(rs, INIT_PROLOGUE, INIT_PROLOGUE_BYTES, "the initialiser's counts and pairs loads")

@@ -99,3 +99,12 @@ The three largest risks:
 1. Byte identity of the two existing packs during step 2.
 2. The limits of section 8.
 3. Data that the game reads from places that were never ROM: an empty bank has no header, address 0 means "none" in four table fields, and the boot reads complete ROMs.
+
+## 11. Where the program has room (read on 2026-11-30 for step 4)
+
+These facts come from `src/machine/model1.cpp` and `src/machine/model1_tgp_lle.cpp`. They show where the new regions can go.
+
+- The V60 addresses 000000 to 0FFFFF (the board calls it ROMA) are empty on the board. The program reads them from the same region as the program ROM. This 1 MB is the candidate for the program extension. Address 0 means "none" in four table fields, so the extension must not start at 0.
+- The bank register has 3 bits. The program maps bank N to the region offset 1000000 + 100000 x N. Banks 4 to 7 need only a longer region and their files.
+- The TGP reads its data ROM through a 32-bit base register, and the program masks the address with the size of the region. A data ROM of 4 MB gives an address of 20 bits. Not known: if the TGP program of the game keeps each bit of a longer address.
+- The start-up recompiler reads code from the program ROM region. Code in the extension needs its addresses in the pack map (`assets/games/vr/vr_pack_map.txt`).

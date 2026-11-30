@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import struct
 
+from vrtools.arcade import shape
 from vrtools.arcade.v60asm import Block
 
 BANDS = (-102, -77, -51, -26, 0, 26, 51, 77, 102)          # band k = R10 >= BANDS[k-1] and < BANDS[k] (ten bands of 25.6)
@@ -53,35 +54,55 @@ MENU = 10                                                   # entries on the whe
 UNREACHABLE = 0x7FFFFFFF                                    # a threshold R10 never reaches: the entries past it are off the wheel
 
 
-def bands_for(menu: int = MENU) -> tuple[int, ...]:
+def _menu(menu: int | None) -> int:
+    """vr-complete (M6b): a wheel with each entry of the set in the build (`shape.entries()`) when no count is given."""
+    return shape.entries() if menu is None else menu
+
+
+def bands() -> tuple[int, ...]:
+    """vr-complete (M6b): the thresholds of a wheel with each entry of the set in the build: BANDS for the released packs' ten;
+    for another count the same travel (R10 -128..128) in equal bands."""
+    n = shape.entries()
+    return BANDS if n == MENU else tuple(round(-128 + 256 * k / n) for k in range(1, n))
+
+
+def wheel_values() -> tuple[int, ...]:
+    """vr-complete (M6b): the paddle value at each band's centre of that wheel (WHEEL_FOR_ENTRY for the released packs)."""
+    n = shape.entries()
+    return WHEEL_FOR_ENTRY if n == MENU else tuple(round(128 + (-128 + 256 * (k + 0.5) / n) / 1.72) for k in range(n))
+
+
+def bands_for(menu: int | None = None) -> tuple[int, ...]:
     """The wheel's thresholds for `menu` entries (6..10): the released ten-entry wheel's bands (25.6 R10 units each, the travel
     the owner's stick handles), the middle `menu` of them, so that every entry's band is as wide as on the ten-entry wheel and
     the first and last entries begin as far inside the travel as the ten-entry wheel's third and eighth do, not at its ends:
     with fewer entries spread over the whole travel (Phase 90's first six-entry wheel), the last band began where a
     self-centring stick held right while its gas was pushed no longer reached ("my joystick lock one row before"). The rest of
     the len(BANDS) thresholds are UNREACHABLE (the routines and the directory's layout keep their sizes)."""
-    if menu == MENU:
-        return BANDS
-    if not 6 <= menu < MENU:
-        raise ValueError(f"a wheel of {menu} entries (6..10)")
-    s = (MENU - menu) // 2
-    return BANDS[s:s + menu - 1] + (UNREACHABLE,) * (len(BANDS) - menu + 1)
+    menu, most, full = _menu(menu), shape.entries(), bands()
+    if menu == most:
+        return full
+    if not 6 <= menu < most:
+        raise ValueError(f"a wheel of {menu} entries (6..{most})")
+    s = (most - menu) // 2
+    return full[s:s + menu - 1] + (UNREACHABLE,) * (len(full) - menu + 1)
 
 
-def wheel_for(entry: int, menu: int = MENU) -> int:
+def wheel_for(entry: int, menu: int | None = None) -> int:
     """The paddle value that selects entry `entry` of a wheel of `menu` entries: the ten-entry wheel's value for the band it
     takes (WHEEL_FOR_ENTRY at the same offset as `bands_for`)."""
+    menu, most = _menu(menu), shape.entries()
     if not 0 <= entry < menu:
         raise ValueError(f"entry {entry} is not on a wheel of {menu}")
-    return WHEEL_FOR_ENTRY[entry + (MENU - menu) // 2] if menu != MENU else WHEEL_FOR_ENTRY[entry]
+    return wheel_values()[entry + (most - menu) // 2] if menu != most else wheel_values()[entry]
 
 
-def band_of(r10: int, menu: int = MENU) -> int:
+def band_of(r10: int, menu: int | None = None) -> int:
     return sum(1 for t in bands_for(menu) if r10 >= t)
 
 
-def first_of(index: int, menu: int = MENU) -> int:
-    return max(0, min(menu - 3, index - 1))
+def first_of(index: int, menu: int | None = None) -> int:
+    return max(0, min(_menu(menu) - 3, index - 1))
 
 
 def visible_entries(index: int) -> tuple[int, int, int]:
@@ -89,28 +110,30 @@ def visible_entries(index: int) -> tuple[int, int, int]:
     return (f, f + 1, f + 2)
 
 
-def slot_of(index: int, menu: int = MENU) -> int:
+def slot_of(index: int, menu: int | None = None) -> int:
     """The window slot (0..2) the cursor stands on for entry `index` on a wheel of `menu` entries: the slot the window drawn by
     `draw` (clamped at menu - 3) puts that entry in (Phase 90: computed for ten entries, the six-entry wheel's cursor stood on
     Mountain's panel while Beltway was chosen: "i still unable to select beltway")."""
+    menu = _menu(menu)
     return index - first_of(index, menu) if index < menu else 1
 
 
-def encode_bands(menu: int = MENU) -> bytes:
+def encode_bands(menu: int | None = None) -> bytes:
     return b"".join(struct.pack("<i", t) for t in bands_for(menu))
 
 
-def select_routines(lay: dict[str, int], menu: int = MENU) -> dict[str, bytes]:
+def select_routines(lay: dict[str, int], menu: int | None = None) -> dict[str, bytes]:
     """`band` (R10 -> R11, redrawing the row when the band changed) and `draw` (the window for [0x501940]) at
     lay["band"], lay["draw"]; tables at lay["bands"], lay["slot_a"], lay["slot_b"], lay["select"], lay["load"]."""
     sel, load = lay["select"], lay["load"]
+    menu = _menu(menu)
     # --- band: R11 = number of thresholds at or below R10; on a change, write it and redraw
     b = Block(lay["band"])
     for r in ("r1", "r8", "r9"):
         b.emit("push reg", r)
     b.emit("mov.w imm,reg", 0, "r11")
     b.emit("mov.w imm,reg", lay["bands"], "r9")
-    b.emit("mov.w imm,reg", len(BANDS), "r8")
+    b.emit("mov.w imm,reg", len(bands()), "r8")
     b.label("loop")
     b.emit("mov.w [reg],reg", "r9", "r1")
     b.emit("cmp.w reg,reg", "r1", "r10")                        # R10 - R1
@@ -261,12 +284,13 @@ def _picture(lay: dict[str, int]) -> bytes:
     return b.bytes()
 
 
-def _start(lay: dict[str, int], menu: int = MENU) -> bytes:
+def _start(lay: dict[str, int], menu: int | None = None) -> bytes:
     """Jumped to from 0xfc27d6 (the START palette swap): each slot with a picture gets its chosen palettes if it shows
     [0x501940], else its grey ones; a slot holding an original also its layer-A set; then the game's cursor frame. Phase 26
     stage 3: first, with the COURSE DIRECTION screen's phase cell non-zero (the screen locked), `jmp dirdone` instead; the rest
     is the routine as it was."""
     from vrtools.arcade.dirscreen import DIR_PHASE              # (dirscreen imports this module)
+    menu = _menu(menu)
     b = Block(lay["start"])
     b.emit("cmp.b imm,abs", 0, DIR_PHASE)
     b.branch("be", "course")
