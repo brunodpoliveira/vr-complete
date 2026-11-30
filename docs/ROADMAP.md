@@ -277,6 +277,8 @@ First results, 2026-11-30:
 - Grip, 2026-11-30: the game makes the grip of a car (+164 of its record, 64 to 255) from a base value and the loads on the car. The car turns by the share grip / 255 of what the wheel asks. Each car of the directory has a grip value (`cars.GRIP`). The pack adds it to the base for the car of the player. The wet road of the weather is -16 on the same scale.
 - The grip values: Go Kart +16, GTP +10, Prototype +8, F-160 -6, F-1 70's -12, Saturn Coupe -14, Coupe -16, Classic -24. They are estimates. The pack calls a routine at 322FA0 from the grip code (FEB48A), and the program sets the cell 411FE8 on each frame.
 - Lap frames with the grip values (Bay Bridge, autopilot, second lap): GTP 2922, Prototype 2936, F-1 70's 2984, Classic 3012, F-1 3014, F-160 3046, Coupe 3102, Saturn Coupe 3146. The arcade car gives the same car records as before.
+- Race clock, 2026-11-30: the time left of a race is the cell 50116C, and the game takes one from it on each of its steps. Its start time and its checkpoint times are made for the F-1. For a car with a top speed below 0.9 of the arcade car, the pack skips a share of the steps (`cars.clock_skip`). Only the Go Kart has such a share now: its clock runs at half speed.
+- With the slow clock, the autopilot completes four laps of Bay Bridge in the Go Kart: 5458, 5680, 5220 and 5324 frames. Before, the time ended in the first lap. The time on the screen also runs at half speed for the Go Kart.
 
 Limits of this version:
 
@@ -285,7 +287,6 @@ Limits of this version:
 - Damage: the arcade program has 18 bodies of the F-1 with bent or lost wings (`docs/OPTION-B.md`). It uses them only when the cell 501934 is 1, which is not the normal race mode. A new car has no such bodies. In a test crash in the normal mode, the model of the car did not change, so a new car stays itself. An earlier note said that a crash shows the red arcade car. That note came from the code only, and the test does not confirm it.
 - The wheels of the cars of the other drivers do not turn.
 - The top speed, the engine force and the grip of each new car are estimates. The brakes, the wheelspin and the weight are the F-1's. Each car sounds as the F-1 does. The project owner must drive each car.
-- The Go Kart does not complete a lap of Bay Bridge before the time limit of the game ends the race (autopilot: 5,486 frames, top speed 153). A slow car needs a longer time limit.
 - A new car has 750 to 1,100 polygon records. The arcade car has 386. The effect on the frame rate is not measured.
 - No person used the Car row of the menu yet. The tests set the `car` setting in the settings file.
 

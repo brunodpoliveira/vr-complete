@@ -29,6 +29,7 @@ static bool driven = false;  // --drive: print the cars' hash
 static int view = -1;        // --view N: press the camera button N (0 to 3) at the start of the race
 static int car = 0;          // --car N: the player's car is car N of the pack's car directory (docs/ROADMAP.md, M7)
 static float performance = 0;   // --performance X: a study of M7: the player's performance number (car record +3C and +48)
+static const char *ram_dump = nullptr;
 static bool damage_log = false;
 static uint32_t damage_seen[7] = {};
 static int swerve_at = -1;   // VR_TEST_SWERVE=N: from race frame N the wheel is at full lock (to make a crash)
@@ -173,6 +174,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	pilot_state pilot_data;
 	const bool pilot_debug = getenv("VR_PILOT_DEBUG") != nullptr;
 	damage_log = getenv("VR_LOG_DAMAGE") != nullptr;
+	ram_dump = getenv("VR_RAM_DUMP");
 	if (const char *e = getenv("VR_TEST_SWERVE")) swerve_at = atoi(e);
 	if (const char *e = getenv("VR_PILOT_CAUTION")) pilot_caution = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_GAIN")) pilot_gain = float(atof(e));
@@ -230,6 +232,15 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			if (reference->work_ram() != m.work_ram() || reference->nvram() != m.nvram() || reference->nvram_extra() != m.nvram_extra()) {
 				fprintf(stderr, "%s frame %d: the native code and the interpreter differ\n", names[size_t(course)].c_str(), frame);
 				ok = false;
+			}
+		}
+		if (ram_dump && m.work_ram()[0x1138] == 0x14 && racing % 20 == 0 && racing >= 200 && racing < 1000) {
+			// VR_RAM_DUMP=folder (a study): the work RAM and the battery RAM on each 20th race frame from 200 to 980
+			const std::string path = std::string(ram_dump) + "/ram-" + std::to_string(racing) + ".bin";
+			if (FILE *f = fopen(path.c_str(), "wb")) {
+				fwrite(m.work_ram().data(), 1, m.work_ram().size(), f);
+				fwrite(m.nvram().data(), 1, m.nvram().size(), f);
+				fclose(f);
 			}
 		}
 		if (m.work_ram()[0x1138] == 0x10) selecting++;

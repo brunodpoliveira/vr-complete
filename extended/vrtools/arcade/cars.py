@@ -86,6 +86,27 @@ GRIP_SITE_BYTES = bytes.fromhex("845274bc34f440000000")
 GRIP_CELL = 0x411FE8                # in the runtime's battery RAM, after the six handling cells: the chosen car's grip change
 GRIP_ROUTINE = 0x322FA0             # in the car directory's block
 PLAYER_POINTER = 0x501320           # the player's car record
+# The race clock (docs/OPTION-B.md, "Race clock"). The game takes one from the time left (TIME_LEFT) on each of its steps
+# in a single race (CLOCK_SITE: `dec.w 50116C[PC]`), and its tables of start time and checkpoint time are made for the F-1.
+# A car that is much slower than the F-1 cannot complete a lap in that time. For such a car the pack skips a share of the
+# steps: CLOCK_CELL holds the share in 1/256 (the runtime sets it), and CLOCK_SUM in the same RAM is the routine's own sum.
+# The share comes from the car's top speed against the arcade car's (HANDLING): none down to CLOCK_FULL of the arcade's.
+CLOCK_SITE = 0xFE47C1
+CLOCK_SITE_BYTES = bytes.fromhex("d4f2abc951ff")
+TIME_LEFT = 0x50116C
+CLOCK_CELL = 0x411FEC               # in the runtime's battery RAM: the share of the clock's steps to skip, in 1/256
+CLOCK_SUM = 0x411FC8                # the routine's sum of shares: a step is skipped each time it passes 256
+CAR_CODE = 0x326000                 # a block for the cars' routines that do not fit the directory's block: after the
+CAR_CODE_BYTES = 0x400              # handling tables
+CLOCK_ROUTINE = CAR_CODE
+CLOCK_FULL = 0.9
+
+
+def clock_skip(name: str) -> int:
+    """The share of the race clock's steps that car `name` skips, in 1/256: 0 for a car as fast as CLOCK_FULL of the arcade
+    car, 128 (a clock at half speed) for a car with half of that top speed."""
+    top_speed = HANDLING[name][0] if name in HANDLING else 1.0
+    return round(256 * (1 - min(1.0, top_speed / CLOCK_FULL)))
 
 
 def arcade_tables(rs: RomSet) -> dict[str, tuple]:
@@ -354,8 +375,10 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     off = CAR_DIRECTORY - V60_PROGRAM
     if len(rs.program) < off + CAR_DIRECTORY_BYTES:
         raise PatchError("the cars need the program ROM's second megabyte (RomSet.with_room(program=True))")
-    if any(b != 0xFF for b in rs.program[off:off + CAR_DIRECTORY_BYTES + HANDLING_BYTES]):
-        raise PatchError(f"the car directory's block at {CAR_DIRECTORY:#x} is not erased")
+    if HANDLING_AT + HANDLING_BYTES != CAR_CODE or len(rs.program) < CAR_CODE - V60_PROGRAM + CAR_CODE_BYTES:
+        raise PatchError("the cars' blocks are not one after the other in the program ROM's second megabyte")
+    if any(b != 0xFF for b in rs.program[off:off + CAR_DIRECTORY_BYTES + HANDLING_BYTES + CAR_CODE_BYTES]):
+        raise PatchError(f"the cars' blocks from {CAR_DIRECTORY:#x} are not erased")
     if HANDLING_CAR_BYTES * len(sources) > HANDLING_BYTES:
         raise PatchError(f"the handling tables of {len(sources)} cars do not fit their block")
     handling = bytearray()
@@ -425,7 +448,7 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
             drive = HANDLING_AT + len(handling)
             handling += handling_tables(rs, *HANDLING[name])
         block += (name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table)
-                  + struct.pack("<5I", *rival) + struct.pack("<Ii", drive, GRIP.get(name, 0)))
+                  + struct.pack("<5I", *rival) + struct.pack("<IhH", drive, GRIP.get(name, 0), clock_skip(name)))
         lines.append(f"car {k + 1} {name} ({origin}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
                      f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
                      f"({seat_size} bytes){rival_note}, wheels at "
@@ -468,10 +491,27 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     b.raw(GRIP_SITE_BYTES[3:])
     b.emit("rsr")
     grip_routine = b.bytes()
+    # The race clock: the site's own step, or no step when the sum of shares passes 256. The site's next branch (`blt`: the
+    # time is over) reads the flags: after a skipped step they are those of the time left against 0.
+    b = Block(CLOCK_ROUTINE)
+    b.emit("cmp.w imm,abs", 0xFFFFFFFF, CLOCK_CELL)
+    b.branch("be", "step")
+    b.emit("add.w abs,abs", CLOCK_CELL, CLOCK_SUM)
+    b.emit("cmp.w imm,abs", 256, CLOCK_SUM)
+    b.branch("blt", "step")
+    b.emit("sub.w imm,abs", 256, CLOCK_SUM)
+    b.emit("cmp.w imm,abs", 0, TIME_LEFT)
+    b.emit("rsr")
+    b.label("step")
+    b.raw(b"\xd4\xf3" + struct.pack("<I", TIME_LEFT))               # dec.w TIME_LEFT (the absolute form of the site's)
+    b.emit("rsr")
+    clock_routine = b.bytes()
     if (len(image) > WHEEL_ROUTINE - CAR_DIRECTORY or len(routine) > WHEEL_SCALE_ROUTINE - WHEEL_ROUTINE
             or len(scale_routine) > GRIP_ROUTINE - WHEEL_SCALE_ROUTINE
             or GRIP_ROUTINE + len(grip_routine) > CAR_DIRECTORY + CAR_DIRECTORY_BYTES):
         raise PatchError(f"the car directory ({len(image)} bytes) and its routines do not fit their block")
+    if len(clock_routine) > CAR_CODE_BYTES:
+        raise PatchError(f"the cars' routines ({len(clock_routine)} bytes) do not fit their block")
     image += b"\xff" * (WHEEL_ROUTINE - CAR_DIRECTORY - len(image)) + routine
     image += b"\xff" * (WHEEL_SCALE_ROUTINE - CAR_DIRECTORY - len(image)) + scale_routine
     image += b"\xff" * (GRIP_ROUTINE - CAR_DIRECTORY - len(image)) + grip_routine
@@ -480,6 +520,7 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     prog = bytearray(out.program)
     prog[off:off + len(image)] = image
     prog[HANDLING_AT - V60_PROGRAM:HANDLING_AT - V60_PROGRAM + len(handling)] = handling
+    prog[CAR_CODE - V60_PROGRAM:CAR_CODE - V60_PROGRAM + len(clock_routine)] = clock_routine
     object.__setattr__(out, "program", bytes(prog))
     patch_handling_sites(out)
     site = Block(WHEEL_SITE)
@@ -496,4 +537,9 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     site = Block(GRIP_SITE)
     site.emit("jsr abs", GRIP_ROUTINE)
     patch_span(out, GRIP_SITE, site.bytes(), len(GRIP_SITE_BYTES))
+    if out.boot[CLOCK_SITE - V60_BOOT:CLOCK_SITE - V60_BOOT + len(CLOCK_SITE_BYTES)] != CLOCK_SITE_BYTES:
+        raise PatchError(f"the race clock's code at {CLOCK_SITE:#x} is not the arcade's")
+    site = Block(CLOCK_SITE)
+    site.emit("jsr abs", CLOCK_ROUTINE)
+    patch_span(out, CLOCK_SITE, site.bytes(), len(CLOCK_SITE_BYTES))
     return out, lines
