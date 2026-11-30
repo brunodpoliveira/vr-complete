@@ -15,6 +15,8 @@ extern const romset::definition &COURSE_PACK;
 // The courses a pack (or an Extended set) offers, in the order of its wheel; empty for the arcade set.
 std::vector<std::string> course_pack_names(const model1::regions &regions);
 std::vector<std::string> course_pack_names(const std::vector<uint8_t> &maincpu);   // (a running machine's program_rom())
+// The menu entries of a pack's set, with its hidden entries (10 to 15); 0 for the arcade set.
+size_t pack_set_entries(const std::vector<uint8_t> &maincpu);
 
 inline constexpr uint32_t EXTENDED_BOOT_4 = 0x8678f78d, EXTENDED_BOOT_5 = 0x4aecba14;
 

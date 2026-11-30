@@ -87,6 +87,15 @@ test-vr-pack-native: $(BIN)/vr_course_choice_test
 	python3 tests/games/vr/pack_map_test.py
 	$(BIN)/vr_course_choice_test "$(VR_PACK_DIR)" --strict --lockstep
 .PHONY: test-vr-course-choice test-vr-pack-native
+# Linked play on a course pack (docs/ROADMAP.md, M10): two cabinets, the master's wheel on a course of the pack.
+$(OBJ)/tests/games/vr/pack_link_test.o: CXXFLAGS += $(SDL_CFLAGS)
+$(BIN)/vr_pack_link_test: $(OBJ)/tests/games/vr/pack_link_test.o $(OBJ)/src/games/vr/romset.o $(call objs,$(ROMSET)) $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+test-vr-pack-link: $(BIN)/vr_pack_link_test
+	@test -n "$(VR_PACK_DIR)" || { echo "Set VR_PACK_DIR to a built course pack's folder" >&2; exit 1; }
+	$(BIN)/vr_pack_link_test "$(VR_PACK_DIR)"
+.PHONY: test-vr-pack-link
 
 $(BIN)/vr_link_test: $(OBJ)/tests/games/vr/link_test.o $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
 	@mkdir -p $(dir $@)

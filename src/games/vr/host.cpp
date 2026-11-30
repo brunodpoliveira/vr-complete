@@ -125,8 +125,9 @@ public:
 		steering_frame = frame;
 		// The same integer km/h telemetry used by the qualifying driver.
 		const float speed = float(machine.read32(0x400d14));
+		// (docs/ROADMAP.md, M10: on a course pack the cursor has one position for each course of its wheel)
 		return menu_wheel.update(entering_initials ? screen::initials : selecting_course ? screen::course : screen::none,
-			low, high, value, standard_steering, speed, seconds);
+			low, high, value, standard_steering, speed, seconds, int(courses.size()), pack_total);
 	}
 
 	std::vector<std::string> variant_courses(const std::vector<uint8_t> &program) const override { return course_pack_names(program); }
@@ -230,6 +231,7 @@ public:
 		set_extended_draw_distance(context.machine, extended);
 		set_lod(context.machine, lod);
 		courses = course_pack_names(context.machine.program_rom());
+		pack_total = int(pack_set_entries(context.machine.program_rom()));
 		cars = pack_cars(context.machine.program_rom());
 		apply_car();
 		apply_course_choice();
@@ -593,6 +595,7 @@ public:
 
 private:
 	menu_steering menu_wheel;
+	int pack_total = 0;   // the menu entries of the pack's set, with its hidden entries (0: the arcade set)
 	std::optional<uint64_t> steering_frame;
 	bool apply_settings()
 	{

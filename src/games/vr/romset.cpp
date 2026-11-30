@@ -163,6 +163,8 @@ const romset::definition PACK = {
 
 const romset::definition &COURSE_PACK = PACK;
 
+size_t pack_set_entries(const std::vector<uint8_t> &maincpu) { return pack_entries(maincpu); }
+
 std::vector<std::string> course_pack_names(const model1::regions &regions)
 {
 	return course_pack_names(regions.maincpu);

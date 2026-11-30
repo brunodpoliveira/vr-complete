@@ -409,9 +409,27 @@ Limits of this version:
 
 A limit that the picture shows: the shadow of a new car is the shadow of the F-1.
 
-### Linked play on the new courses (M10): a first check
+### Linked play on the new courses (M10)
 
-Not started as a milestone. A first check on 2026-11-30:
+Started 2026-11-30. The steps, each with its gate:
+
+| Step | Work | Gate | State |
+| --- | --- | --- | --- |
+| 1 | A test with two linked cabinets on a course pack (`tests/games/vr/pack_link_test.cpp`) | It shows which course each cabinet loads | Done 2026-11-30 |
+| 2 | The Left and Right cursor of the wheel screen has one position for each course of a pack | The cursor part of the test: each course selected, on the four packs | Tests passed 2026-11-30 |
+| 3 | The course vote of a linked race counts the menu entries of the pack, not the three arcade courses | The linked part of the test: the two cabinets race the course of the master's wheel | Not started |
+| 4 | The pack's native map has the routines of linked play | No interpreter call in a linked race on a pack | Not started |
+| 5 | A full linked race on a new course, in rain too, and play on a LAN | The project owner plays a linked race | Not started |
+
+Step 1, what the test shows (2026-11-30):
+
+- In a linked race each cabinet sends the data index of its choice (0 to 2, the arcade course that hosts the choice) in byte 10A of its link packet (FC273B). The game counts these as votes in three counters at 5019C2 (FE3FC0). The data index with the most votes wins (FE3EBB), and the game then sets the menu entry from a table of three (FE3F66).
+- So a linked race on a pack always loads one of the three arcade courses. With the master's wheel on Alpine and the second wheel at its centre, the two cabinets raced Bay Bridge. The two cabinets had the same course, and each one had the car of the other at the places that the other sent, in each of 600 race frames.
+- A linked race on a pack makes 650 to 1,200 calls to the interpreter: the native map of a pack does not have the routines of linked play.
+
+Step 2, the cursor (report 13 of the project owner): on the wheel screen the program changes Left and Right into a cursor, because the game reads the wheel as a place. The cursor had 3 places, for the 3 arcade courses, so a player reached only 3 courses of a pack: entries 7, 10 and 13 of 15. The cursor now has one place for each course of the wheel, at the middle of the band of that course (`menu_steering::pack_wheel` in `src/games/vr/controls.h`). The test taps Right to the last course and Left to the first course: each tap selects the next course, on the packs with 15, 13, 10 and 6 courses on the wheel. The arcade wheel is as before (`vr_profile_test` passes).
+
+A first check on 2026-11-30, before the milestone started:
 
 - Split screen works with the unified pack in a hidden run (`--split-screen`, key events for the two Start keys). The second player joined, the two cabinets went from the course selection to the grid and to the race, and each of the 4,400 link exchanges had its answer (`study/pictures/32`).
 - In linked play the players choose the course with the wheel. The Course row of the menu, the cars, the championship and RELODY are for a single race only.
@@ -564,7 +582,7 @@ The project owner played an Arcade Cup on 2026-11-30 and gave this list. His ins
 | 11 | "options screen need option to add Grand Prix length to the game" | The menu has the row Race type (Normal or Grand Prix), but only for linked races: its help text says that solo races do not change. | New work |
 | 12 | Stretch goal: "finally add a pitstop to bay bridge, so that it'll work properly on gp mode" | The arcade Bay Bridge has no pit stop (the build report of each pack says "no pit" for it). | Stretch goal |
 | 12.1 | "or disable tire wear in tracks with no pitstop" | The tyre wear code is not studied. The damage code of the Grand Prix mode is in `docs/OPTION-B.md`. | Stretch goal |
-| 13 | On the course wheel, "it's impossible to select the tracks on either side". The first track and the last track of the list cannot be selected. His guess: the tracks are destroyed and built again as he scrolls. | Confirmed in the code, with a different cause and a larger effect. On the course screen the program changes Left and Right into a cursor with 3 positions, the 3 courses of the arcade wheel (`menu_steering` in `src/games/vr/controls.h`). A small program with that class prints 3 wheel values: 128, 168 and 190. The wheel of a pack has one band for each entry. With 13 entries those values are entries 6, 9 and 11 (Metropolis, Surfers Road, Mountain). With 15 entries they are entries 7, 10 and 13. So the player can select only 3 courses by hand on that screen, and no course to the left of the middle. The Course row of the menu can select each course, because the program then holds the wheel on the band of that course. Not tested in the game itself: the test switch for keys cannot hold a steering key. | A fault |
+| 13 | On the course wheel, "it's impossible to select the tracks on either side". The first track and the last track of the list cannot be selected. His guess: the tracks are destroyed and built again as he scrolls. | Confirmed in the code, with a different cause and a larger effect. On the course screen the program changes Left and Right into a cursor with 3 positions, the 3 courses of the arcade wheel (`menu_steering` in `src/games/vr/controls.h`). A small program with that class prints 3 wheel values: 128, 168 and 190. The wheel of a pack has one band for each entry. With 13 entries those values are entries 6, 9 and 11 (Metropolis, Surfers Road, Mountain). With 15 entries they are entries 7, 10 and 13. So the player can select only 3 courses by hand on that screen, and no course to the left of the middle. The Course row of the menu can select each course, because the program then holds the wheel on the band of that course. Not tested in the game itself: the test switch for keys cannot hold a steering key. | Corrected 2026-11-30 (see M10): the cursor has one position for each course of the wheel |
 | 13.1 | His question: because the middle slot is always the selected one, are all tracks tagged as the medium track, with the medium jingle at the start? | No, the slot does not decide it. Each directory entry has its own start jingle (`CourseEntry10.music`), and the builder takes it from the host course of the entry. In the pack with 15 courses, 8 courses have the jingle of Bay Bridge (Medium): Bay Bridge, Amazon Falls, Pacific Coast, Surfers Oval, Surfers Road, Island, Beltway, Sand Park. 5 have the jingle of Acropolis (Expert): Acropolis, Diablo Canyon, Metropolis, Mountain, Highland. 2 have the jingle of Big Forest (Beginner): Big Forest, Alpine. So he hears the Medium jingle on most courses, and the cause is the host course. The words BEGINNER, MEDIUM and EXPERT below the wheel belong to the three slots of the screen, not to the courses. Read from the directory data, not heard in the game. | To refine: a jingle for each course by its level |
 
 Seen in his screenshot of the result screen on Bay Bridge, and not in his list: large brown letters lie across the picture, as one stretched object. The cause is not known.
