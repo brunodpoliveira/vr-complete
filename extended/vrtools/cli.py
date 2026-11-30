@@ -280,7 +280,8 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                 from vrtools.arcade import cars
                 from vrtools.ps2.disc import Ps2Disc
                 print("progress: adding the cars", flush=True)
-                patched, car_lines = cars.install_ps2_cars(patched, Ps2Disc(ps2))
+                from vrtools.arcade.tencourse import _disc
+                patched, car_lines = cars.install_cars(patched, Ps2Disc(ps2), _disc(saturn) if saturn is not None else None)
         except (PatchError, ConvertError, packs.PackError, Ps2ReadError, IsoError) as e:      # a course that does not fit, or the
             print(f"build failed: {e}")                                                     # disc's files not as this build reads
             return 2

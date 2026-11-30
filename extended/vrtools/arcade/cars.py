@@ -114,6 +114,54 @@ def ps2_car_quads(disc, car: int, name: str | None = None) -> list[WorldQuad]:
     return quads
 
 
+# The Saturn version's cars (docs/ROADMAP.md, M7 step 7). A car file of VRSRCDIR/CARS0000 starts with a table of pointers into the
+# Saturn's RAM, where the file is loaded at SATURN_CAR_BASE: 16 wheel meshes (four wheels, four levels of detail each), then
+# four body meshes (the levels of detail), then pictures. A mesh is as a course file's (`saturn.course._decode_mesh`): a face
+# has its own RGB555 colour. The program file VRSRCDIR/VRCODELO has the wheel places of the six cars at SATURN_WHEELS: for
+# each car the two rear wheels, then the two front ones (x, y, z as 16.16 fixed point). The front of a Saturn car is at +z, as
+# the arcade car's: a first version took it at -z, and each car showed its front to the chase camera.
+SATURN_CAR_BASE = 0x06078400
+SATURN_BODY_POINTER = 16
+SATURN_WHEELS = 0x18EF0
+SATURN_SCALE = 11.7                 # arcade units for a Saturn unit, as the courses' (convert.geometry.SCALE)
+# (the file, its row in SATURN_WHEELS, the name). The Saturn's Formula 1 is the arcade car again and is left out.
+SATURN_CARS = (("GOCART00", 2, "GO KART"), ("FORM160A", 1, "F-160"), ("COUPE000", 3, "SATURN COUPE"), ("GTP00000", 4, "GTP"))
+ARCADE_AXLES = (1.40, -1.47)        # the arcade car's front and rear wheel places along z (WHEEL_TABLE)
+
+
+def _saturn_shift(disc, row: int) -> tuple[float, list[tuple[float, float, float]]]:
+    """For the Saturn car of wheel table row `row`: the shift along z that puts the middle of its two axles where the
+    arcade car has its own, and its four wheel places in the Saturn's frame, scaled."""
+    data = disc.read("VRSRCDIR/VRCODELO")
+    raw = struct.unpack_from(">12i", data, SATURN_WHEELS + 48 * row)
+    places = [tuple(v / 65536 * SATURN_SCALE for v in raw[3 * k:3 * k + 3]) for k in range(4)]
+    middle = (places[0][2] + places[2][2]) / 2
+    return sum(ARCADE_AXLES) / 2 - middle, places
+
+
+def saturn_wheel_places(disc, row: int) -> tuple[tuple[float, float, float], ...]:
+    """The four wheel places of a Saturn car in the arcade car's frame and the arcade table's order, at the arcade wheel's
+    axle heights."""
+    shift, places = _saturn_shift(disc, row)
+    rear, front = places[0], places[2]
+    return ((-abs(front[0]), WHEEL_HEIGHTS[0], front[2] + shift), (abs(front[0]), WHEEL_HEIGHTS[0], front[2] + shift),
+            (-abs(rear[0]), WHEEL_HEIGHTS[1], rear[2] + shift), (abs(rear[0]), WHEEL_HEIGHTS[1], rear[2] + shift))
+
+
+def saturn_car_quads(disc, file: str, row: int) -> list[WorldQuad]:
+    """The body of a Saturn car (its most detailed mesh) as coloured faces in the arcade car's frame."""
+    from vrtools.convert.geometry import rgb555
+    from vrtools.saturn.course import _decode_mesh
+    data = disc.read(f"VRSRCDIR/CARS0000/{file}")
+    pointer = struct.unpack_from(">I", data, 4 * SATURN_BODY_POINTER)[0]
+    if not SATURN_CAR_BASE <= pointer < SATURN_CAR_BASE + len(data):
+        raise PatchError(f"Saturn car {file}: its body pointer {pointer:#x} is not in the file")
+    mesh = _decode_mesh(data, SATURN_BODY_POINTER, pointer - SATURN_CAR_BASE, len(data))
+    shift, _ = _saturn_shift(disc, row)
+    at = lambda v: (v[0] * SATURN_SCALE, v[1] * SATURN_SCALE, v[2] * SATURN_SCALE + shift)
+    return [WorldQuad(tuple(at(mesh.vertices[i]) for i in f.vertex_ids), rgb555(f.colour)) for f in mesh.faces]
+
+
 def decode_directory(rs: RomSet) -> list[dict]:
     """The cars of the set's directory (empty when it has none): name, pointers (five), row."""
     off = CAR_DIRECTORY - V60_PROGRAM
@@ -130,9 +178,19 @@ def decode_directory(rs: RomSet) -> list[dict]:
     return out
 
 
-def install_ps2_cars(rs: RomSet, disc) -> tuple[RomSet, list[str]]:
-    """The four other PS2 cars into `rs` (a set with the program ROM's second megabyte), and the car directory. Returns the
-    set and one report line for each car."""
+def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, list[str]]:
+    """The four other PS2 cars (from `ps2_disc`, a `ps2.disc.Ps2Disc`) and the Saturn's cars (from `saturn_disc`, a
+    `saturn.iso.Iso2352`) into `rs` (a set with the program ROM's second megabyte), and the car directory. Returns the set and
+    one report line for each car."""
+    sources = []                                         # (name, where from, its faces, its wheel places)
+    if ps2_disc is not None:
+        sources += [(name, f"PS2 car {car}", (lambda car=car: ps2_car_quads(ps2_disc, car)),
+                     (lambda car=car: ps2_wheel_places(ps2_disc, car))) for car, name in PS2_CARS]
+    if saturn_disc is not None:
+        sources += [(name, f"Saturn {file}", (lambda file=file, row=row: saturn_car_quads(saturn_disc, file, row)),
+                     (lambda row=row: saturn_wheel_places(saturn_disc, row))) for file, row, name in SATURN_CARS]
+    if not sources:
+        return rs, []
     off = CAR_DIRECTORY - V60_PROGRAM
     if len(rs.program) < off + CAR_DIRECTORY_BYTES:
         raise PatchError("the cars need the program ROM's second megabyte (RomSet.with_room(program=True))")
@@ -141,15 +199,15 @@ def install_ps2_cars(rs: RomSet, disc) -> tuple[RomSet, list[str]]:
     out = dataclasses.replace(rs)
     pal = C.palette_from_rom(rs, 0)
     row0 = [struct.unpack_from("<4I", rs.program, PLAYER_ROW - V60_PROGRAM + 16 * k) for k in range(ROW_RECORDS)]
-    block = bytearray(MAGIC + struct.pack("<II", len(PS2_CARS), 0))
-    rows_at = CAR_DIRECTORY + 16 + ENTRY_BYTES * len(PS2_CARS)
-    wheels_at = rows_at + 2 * 16 * ROW_RECORDS * len(PS2_CARS)
+    block = bytearray(MAGIC + struct.pack("<II", len(sources), 0))
+    rows_at = CAR_DIRECTORY + 16 + ENTRY_BYTES * len(sources)
+    wheels_at = rows_at + 2 * 16 * ROW_RECORDS * len(sources)
     cockpit0 = [struct.unpack_from("<4I", rs.program, COCKPIT_ROW - V60_PROGRAM + 16 * k) for k in range(ROW_RECORDS)]
     rows, tables = bytearray(), bytearray()
     if rs.boot[WHEEL_SITE - V60_BOOT:WHEEL_SITE - V60_BOOT + len(WHEEL_SITE_BYTES)] != WHEEL_SITE_BYTES:
         raise PatchError(f"the wheel table's site at {WHEEL_SITE:#x} is not the arcade's")
     lines = []
-    for k, (car, name) in enumerate(PS2_CARS):
+    for k, (name, origin, faces_of, places_of) in enumerate(sources):
         def write_object(quads):
             """The faces as one object in free polygon ROM, with their colour entries: its record (word, colours, count, 0)."""
             need = len({q.rgb for q in quads}) + 8
@@ -163,11 +221,14 @@ def install_ps2_cars(rs: RomSet, disc) -> tuple[RomSet, list[str]]:
             alloc = Allocator(poly_free_runs(out))
             word = write_polygons(out, blob, alloc.alloc(len(blob), align=4, unit="bytes"))
             return (word, tex, layout.record_count, 0), len(blob), len(words)
-        quads = ps2_car_quads(disc, car)
+        quads = faces_of()
         body, size, colour_count = write_object(quads)
         word, tex = body[0], body[1]
-        front = [q for q in quads if all(p[2] >= COCKPIT_FRONT and p[1] <= COCKPIT_TOP for p in q.p)]
-        if len(front) < 8:
+        for top in (COCKPIT_TOP, COCKPIT_TOP + 0.15, COCKPIT_TOP + 0.3, COCKPIT_TOP + 0.45):       # (a car with few faces: a
+            front = [q for q in quads if all(p[2] >= COCKPIT_FRONT and p[1] <= top for p in q.p)]    # higher line, in steps)
+            if len(front) >= 8:
+                break
+        else:
             raise PatchError(f"car {name}: its body has no front part for the cockpit camera ({len(front)} faces)")
         seat, seat_size, _ = write_object(front)
         row = rows_at + len(rows)
@@ -177,11 +238,11 @@ def install_ps2_cars(rs: RomSet, disc) -> tuple[RomSet, list[str]]:
         for i, rec in enumerate(cockpit0):                                   # the first record: what the cockpit camera draws
             rows += struct.pack("<4I", *(seat if i == 0 else rec if rec[2] <= 8 else body))
         pointers = (row, row, cockpit, row, row + 0x20)
-        places = ps2_wheel_places(disc, car)
+        places = places_of()
         table = wheels_at + len(tables)
         tables += b"".join(struct.pack("<3f", *p) for p in places)
         block += name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table) + bytes(4)
-        lines.append(f"car {k + 1} {name} (PS2 car {car}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
+        lines.append(f"car {k + 1} {name} ({origin}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
                      f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
                      f"({seat_size} bytes), wheels at "
                      + ", ".join(f"({p[0]:+.2f}, {p[2]:+.2f})" for p in places[1::2]))

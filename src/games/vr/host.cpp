@@ -309,7 +309,7 @@ private:
 				} });
 			if (!cars.empty())
 				items.push_back({ "Car",
-					"Your car. The F-1 is the arcade car. The other cars come from the PS2 disc: for now they change the look of "
+					"Your car. The F-1 is the arcade car. The other cars come from the PS2 disc and the Saturn disc: for now they change the look of "
 					"your car in the chase cameras, and they drive as the F-1 does.",
 					[this] { return car_index() ? cars[size_t(car_index() - 1)] : std::string("F-1"); },
 					[this](int d) {
