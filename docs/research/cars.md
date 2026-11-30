@@ -51,6 +51,8 @@ A lead for real numbers: a ROM editor by Tony Hedstrom (`https://www.romhacking.
 
 Not found: top speed and gear count of the Stock and the Prototype, and each grip, brake or weight number.
 
+Since 2026-11-30 the project owner has the 32X ROM (the Japanese release, title "V.R.DX", serial GX5001, 3 MB). It is the only source of the Stock car. Its two own courses are Highland and Sand Park. The ROM holds the numbers of each car, so milestone M13 can read them.
+
 ## 3. The PS2 version (V.R. Virtua Racing FlatOut, 2004)
 
 All rows are class b, from a Japanese wiki and an FAQ, as [excerpt].

@@ -52,13 +52,14 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M4 | The builder is faster and has no Python install. One process for each course, a cache for each course, and a packed builder. | Done for Linux and Windows, see below | |
 | M5 | No interpreter fallback. A pack has a second map for the recompiler, and the strict lockstep test passes on each course. | Done, see below | |
 | M6a | One course list. The Game menu offers the courses of each built pack. A course of another pack changes the pack and starts the race. | Done, see below | |
-| M6b | One unified pack with all 13 courses (3 arcade, 7 Saturn, 3 PS2). In progress. See "The unified pack". | In progress | 10 to 15 |
+| M6b | One unified pack with all 13 courses (3 arcade, 7 Saturn, 3 PS2). In progress, in 8 steps. See "The unified pack". | In progress | 15 to 25 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. | | 15 to 25 |
 | M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses M6a to change the pack between two races. | | 8 to 12 |
 | M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. | | 13 to 15 |
 | M10 | Linked play on the new courses (split screen and LAN). | | 10 to 20 |
 | M11 | Custom tracks: an importer from a model file and a line file. | | 10 to 15 |
 | M12 | RELODY level 2: the opponent routine in C++. This is the first real piece of option B. | | 15 to 30 |
+| M13 | The 32X version (Virtua Racing Deluxe): a reader for its ROM, the Stock car, and its two own courses, Highland and Sand Park. The unified pack then has 15 courses. | | 15 to 25 |
 
 ### M1: what is done
 
@@ -163,7 +164,24 @@ The two packs exist because MAME fixes each ROM size. This program does not have
 
 The cars (M7) need the larger polygon ROM from this list, but not the other points.
 
-The fixed counts are in the builder: `ENTRIES = 10` (`directory.py`), `NEW_COURSES = 7` (`tencourse.py`), banks 1 to 3 (`directory.py`), three ROM regions (`romset.py`), and the best-time tables (`ranking.py`). A 16-entry wheel is not practical. M3 must be done first, so the menu selects the course.
+The code study of 2026-11-30 is `docs/research/unified-pack-inventory.md`. It raised the estimate from 10 to 15 days to 15 to 25 days: seven limits do not come from the ROM size (the colour table, the select screen characters, the battery RAM, the TGP address reach, the wheel band width, the attract group size, the fixed weather blocks).
+
+Design the unified pack for 15 entries, not 13. The 32X version has two courses that no other version has (M13), and the 16 TGP course slots hold 15 courses.
+
+The steps, each with its gate:
+
+| Step | Work | Gate | State |
+| --- | --- | --- | --- |
+| 1 | Larger polygon ROM: the part above 16 MB in `vrx-polygons.bin`, loaded by the program | The PS2 courses give the same race with their scenery above 16 MB | Done 2026-11-30 |
+| 2 | An identity test for the PS2 pack | The test passes on the pack of today | |
+| 3 | The counts (entries, new courses, bands, ranking ids) as a value of each pack | The two identity tests | |
+| 4 | New regions in the ROM set class: a program extension, banks 4 to 7, a longer TGP data ROM | A course runs from each new region | |
+| 5 | Per-course blocks, pictures and panels in the program extension. The host from the template. | The two identity tests, and a test pack with one course in the new regions | |
+| 6 | Rankings for 13 entries, with a new mark in the battery RAM | Best times stay after a restart, for each course and direction | |
+| 7 | The wheel or the menu for 13 entries, and the weather for 13 entries | The course choice test on each of the 13 courses, dry and rain, both directions | |
+| 8 | One build path for a mixed pack, then the unified pack | The strict lockstep test on the unified pack | |
+
+The test of step 1: a PS2 pack with each new polygon above 16 MB (`VR_POLY_BYTES=0x2000000 VR_POLY_ONLY_EXTENSION=1`, 3.6 MB in the extension file). The eight polygon files of the board stay equal to the arcade set. The strict lockstep test passes on its 14 races. A grid picture of each PS2 course differs from the normal pack by fewer pixels than two runs of the same pack. A normal build does not use the extension yet.
 
 ## Rules for this repository
 

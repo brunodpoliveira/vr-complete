@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import struct
 from dataclasses import dataclass, field
 
 from vrtools.arcade.colours import TABLE_BASE, TABLE_ENTRIES, TILE_RECORD_ROM
 from vrtools.arcade.course import PIT_ENTRY_TABLE, RECORD_SIZE, TILE_TABLE
 from vrtools.arcade.polyrom import ObjectLayout
-from vrtools.arcade.romset import V60_BOOT, V60_PROGRAM, RomSet
+from vrtools.arcade.romset import POLY_BOARD_BYTES, V60_BOOT, V60_PROGRAM, RomSet
 
 # the erased (0xFF) tail of every 2 MB chip of the 16 MB polygon ROM, up to its chip boundary (bytes): unused padding
 # (Phase 1 listed the two largest; Phase 18 takes all seven for the Saturn's scenery layers)
 POLY_HOLES = [(0x2A7CA0, 0x158360), (0x5E440C, 0x1BBF4), (0x76F280, 0x90D80), (0x9D9290, 0x26D70), (0xBB2770, 0x4D890), (0xDEA914, 0x156EC), (0xEE2A9C, 0x11D564)]
-POLY_ROM_WORDS = 0x400000
+# vr-complete (docs/ROADMAP.md, M6b): the address format's limit (bit 23 of a word address is polygon RAM), not the board's
+# 0x400000 words: a set made longer with `RomSet.with_room` has objects past the board's 16 MB (`poly_free_runs`)
+POLY_ROM_WORDS = 0x800000
 
 
 class PatchError(Exception):
@@ -60,7 +63,11 @@ def poly_free_runs(rs: RomSet, min_bytes: int = 64) -> list[tuple[int, int]]:
     second course's scenery lands after the first's."""
     runs = []
     poly = rs.polygons
-    for start, size in POLY_HOLES:
+    # vr-complete (M6b): past the board's ROM the set is one run, from the end of what is written there. With
+    # VR_POLY_ONLY_EXTENSION=1 (a test) it is the only room, so every new object goes past the board's 16 MB.
+    board = min(len(poly), POLY_BOARD_BYTES)
+    holes = [] if len(poly) > board and os.environ.get("VR_POLY_ONLY_EXTENSION") == "1" else POLY_HOLES
+    for start, size in holes:
         run = None
         for i in range(start, start + size + 1):
             erased = i < start + size and poly[i] == 0xFF
@@ -71,6 +78,10 @@ def poly_free_runs(rs: RomSet, min_bytes: int = 64) -> list[tuple[int, int]]:
                 if i - a >= min_bytes:
                     runs.append((a, i - a))
                 run = None
+    if len(poly) > board:
+        a = board + (len(poly[board:].rstrip(b"\xff")) + 3) // 4 * 4
+        if len(poly) - a >= min_bytes:
+            runs.append((a, len(poly) - a))
     return runs
 
 

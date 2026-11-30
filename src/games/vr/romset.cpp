@@ -128,9 +128,15 @@ bool validate_pack(const model1::regions &regions, std::string &error)
 	return true;
 }
 
+// The pack's ROM past the board's sizes (docs/ROADMAP.md, M6b; extended/vrtools/arcade/romset.py):
+// the polygon ROM's part past 16 MB (a word address reaches 32 MB; bit 23 is polygon RAM).
+constexpr extension PACK_EXTENSIONS[] = {
+	{ "vrx-polygons.bin", POLYGONS, 0x1000000, 0x2000000 },
+};
+
 const romset::definition PACK = {
 	ID, "vr.zip", "vr", "Virtua Racing course pack", regions(), PACK_ROMS,
-	0, nullptr, true, false, nullptr, nullptr, validate_pack
+	0, nullptr, true, false, nullptr, nullptr, validate_pack, PACK_EXTENSIONS
 };
 
 } // namespace

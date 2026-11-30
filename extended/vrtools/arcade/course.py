@@ -94,7 +94,7 @@ LINE_COUNT = 8                              # (ptr, count) pairs in the pointer 
 COLLISION_CELLS = 128 * 128                 # halfword map, pointer in the bank's pointer block
 SURFACE_SIZE = 256                          # byte table, pointer in the pointer block
 RECORD_SIZE = 16
-POLY_ROM_WORDS = 0x400000
+POLY_ROM_WORDS = 0x800000            # vr-complete (M6b): the address format's limit, as patch.POLY_ROM_WORDS
 TEX_LIMIT = 0x100000
 
 

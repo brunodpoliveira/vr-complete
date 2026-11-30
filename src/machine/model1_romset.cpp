@@ -190,6 +190,20 @@ result load(const definition &set, const std::vector<std::string> &zips)
 		res.error += ".";
 		return res;
 	}
+	// a variant set's files past the board's ROM sizes: optional, by name
+	for (const extension &x : selected->extensions) {
+		const zip *zf = nullptr;
+		const entry *found = nullptr;
+		for (const zip &z : zs)
+			for (const entry &e : z.entries)
+				if (e.name == x.name) { zf = &z; found = &e; }
+		if (!found) continue;
+		if (!zf->read(*found, d)) { res.error = std::string("The zip's copy of ") + x.name + " is damaged."; return res; }
+		if (x.offset + d.size() > x.region_size) { res.error = std::string(x.name) + " is too large."; return res; }
+		std::vector<uint8_t> &r = regions[x.region];
+		if (r.size() < x.region_size) r.resize(x.region_size, 0xff);
+		std::copy(d.begin(), d.end(), r.begin() + ptrdiff_t(x.offset));
+	}
 	res.regions.title = set.title;
 	if (selected->save_subdirectory) res.regions.save_subdirectory = selected->save_subdirectory;
 	res.regions.maincpu = std::move(regions[MAINCPU]);

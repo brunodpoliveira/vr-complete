@@ -243,6 +243,8 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
         tuned = {p.name: p for p in apply_tune(tune_plans(name), tune)}
         plan = dataclasses.replace(plan, slots=tuple(tuned.get(getattr(p, "name", None), p) for p in plan.slots))
     rs = RomSet.from_zip(roms / "vr.zip")
+    if os.environ.get("VR_POLY_BYTES"):                              # vr-complete (M6b): a polygon ROM past the board's 16 MB
+        rs = rs.with_room(polygons=int(os.environ["VR_POLY_BYTES"], 0))
     before = tgp_budget(rs)
     try:
         patched, converted = packs.build_pack(rs, plan, ps2)

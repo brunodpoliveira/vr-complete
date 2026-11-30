@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import struct
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 PROGRAM_PAIR = ("epr-14882.14", "epr-14883.15")          # V60 0x200000, 1 MB
@@ -70,6 +70,11 @@ class RomSetError(Exception):
     pass
 
 
+# vr-complete (docs/ROADMAP.md, M6b): the board's polygon ROM, and the file a longer one's extra part goes in
+POLY_BOARD_BYTES = 0x1000000
+EXTENSION_POLYGONS = "vrx-polygons.bin"
+
+
 def _lanes2(a: bytes, b: bytes) -> bytes:
     out = bytearray(len(a) + len(b))
     out[0::2] = a
@@ -125,7 +130,7 @@ class RomSet:
             program=_lanes2(*(files[n] for n in PROGRAM_PAIR)),
             boot=b"".join(files[n] for n in BOOT_PAIR),          # ROM_LOAD, not interleaved: 0xfc0000 and 0xfe0000
             data=b"".join(_lanes2(files[a], files[b]) for a, b in DATA_PAIRS),
-            polygons=b"".join(_words32(files[a], files[b]) for a, b in POLY_PAIRS),
+            polygons=b"".join(_words32(files[a], files[b]) for a, b in POLY_PAIRS) + files.get(EXTENSION_POLYGONS, b""),
             copro_data=bytes(copro),
             tgp_program=files[TGP_PROGRAM],
             sound_program=_swap16(files[SOUND_PROGRAM]),
@@ -147,13 +152,25 @@ class RomSet:
                     problems.append(f"{name}: size {info.file_size:#x}, expected {size:#x}")
                 elif verify and info.CRC != crc:
                     problems.append(f"{name}: crc32 {info.CRC:08x}, expected {crc:08x}")
-            files = {n: z.read(infos[n].filename) for n in REQUIRED_FILES if n in infos}
+            files = {n: z.read(infos[n].filename) for n in (*REQUIRED_FILES, EXTENSION_POLYGONS) if n in infos}
         missing = [n for n in REQUIRED_FILES if n not in files]
         if missing or problems:
             raise RomSetError(f"{path}: not a good MAME 0.289 `vr` set. "
                               + (f"Missing: {', '.join(missing)}. " if missing else "")
                               + (f"Mismatched: {'; '.join(problems)}" if problems else ""))
         return cls.from_files(files)
+
+    def with_room(self, polygons: int | None = None) -> "RomSet":
+        """vr-complete (docs/ROADMAP.md, M6b): the set with a region made longer than the board's, erased (0xFF) past its end.
+        `polygons`: the polygon ROM's size in bytes (the game's addresses reach 32 MB: bit 23 of a word address is polygon
+        RAM). Only a runtime that is not bound to the board's ROM sizes loads such a set: `to_files` writes the part past the
+        board's size as a file of its own (EXTENSION_POLYGONS), which MAME ignores."""
+        out = self
+        if polygons is not None and polygons > len(self.polygons):
+            if polygons > 0x2000000 or polygons % 4:
+                raise RomSetError(f"a polygon ROM of {polygons:#x} bytes: at most 0x2000000, a multiple of 4")
+            out = replace(out, polygons=self.polygons + b"\xff" * (polygons - len(self.polygons)))
+        return out
 
     def read_v60(self, addr: int, n: int) -> bytes:
         for base, region in ((V60_PROGRAM, self.program), (V60_BOOT, self.boot), (V60_DATA, self.data)):
@@ -177,7 +194,7 @@ class RomSet:
         for i, (a, b) in enumerate(DATA_PAIRS):
             chunk = self.data[i * step:(i + 1) * step]
             files[a], files[b] = chunk[0::2], chunk[1::2]
-        step = len(self.polygons) // len(POLY_PAIRS)
+        step = POLY_BOARD_BYTES // len(POLY_PAIRS)
         for i, (a, b) in enumerate(POLY_PAIRS):
             chunk = self.polygons[i * step:(i + 1) * step]
             ra = bytearray(len(chunk) // 2); rb = bytearray(len(chunk) // 2)
@@ -187,6 +204,9 @@ class RomSet:
         for i, name in enumerate(COPRO_LANES):
             files[name] = self.copro_data[i::4]
         files[TGP_PROGRAM] = self.tgp_program
+        extra = self.polygons[POLY_BOARD_BYTES:].rstrip(b"\xff")       # vr-complete (M6b): what is past the board's 16 MB
+        if extra:
+            files[EXTENSION_POLYGONS] = extra + b"\xff" * (-len(extra) % 4)
         for name, blob in ((SOUND_PROGRAM, self.sound_program), (SOUND_PCM1, self.sound_pcm1), (SOUND_PCM2, self.sound_pcm2)):
             if blob is not None:
                 files[name] = _swap16(blob) if name == SOUND_PROGRAM else blob

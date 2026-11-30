@@ -30,6 +30,9 @@ struct rom
 };
 
 struct region_def { size_t size = 0; uint8_t fill = 0; };   // size 0: the game has no such region
+// A file only a variant set has (docs/ROADMAP.md, M6b: a course pack's ROM past the board's size):
+// when the zip has it, its bytes go at `offset` of the region, which grows to `region_size`.
+struct extension { const char *name; region_id region; size_t offset, region_size; };
 
 // A ROM outside the classic set that the game still needs (Virtua Fighter's TGP program, which
 // only newer MAME sets have).
@@ -50,6 +53,7 @@ struct definition
 	const definition *alternate = nullptr;
 	const char *save_subdirectory = nullptr;
 	bool (*validate)(const model1::regions &, std::string &) = nullptr;
+	std::span<const extension> extensions{};
 };
 
 // in a game's romset.cpp: static const romset::registration REGISTERED{ ROMSET };
