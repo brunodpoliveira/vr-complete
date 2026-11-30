@@ -371,7 +371,18 @@ The project owner drove the mixed pack on 2026-11-30 (Beltway in rain, cockpit v
 
 To do before a correction: measure the frame time and the count of scenery records for each road point, in the normal PS2 pack and in the mixed pack, dry and in rain.
 
-A tool for this measure: the autopilot of `vr_course_choice_test` (`--autopilot`, 2026-11-30) drives full laps by itself. It does not record the frame time yet.
+A first measure, 2026-11-30 (`/home/pc/vr-sets/tools/m8-frame-time.sh BELTWAY rain NAME`): the program drives a race by itself in a hidden run (`VR_TEST_AUTOPILOT=1`). It prints its timing for each 120 frames (`M1_PERF=1`), with the road point of the driver. The test used the unified pack on Beltway for 9,000 frames. No other heavy job ran on the computer.
+
+| Road | Emulation time of a frame, average | Slowest 120 frames: average, 95 % and longest frame | Drawing time, average |
+| --- | --- | --- | --- |
+| Dry | 2.4 ms | 3.5 ms, 8.3 ms, 11 ms | 5.5 ms |
+| Rain | 5.8 ms | 12.3 ms, 20 ms, 68 ms | 5.9 ms |
+
+- The slow parts in rain are the road points 58 to 71 and 270 to 312 of 407. They are slow on each lap.
+- The time is emulation time: the program runs the game code and the TGP. The drawing time is almost the same on a dry road and in rain.
+- A frame has 16.7 ms. In the slow parts, 5 % of the frames need more than 20 ms for the emulation only, and single frames need 64 to 68 ms.
+- The project owner saw 12 to 15 frames a second. During that drive a build used 3 of the 4 cores. So the loss on a free computer is not known.
+- Not measured yet: which code uses the time. It can be the rain code of the weather module, the TGP, or the scenery records. The same race in the normal PS2 pack is also not measured.
 
 ## Known limits now
 
