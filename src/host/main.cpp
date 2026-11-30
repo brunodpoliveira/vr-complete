@@ -919,9 +919,24 @@ void keep_disc(const std::string &data, const std::string &name, const std::stri
 	out << disc << "\n";
 }
 
-// True when the unified pack can be built now and is missing, older than one of the two packs, or from an older version of
-// the program.
-bool unified_wanted(const std::string &data)
+// The 32X ROM of Virtua Racing Deluxe in the player's ROM folder (docs/ROADMAP.md, M13): the builder takes the Stock car
+// from it for the unified pack. Empty: the folder has none.
+std::string deluxe_rom(const std::string &roms)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	if (roms.empty()) return "";
+	for (const fs::directory_entry &e : fs::directory_iterator(roms, ec)) {
+		std::string ext = e.path().extension().string();
+		for (char &c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+		if (ext == ".32x" && e.is_regular_file(ec) && e.file_size(ec) == 0x300000) return e.path().string();
+	}
+	return "";
+}
+
+// True when the unified pack can be built now and is missing, older than one of the two packs, from an older version of
+// the program, or built before the player put the 32X ROM in the ROM folder (`roms`; empty: not looked at).
+bool unified_wanted(const std::string &data, const std::string &roms = "")
 {
 	namespace fs = std::filesystem;
 	std::error_code ec;
@@ -934,6 +949,9 @@ bool unified_wanted(const std::string &data)
 		std::ifstream in(packs / UNIFIED / VERSION_FILE);
 		int version = 1;
 		if (!(in >> version) || version < UNIFIED_VERSION) return true;
+		std::string with;
+		in >> with;   // "32x": the build had the 32X ROM
+		if (with != "32x" && !deluxe_rom(roms).empty()) return true;
 	}
 	const auto made = fs::last_write_time(unified, ec);
 	return fs::last_write_time(saturn, ec) > made || fs::last_write_time(ps2, ec) > made;
@@ -983,6 +1001,7 @@ struct job
 	std::string name;
 	std::filesystem::path pack, work, log;
 	uint64_t started = 0;                    // SDL_GetTicks
+	bool deluxe = false;                     // the unified pack: the build has the 32X ROM
 	bool running() const { return process != nullptr; }
 	int minutes() const { return int((SDL_GetTicks() - started) / 60000); }
 };
@@ -1076,7 +1095,14 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	SDL_setenv_unsafe("VR_BUILD_CACHE", (fs::path(data) / "packs" / "cache").string().c_str(), 1);
 	std::vector<std::string> words = packed.empty() ? std::vector<std::string>{ python, "-m", "vrtools", "build" } :
 		std::vector<std::string>{ packed, "build" };
-	if (unified) words.insert(words.end(), { "--pack", UNIFIED, "--saturn", disc, "--ps2", ps2_disc });
+	if (unified) {
+		// the 32X ROM, when the ROM folder has it: the builder's car step reads this variable
+		const std::string deluxe = deluxe_rom(roms);
+		j.deluxe = !deluxe.empty();
+		if (j.deluxe) SDL_setenv_unsafe("VR_DELUXE_ROM", deluxe.c_str(), 1);
+		else SDL_unsetenv_unsafe("VR_DELUXE_ROM");
+		words.insert(words.end(), { "--pack", UNIFIED, "--saturn", disc, "--ps2", ps2_disc });
+	}
 	else if (ps2) words.insert(words.end(), { "--pack", "ps2", "--ps2", disc });
 	else words.insert(words.end(), { "--saturn", disc });
 	words.insert(words.end(), { "--roms", roms, "--out", j.work.string() });
@@ -1140,7 +1166,7 @@ int poll(job &j, bool wait, std::string &error)
 	fs::remove_all(j.work, ec);
 	if (j.name == UNIFIED) {
 		std::ofstream out(j.pack / VERSION_FILE);
-		out << UNIFIED_VERSION << "\n";
+		out << UNIFIED_VERSION << (j.deluxe ? " 32x" : "") << "\n";
 	}
 	fprintf(stderr, "course pack %s: built in %s (%d minutes)\n", j.name.c_str(), j.pack.string().c_str(), j.minutes());
 	return 0;
@@ -2386,7 +2412,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	};
 	// The unified pack follows the two packs with no question (the discs are the ones they were built from).
 	auto queue_unified = [&] {
-		if (!has_course_packs || pack_job.running() || !pack_queue.empty() || !course_packs::unified_wanted(data_dir)) return;
+		if (!has_course_packs || pack_job.running() || !pack_queue.empty() || !course_packs::unified_wanted(data_dir, course_packs::session.roms)) return;
 		pack_queue.push_back({ course_packs::UNIFIED, course_packs::disc_of(data_dir, "saturn") });
 		start_next_pack();
 	};
@@ -3204,7 +3230,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					if (pack_job.running() && pack_job.name == name) return "Building: " + std::to_string(pack_job.minutes()) + " min";
 					for (const auto &waiting : pack_queue) if (waiting.first == name) return "Waiting";
 					if (course_packs::all_built(data_dir)) return "Added";
-					return course_packs::unified_wanted(data_dir) ? "Not built" : "Press Enter";
+					return course_packs::unified_wanted(data_dir, course_packs::session.roms) ? "Not built" : "Press Enter";
 				},
 				{},
 				[&, name] {

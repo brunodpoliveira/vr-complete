@@ -281,7 +281,14 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                 from vrtools.ps2.disc import Ps2Disc
                 print("progress: adding the cars", flush=True)
                 from vrtools.arcade.tencourse import _disc
-                patched, car_lines = cars.install_cars(patched, Ps2Disc(ps2), _disc(saturn) if saturn is not None else None)
+                deluxe = None                                        # vr-complete (M13): the 32X ROM, for its Stock car
+                if os.environ.get("VR_DELUXE_ROM"):
+                    from vrtools import deluxe32x
+                    try:
+                        deluxe = deluxe32x.load(os.environ["VR_DELUXE_ROM"])
+                    except (OSError, deluxe32x.DeluxeError) as e:
+                        print(f"note: the 32X ROM is not used: {e}")
+                patched, car_lines = cars.install_cars(patched, Ps2Disc(ps2), _disc(saturn) if saturn is not None else None, deluxe)
         except (PatchError, ConvertError, packs.PackError, Ps2ReadError, IsoError) as e:      # a course that does not fit, or the
             print(f"build failed: {e}")                                                     # disc's files not as this build reads
             return 2
@@ -367,6 +374,8 @@ def _parser() -> argparse.ArgumentParser:
                                                 "Racing FlatOut' (Japan): its .cue (the .bin beside it), the .bin, or a "
                                                 "plain .iso (default: $VR_PS2_DISC)")
         s.add_argument("--out", type=Path, help="output directory for the built set (default: $VR_OUT or ./out)")
+        s.add_argument("--deluxe", type=Path, help="the unified pack only: the 32X ROM 'Virtua Racing Deluxe (Japan).32x', for its "
+                       "Stock car (default: $VR_DELUXE_ROM; without it the pack has no Stock car)")
         if name == "build":
             s.add_argument("--tune", action="append", default=[], metavar="COURSE:KEY=VALUE,...",
                            help='per-course knobs, e.g. "AMAZON FALLS:pace=0.9,laps=4" (keys: laps 1..7, time_factor, pace)')
@@ -384,6 +393,8 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="replace")
     parser = _parser()
     args = parser.parse_args(argv)
+    if getattr(args, "deluxe", None):                          # vr-complete (M13): the car step of the build reads it
+        os.environ["VR_DELUXE_ROM"] = str(args.deluxe)
     roms, saturn, out = _paths(args, parser)
     if args.command == "check" and args.pack != "saturn":
         from vrtools.arcade import pack as packs

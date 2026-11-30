@@ -332,8 +332,9 @@ private:
 				} });
 			if (!cars.empty())
 				items.push_back({ "Car",
-					"Your car. The F-1 is the arcade car. The other cars come from the PS2 disc and the Saturn disc. Each has its own "
-					"top speed, engine force and gears. These values are first estimates.",
+					"Your car. The F-1 is the arcade car. The other cars come from the PS2 disc and the Saturn disc. The Stock car comes "
+					"from the 32X ROM, when that file is in your ROM folder. Each car has its own top speed, engine, grip and brakes. "
+					"These values are first estimates.",
 					[this] { return car_index() ? cars[size_t(car_index() - 1)] : std::string("F-1"); },
 					[this](int d) {
 						const int count = int(cars.size()) + 1;
