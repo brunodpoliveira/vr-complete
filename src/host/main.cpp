@@ -849,7 +849,8 @@ inline constexpr const char *UNIFIED = "unified";
 // itself (unified_wanted). 1: the 13 courses. 2 (2026-11-30): the cars with their wheels, handling, brakes and engine pitch.
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
-inline constexpr int UNIFIED_VERSION = 4;
+// 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
+inline constexpr int UNIFIED_VERSION = 5;
 inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // the packs there are, in the order the game tries them
 inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2" };

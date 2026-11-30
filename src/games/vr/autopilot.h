@@ -21,12 +21,13 @@ public:
 		float caution = 0.7f;    // more is slower in the corners
 		float pass = 3.5f;       // how far to the side of the line the car passes another car
 		float brake = 5.0f;      // the speed that the car can lose for each point of road before a bend
+		float side = 0.0f;       // drive this far to the right of the line (negative: to the left), to test the road beside it
 	};
 	tuning tune;
 	bool debug = false;          // print the state to stderr each two seconds
 
 	// The values from the environment, for a study: VR_PILOT_GAIN, VR_PILOT_AHEAD, VR_PILOT_YAW, VR_PILOT_CAUTION,
-	// VR_PILOT_PASS, VR_PILOT_BRAKE, and VR_PILOT_DEBUG.
+	// VR_PILOT_PASS, VR_PILOT_BRAKE, VR_PILOT_SIDE, and VR_PILOT_DEBUG.
 	void tune_from_environment();
 	// A new race: forget the line and the laps.
 	void reset() { *this = autopilot{ tune, debug }; }

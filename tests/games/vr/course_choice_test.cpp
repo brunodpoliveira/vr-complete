@@ -47,6 +47,10 @@ static int top_speed = 0;       // the highest speed word (+14) of the player's 
 // car record's +DD: 16-byte points with x and z as floats; docs/OPTION-B.md), and prints the frames of each lap. It drives
 // only the dry race in the normal direction, and it stops when the race ends. The driver is src/games/vr/autopilot.h.
 static bool autopilot = false;
+static int rivals_stopped = 0, rivals_spinning = 0;   // --autopilot: frames of the 15 other drivers, summed
+static int16_t rival_yaw[16] = {};
+static int stopped_frames = 0;       // --autopilot: race frames after the start with the player's car at less than 5 km/h
+static float lowest_height = 0, highest_height = 0, start_height = 0;   // --autopilot: the range of the height word of the player's car
 
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
 {
@@ -78,6 +82,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	game::vr::course_chooser chooser;
 	chooser.set({ course, reverse, rain }, int(names.size()));
 	int racing = 0, selecting = 0;
+	stopped_frames = rivals_stopped = rivals_spinning = 0;
 	bool ok = true;
 	game::vr::autopilot pilot;
 	game::vr::race_watcher watcher;   // (docs/ROADMAP.md, M8: the places at the race's end)
@@ -131,6 +136,33 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		if (m.work_ram()[0x1138] == 0x14) {
 			const uint32_t player = m.read32(0x501320);
 			if (player >= 0x400d00 && player < 0x400d00 + 16 * 0x280) {
+				if (autopilot) {   // (a hole in the road shows as a car that stops, or as a height far from the road's)
+					uint32_t bits = m.read32(player + 0x22);
+					float y;
+					memcpy(&y, &bits, sizeof y);
+					if (racing == 5) start_height = lowest_height = highest_height = y;
+					if (racing > 5) { lowest_height = std::min(lowest_height, y); highest_height = std::max(highest_height, y); }
+					if (racing > 400 && (m.read8(player + 0x14) | m.read8(player + 0x15) << 8) < 5) stopped_frames++;
+					// the other drivers: a driver that stands, and a driver that turns fast about its own axis (a spin)
+					for (int k = 0; k < 16; k++) {
+						const uint32_t other = 0x400d00 + uint32_t(k) * 0x280;
+						if (other == player) continue;
+						const int16_t yaw = int16_t(m.read8(other + 0x36) | m.read8(other + 0x37) << 8);
+						if (racing > 400) {
+							if ((m.read8(other + 0x14) | m.read8(other + 0x15) << 8) < 5) rivals_stopped++;
+							if (std::abs(int16_t(yaw - rival_yaw[k])) > 0x500) {   // (more than 7 degrees in a frame)
+								rivals_spinning++;
+								if (getenv("VR_LOG_SPINS")) {   // a study: where a driver spins (its place and its point of the line)
+									uint32_t bx = m.read32(other + 0x1e), bz = m.read32(other + 0x26);
+									float fx, fz;
+									memcpy(&fx, &bx, 4); memcpy(&fz, &bz, 4);
+									fprintf(stderr, "spin: race frame %d driver %d at (%.0f, %.0f), line offset %u\n", racing, k, fx, fz, m.read8(other + 0xe1) | m.read8(other + 0xe2) << 8);
+								}
+							}
+						}
+						rival_yaw[k] = yaw;
+					}
+				}
 				if (performance > 0) {
 					uint32_t bits;
 					std::memcpy(&bits, &performance, 4);
@@ -302,7 +334,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		if (autopilot) {
 			printf("%-14s %-7s %-4s: autopilot: %d laps, frames of each lap:", names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", pilot.laps());
 			for (int f : pilot.lap_frames()) printf(" %d", f);
-			printf("\n");
+			printf("; race frames %d, with the car stopped %d, height of the car from %.1f to %.1f (%.1f on the grid); the other drivers: %d frames stopped, %d frames in a fast turn\n", racing, stopped_frames, lowest_height, highest_height, start_height, rivals_stopped, rivals_spinning);
 		}
 	}
 	fflush(stdout);

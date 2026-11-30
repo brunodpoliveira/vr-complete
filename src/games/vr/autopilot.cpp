@@ -25,6 +25,7 @@ void autopilot::tune_from_environment()
 	if (const char *e = getenv("VR_PILOT_CAUTION")) tune.caution = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_PASS")) tune.pass = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_BRAKE")) tune.brake = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_SIDE")) tune.side = float(atof(e));
 	debug = getenv("VR_PILOT_DEBUG") != nullptr;
 }
 
@@ -72,8 +73,8 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 				side = lateral >= 0.0f ? -1.0f : 1.0f;
 		}
 		offset += std::clamp(side * tune.pass - offset, -0.12f, 0.12f);
-		target.first += fz * offset;
-		target.second -= fx * offset;
+		target.first += fz * (offset + tune.side);
+		target.second -= fx * (offset + tune.side);
 	}
 	const float want = std::atan2(target.first - x, target.second - z);
 	const float yaw = tune.yaw_sign * float(int16_t(m.read8(car + 0x36) | m.read8(car + 0x37) << 8)) * (3.14159265f / 32768.0f);
