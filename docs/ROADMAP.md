@@ -28,7 +28,7 @@ Decision of 2026-11-29 (Bruno): Championship and the other new modes stay closed
 
 - Code: `course_packs::all_built()` in `src/host/main.cpp`. Each new mode must call it before it opens.
 - The Courses page shows the state: "Locked: 1 of 2 added" or "Unlocked".
-- Result for the plan: a new mode can use every course, so M8 (Championship) needs M6 (the 16-course pack) first.
+- Result for the plan: a new mode can use every course. M6a gives that across the two packs.
 
 ## Words
 
@@ -51,9 +51,10 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M3 | Course, direction and weather in the game menu. The host puts the choice in the game, so the wheel screens are optional. | Done, see below | |
 | M4 | The builder is faster and has no Python install. One process for each course, a cache for each course, and a packed builder. | Done for Linux and Windows, see below | |
 | M5 | No interpreter fallback. A pack has a second map for the recompiler, and the strict lockstep test passes on each course. | Done, see below | |
-| M6 | One pack with all 16 courses. See "The 16-course pack". | | 10 to 15 |
+| M6a | One course list. The Game menu offers the courses of each built pack. A course of another pack changes the pack and starts the race. | Done, see below | |
+| M6b | One pack with all 16 courses. Later, and only if necessary. See "The 16-course pack". | | 10 to 15 |
 | M7 | Cars. The five PS2 cars and the Saturn cars as models, then handling and sound for each. | | 15 to 25 |
-| M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). Needs M6. | | 8 to 12 |
+| M8 | Championship mode on the host side. Closed until the player adds both packs (the lock rule). It uses M6a to change the pack between two races. | | 8 to 12 |
 | M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. | | 13 to 15 |
 | M10 | Linked play on the new courses (split screen and LAN). | | 10 to 20 |
 | M11 | Custom tracks: an importer from a model file and a line file. | | 10 to 15 |
@@ -128,7 +129,22 @@ Not done in M4:
 
 Limit: the test races are short (60 frames each, full throttle). The map has each wet-handling path from the constants, but no race ran all of them as native code.
 
-### The 16-course pack (M6)
+### M6a: what is done
+
+Decision of 2026-11-30: M6 has two parts. M6a gives the player one course list now, with low risk. M6b stays in the plan for later.
+
+- Menu > Game > Course lists the courses of this pack first, then the courses that only another built pack has. The arcade set lists the courses of each pack.
+- A course of another pack shows a note under the row. When the menu closes, the program saves, starts again with that pack, and presses Start one time (`course_autostart` in `settings.ini`).
+- The program reads the course names from each pack one time and keeps them in `<pack>/courses.txt`.
+- Code: `course_packs::courses_of` and `tell_variants` in `src/host/main.cpp`. `all_courses`, `set_variants` and `menu_closed` in `src/games/vr/host.cpp`. `host_context::switch_variant`.
+
+What M6a does not give, and M6b does:
+
+- A race on a course of the other pack needs a new start of the program (about 5 seconds).
+- Split screen and LAN stay in one pack.
+- Each pack keeps its own best times for the three arcade courses.
+
+### The 16-course pack (M6b)
 
 The two packs exist because MAME fixes each ROM size. This program does not have that limit:
 
@@ -137,9 +153,11 @@ The two packs exist because MAME fixes each ROM size. This program does not have
 | Polygon ROM | The address format reaches 32 MB. Now 16 MB. |
 | Course data banks | The bank register has 3 bits. Banks 4 to 7 are empty. |
 | Program ROM | 1 MB at 000000 and 256 KB at F80000 are mapped and empty. |
-| TGP data ROM | The region size is a table entry. The TGP's reach past 19 address bits is not verified. |
+| TGP data ROM | The region size is a table entry. The runtime keeps the full base address that the TGP program writes (`data_base` in `src/machine/model1_tgp_lle.cpp`), and masks it only with the ROM size. A run must still show that the TGP program passes addresses above 19 bits. |
 | TGP course slots | 16. Exactly enough for 3 + 13. |
 | Best times | Keep the new tables on the host side. |
+
+The cars (M7) need the larger polygon ROM from this list, but not the other points.
 
 The fixed counts are in the builder: `ENTRIES = 10` (`directory.py`), `NEW_COURSES = 7` (`tencourse.py`), banks 1 to 3 (`directory.py`), three ROM regions (`romset.py`), and the best-time tables (`ranking.py`). A 16-entry wheel is not practical. M3 must be done first, so the menu selects the course.
 

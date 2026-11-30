@@ -25,6 +25,7 @@ This project forks Mr. Finster's superb [Virtua Fighter recomp](https://github.c
 >
 > What works now (milestones M1 and M2): the program builds a course pack from your own arcade set
 > and disc, keeps it, and starts with it. **Menu > Courses** selects the course set and adds a disc.
+> **Menu > Game > Course** lists every course of every set you added, with the direction and the weather.
 > The same build is available on the command line:
 >
 > ```sh

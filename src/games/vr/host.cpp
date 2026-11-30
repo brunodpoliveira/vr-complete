@@ -126,6 +126,13 @@ public:
 			low, high, value, standard_steering, speed, seconds);
 	}
 
+	std::vector<std::string> variant_courses(const std::vector<uint8_t> &program) const override { return course_pack_names(program); }
+	void set_variants(const std::string &current, const std::vector<std::pair<std::string, std::vector<std::string>>> &all) override
+	{
+		current_pack = current;
+		catalog = all;
+	}
+
 	// A course pack's own map (docs/ROADMAP.md, M5): assets/games/vr/vr_pack_map.txt.
 	std::string variant_map(const std::vector<uint8_t> &program) const override
 	{
@@ -147,6 +154,7 @@ public:
 			course_direction = it->second == "normal" ? 0 : it->second == "reverse" ? 1 : -1;
 		if (const auto it = settings.find("course_weather"); it != settings.end())
 			course_weather = it->second == "dry" ? 0 : it->second == "rain" ? 1 : -1;
+		if (const auto it = settings.find("course_autostart"); it != settings.end()) autostart_pending = it->second == "1";
 		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
 			if (it->second == "on" || it->second == "off") lod = it->second == "on";
@@ -184,6 +192,7 @@ public:
 		fprintf(f, "course = %s\n", course_name.empty() ? "ask" : course_name.c_str());
 		fprintf(f, "course_direction = %s\n", course_direction == 0 ? "normal" : course_direction == 1 ? "reverse" : "ask");
 		fprintf(f, "course_weather = %s\n", course_weather == 0 ? "dry" : course_weather == 1 ? "rain" : "ask");
+		if (autostart) fprintf(f, "course_autostart = 1\n");
 	}
 
 	void start(host_context &context) override
@@ -262,18 +271,30 @@ private:
 			language_choice = *language_before;
 		}
 		std::vector<menu_item> items;
-		if (cabinet && !courses.empty() && !ctx->link_player) {
-			items.push_back({ "Course",
-				"The course of your next race. The game selects it for you on its course screen. Ask: you choose there with the wheel.",
-				[this] { return course_name.empty() || std::find(courses.begin(), courses.end(), course_name) == courses.end() ? std::string("Ask") : course_name; },
+		if (cabinet && !ctx->link_player && !all_courses().empty()) {
+			menu_item course{ "Course",
+				"The course of your next race, from every course set you added. The game selects it for you on its course screen. Ask: you choose there with the wheel.",
+				[this] {
+					const auto list = all_courses();
+					const bool known = std::any_of(list.begin(), list.end(), [&](const auto &e) { return e.first == course_name; });
+					return course_name.empty() || !known ? std::string("Ask") : course_name;
+				},
 				[this](int d) {
-					const auto at = std::find(courses.begin(), courses.end(), course_name);
-					const int n = int(courses.size()) + 1, i = at == courses.end() ? 0 : int(at - courses.begin()) + 1;
+					const auto list = all_courses();
+					const auto at = std::find_if(list.begin(), list.end(), [&](const auto &e) { return e.first == course_name; });
+					const int n = int(list.size()) + 1, i = at == list.end() ? 0 : int(at - list.begin()) + 1;
 					const int next = ((i + d) % n + n) % n;
-					course_name = next ? courses[size_t(next - 1)] : std::string();
+					course_name = next ? list[size_t(next - 1)].first : std::string();
+					pending_pack = next && list[size_t(next - 1)].second != current_pack ? list[size_t(next - 1)].second : std::string();
 					apply_course_choice();
 					ctx->settings_changed();
-				} });
+				} };
+			course.below = [this]() -> std::string {
+				if (pending_pack.empty()) return "";
+				if (!ctx->switch_variant) return "In another course set: choose that set in Courses.";
+				return std::string("The game starts again with ") + pack_words(pending_pack) + ", then this race.";
+			};
+			items.push_back(std::move(course));
 			items.push_back({ "Direction",
 				"Normal or Reverse for your next race. Ask: you choose on the COURSE DIRECTION screen.",
 				[this] { return std::string(course_direction == 0 ? "Normal" : course_direction == 1 ? "Reverse" : "Ask"); },
@@ -368,6 +389,16 @@ public:
 
 	void before_frame() override
 	{
+		// after a change of pack from the Course row: Start, once, when the game shows its demo
+		if (autostart_pending && ctx->pc_mode && !ctx->link_player && in_attract_mode(ctx->machine) && ctx->machine.frame_number() > 240) {
+			autostart_pending = false;
+			autostart_press = 8;
+			ctx->settings_changed();   // (the one-time key leaves settings.ini with the next save)
+		}
+		if (autostart_press > 0) {
+			ctx->machine.m_inputs[0] &= uint8_t(~0x10);   // Start
+			autostart_press--;
+		}
 		bool pressed = false, rear = false;
 		for (int port : { 1, 2 }) {
 			pressed |= !(ctx->machine.m_inputs[port] & CAMERA_CYCLE_INPUT);
@@ -471,6 +502,16 @@ public:
 
 	restart menu_closed() override
 	{
+		// a course of another pack: the program saves and starts again with that pack, and the
+		// next start presses Start by itself (course_autostart)
+		if (!pending_pack.empty() && ctx->switch_variant) {
+			const std::string pack = pending_pack;
+			pending_pack.clear();
+			autostart = true;
+			ctx->settings_changed();
+			ctx->switch_variant(pack);
+			return restart::none;
+		}
 		return apply_settings() ? restart::game : restart::none;
 	}
 
@@ -515,6 +556,30 @@ private:
 	std::string course_name;
 	int course_direction = -1, course_weather = -1;
 	course_chooser chooser;
+	// One course list for every built pack (docs/ROADMAP.md, M6a). A course of another pack makes
+	// the program start again with that pack when the menu closes, and then start the race itself.
+	std::string current_pack;                                                    // "arcade", or this run's pack
+	std::vector<std::pair<std::string, std::vector<std::string>>> catalog;       // every built pack and its courses
+	std::string pending_pack;              // the pack the chosen course needs (empty: this run's)
+	bool autostart = false;                // saved for the next start: press Start once the game shows its demo
+	bool autostart_pending = false;
+	int autostart_press = 0;
+	// (course, its pack): this run's courses first, then the ones only another pack has
+	std::vector<std::pair<std::string, std::string>> all_courses() const
+	{
+		std::vector<std::pair<std::string, std::string>> list;
+		for (const std::string &name : courses) list.push_back({ name, current_pack });
+		for (const auto &[pack, names] : catalog) {
+			if (pack == current_pack) continue;
+			for (const std::string &name : names)
+				if (std::none_of(list.begin(), list.end(), [&](const auto &e) { return e.first == name; })) list.push_back({ name, pack });
+		}
+		return list;
+	}
+	static const char *pack_words(const std::string &pack)
+	{
+		return pack == "saturn" ? "the Saturn courses" : pack == "ps2" ? "the PS2 courses" : "the arcade courses";
+	}
 	void apply_course_choice()
 	{
 		course_choice choice;

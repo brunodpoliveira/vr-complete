@@ -53,6 +53,9 @@ struct host_context
 	bool replay = false;                     // --replay-inputs (and its recording): reproduction settings, until a reset ends them
 	int link_player = 0;                     // 0 standalone, 1 first cabinet, 2 other linked cabinet, 3 receive-only monitor
 	bool standalone_cabinet = false;         // force standalone instead of restoring a saved link role
+	// Saves, then starts the program again with another variant of the game (VR: a course pack's
+	// name, or "arcade"); empty where the host cannot (a linked cabinet).
+	std::function<void(const std::string &)> switch_variant;
 };
 
 class game_host
@@ -73,6 +76,12 @@ public:
 	{
 		return low != high ? (low ? 0 : 255) : value;
 	}
+
+	// The courses a variant's program offers (VR: a pack's own directory); empty: none.
+	virtual std::vector<std::string> variant_courses(const std::vector<uint8_t> &program) const { return {}; }
+	// Every built variant and its courses, and the one this run plays (docs/ROADMAP.md, M6a): the
+	// game's menu then offers them all in one list.
+	virtual void set_variants(const std::string &current, const std::vector<std::pair<std::string, std::vector<std::string>>> &all) {}
 
 	// A second recompiler map for this set, read after the game's own (VR: a course pack's, with the
 	// builder's routines and the storm's code in RAM): its path under the assets folder, or empty.

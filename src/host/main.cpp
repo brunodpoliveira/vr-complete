@@ -850,6 +850,38 @@ std::vector<std::string> built(const std::string &data)
 	return found;
 }
 
+// A built pack's courses, for the one course list of the Game page (docs/ROADMAP.md, M6a). They
+// are in the pack's own program; read once and kept in <pack>/courses.txt, whose first line names
+// the set they were read from (its size and date), so a pack built again is read again.
+std::vector<std::string> courses_of(const std::string &data, const std::string &name, const game_host &game)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path folder = fs::path(data) / "packs" / name, zip = folder / "vr.zip", cache = folder / "courses.txt";
+	const std::string stamp = "set " + std::to_string(fs::file_size(zip, ec)) + " " +
+		std::to_string(fs::last_write_time(zip, ec).time_since_epoch().count());
+	std::vector<std::string> names;
+	{
+		std::ifstream in(cache);
+		std::string line;
+		if (std::getline(in, line) && line == stamp)
+			while (std::getline(in, line)) if (!line.empty()) names.push_back(line);
+	}
+	if (!names.empty()) return names;
+	model1::regions regions;
+	std::string error;
+	if (!game.load_variant(data, name, regions, error)) {
+		fprintf(stderr, "course pack %s: %s\n", name.c_str(), error.empty() ? "not built" : error.c_str());
+		return names;
+	}
+	names = game.variant_courses(regions.maincpu);
+	if (std::ofstream out(cache); out) {
+		out << stamp << "\n";
+		for (const std::string &n : names) out << n << "\n";
+	}
+	return names;
+}
+
 // The rule for the new modes (docs/ROADMAP.md, "The lock rule"): Championship and the other
 // modes this project adds are open only when every pack is built, so each of them can count on
 // every course. The arcade game itself and each built pack are never locked.
@@ -2263,6 +2295,23 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		for (const std::string &name : course_packs::built(data_dir)) names.push_back(name);
 		return names;
 	};
+	// every built pack's courses to the game's menu, and the way to start again with another pack
+	auto tell_variants = [&] {
+		if (!has_course_packs) return;
+		std::vector<std::pair<std::string, std::vector<std::string>>> all;
+		for (const std::string &name : course_packs::built(data_dir))
+			all.push_back({ name, name == current_pack ? cabinets[0]->game->variant_courses(regions.maincpu) :
+				course_packs::courses_of(data_dir, name, *cabinets[0]->game) });
+		cabinets[0]->game->set_variants(current_pack, all);
+	};
+	tell_variants();
+	if (has_course_packs)
+		cabinets[0]->host->switch_variant = [&](const std::string &name) {
+			if (cabinet_count != 1 || lan.role() != LAN_OFF) return;   // (one player: the others' races are not stopped)
+			cabinets[0]->config.course_pack = name;
+			course_packs::session.relaunch_requested = true;
+			running = false;
+		};
 	auto start_next_pack = [&] {
 		while (!pack_job.running() && !pack_queue.empty()) {
 			const auto [name, disc] = pack_queue.front();
@@ -4762,6 +4811,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			std::string error;
 			const std::string name = pack_job.name;
 			const int state = course_packs::poll(pack_job, false, error);
+			if (state == 0) tell_variants();   // (the Game page's course list has the new courses at once)
 			if (state == 0 && join_overlay.ready())
 				join_overlay.toast(std::string("The ") + course_packs::find_pack(name)->title + " are ready. Choose them in Menu > Courses.", 15);
 			else if (state == 1) {
