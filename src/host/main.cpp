@@ -4910,8 +4910,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (state == 0) tell_variants();   // (the Game page's course list has the new courses at once)
 			const bool unified = name == course_packs::UNIFIED;
 			const std::string title = unified ? "13 courses in one list" : course_packs::find_pack(name)->title;
-			if (state == 0 && unified && cabinets[0]->config.course_pack != "arcade")
+			if (state == 0 && unified && cabinets[0]->config.course_pack != "arcade") {
 				cabinets[0]->config.course_pack = course_packs::UNIFIED;   // (the next start has them, unless the player chose the arcade set)
+				cabinets[0]->settings_dirty = true;                        // (kept also when the program does not close normally)
+			}
 			if (state == 0 && join_overlay.ready())
 				join_overlay.toast("The " + title + " are ready. Choose them in Menu > Courses.", 15);
 			else if (state == 1) {

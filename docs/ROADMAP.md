@@ -222,6 +222,8 @@ Step 9, the program: it keeps the disc file of each pack that it builds (`packs/
 
 The test of step 9: a test folder with only the two normal packs and their disc records. The program started the unified build with no question, built the pack in 41 minutes while a game ran and two other builds used the computer, put it in place, and saved `course_pack = unified`. The pack is identical to the one from the builder command. The next start used the unified pack and listed its 13 courses. With the final builder files, the normal PS2 pack and the normal Saturn pack are identical to their references.
 
+Windows, 2026-11-30: the Windows package compiles with the M6b code. Under the Wine of Proton 11, the Windows program started the unified build by itself in a test folder with the two normal packs, and the Windows builder built the pack in 67 minutes while other jobs used the computer. The pack is identical to the Linux pack, 52 files. The next start of the Windows program loaded the unified pack and wrote its save files. No test ran on a real Windows computer.
+
 Limits of the unified pack now:
 
 - It has its own best-time files. The best times of the Saturn pack and of the PS2 pack do not move into it.
