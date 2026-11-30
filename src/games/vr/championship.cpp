@@ -18,9 +18,9 @@ const std::vector<cup> ALL_CUPS{
 	{ "Arcade Cup", { "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" } },
 	{ "Saturn Cup", { "ALPINE", "AMAZON FALLS", "DIABLO CANYON", "METROPOLIS", "PACIFIC COAST", "SURFERS OVAL", "SURFERS ROAD" } },
 	{ "PS2 Cup", { "ISLAND", "MOUNTAIN", "BELTWAY" } },
-	{ "Grand Championship", { "BIG FOREST", "BAY BRIDGE", "ACROPOLIS", "ALPINE", "AMAZON FALLS", "DIABLO CANYON", "METROPOLIS",
-		"PACIFIC COAST", "SURFERS OVAL", "SURFERS ROAD", "ISLAND", "MOUNTAIN", "BELTWAY" } },
+	{ "32X Cup", { "HIGHLAND", "SAND PARK" } },
 };
+constexpr size_t GRAND_COURSES = 13;   // the Grand Championship: each course of a pack that has this many or more
 }
 
 std::vector<cup> cups(const std::vector<std::string> &pack_courses)
@@ -31,6 +31,7 @@ std::vector<cup> cups(const std::vector<std::string> &pack_courses)
 				return std::find(pack_courses.begin(), pack_courses.end(), name) != pack_courses.end();
 			}))
 			out.push_back(c);
+	if (pack_courses.size() >= GRAND_COURSES) out.push_back({ "Grand Championship", pack_courses });
 	return out;
 }
 

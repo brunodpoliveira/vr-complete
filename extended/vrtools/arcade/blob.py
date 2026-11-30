@@ -123,14 +123,19 @@ def free_runs(rs: RomSet, bank: int, min_size: int = MIN_FREE_RUN) -> list[tuple
     return out
 
 
-def place_blob(rs: RomSet, bank: int, build: Callable[[int], bytes], min_run: int = MIN_FREE_RUN) -> tuple[RomSet, int]:
+def place_blob(rs: RomSet, bank: int, build: Callable[[int], bytes], min_run: int = MIN_FREE_RUN,
+               avoid: frozenset[int] = frozenset()) -> tuple[RomSet, int]:
     """First-fit placement of a course blob in `bank`'s free space: `build(window_base)` returns the image for a
     candidate base (its pointers depend on it). Returns the new RomSet and the window base; PatchError when no
     run fits or the target is not all 0xff. `min_run` (Phase 33): the shortest 0xff run taken for free space (bank 1 has
-    13 488 bytes left, below the default)."""
+    13 488 bytes left, below the default). `avoid` (vr-complete, M13): window addresses the blob does not start at (a bank
+    and its copy have the same free runs, so a course header of one can get the address of a header of the other, which
+    `tencourse.check_backdrop_markers` refuses): the blob then starts 16 bytes later."""
     size = len(build(WINDOW))
     for off, n in free_runs(rs, bank, min_run):
         base = _align(off)
+        while WINDOW + base in avoid:
+            base += 16
         if base + size <= off + n:
             blob = build(WINDOW + base)
             if len(blob) != size:

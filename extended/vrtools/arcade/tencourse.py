@@ -1340,7 +1340,7 @@ def max_colour_entry(rs: RomSet) -> int:
 
 
 def install_reverse(rs: RomSet, entry: CourseEntry10, rev: Reversed, at: int, race_at: int,
-                    min_run: int | None = None) -> tuple[RomSet, CourseEntry10]:
+                    min_run: int | None = None, avoid: frozenset[int] = frozenset()) -> tuple[RomSet, CourseEntry10]:
     """Phase 26 (design §6.3): a new RomSet with `entry`'s reverse variant beside it: its blob (`build_variant_blob`) placed
     first-fit in the entry's bank, naming the normal blob's collision map, surface table and backdrop directory (read back
     from the entry's header), its pointer block naming the lines `rev.pairs` (stage 2, plan D2), and its race blob at
@@ -1348,13 +1348,14 @@ def install_reverse(rs: RomSet, entry: CourseEntry10, rev: Reversed, at: int, ra
     its own pit quad and box (stage 4: `rev.pit_quad`, `rev.pit_box`; both None, no pit, where the normal entry has no pit
     stop) and the HUD map shifted by the reversed lap's interior side; its load and maps records at `at` are written by
     install_directory (the pit quad at the load record's +0x10, the box at the maps record's +16). `min_run` (Phase 33): the
-    shortest free run of the bank the blob may take (`blob.place_blob`; None: its default)."""
+    shortest free run of the bank the blob may take (`blob.place_blob`; None: its default). `avoid` (vr-complete, M13): the
+    header addresses in use in the set, which the variant's header does not take (`blob.place_blob`)."""
     from dataclasses import replace
     normal = course_entry_at(rs, entry.bank, entry.header_base)
     pb = decode_pointer_block(rs, normal)
     out, base = place_blob(rs, entry.bank, lambda b: build_variant_blob(rev.tables, b, normal.header.gfx_dir, pb.collision, pb.surface,
                                                                         rev.pairs),
-                           **({} if min_run is None else {"min_run": min_run}))
+                           avoid=avoid, **({} if min_run is None else {"min_run": min_run}))
     write_program_blob(out, race_at, encode_race_blob(rev.race, race_at))   # in place: on place_blob's new RomSet, never on `rs`
     v = replace(entry, header_base=base, race=race_at, pit_quad=rev.pit_quad, pit_box=rev.pit_box, map_tx=MAP_TX_SHIFTED if rev.interior_left else MAP_TX,
                 map_cross=MAP_CROSS_SHIFTED if rev.interior_left else 0, reverse=None)
@@ -1415,7 +1416,11 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     originals = list(ORIGINALS)
     bases = [c.picture for c in converted] + [filler.picture] * (len(entries) - len(converted))
     if panels and all(b is not None for b in bases):                # Phase 21: every entry's picture record
-        out, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=held)
+        kept = list(held)
+        if reverse and originals_reverse:                           # (vr-complete, M13) the originals' reverse spawn lists come
+            end = ANNEX_MORE[0] if shape.blocks_base() is not None else SPAWN_ROOM[1]   # later: no picture in their room. A set with
+            kept.append((SPAWN_ROOM[0], end - SPAWN_ROOM[0]))       # the second megabyte: none in its fixed blocks below the annex
+        out, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=kept)
         originals = [replace(e, picture=r) for e, r in zip(originals, records)]
         mine = dict(zip(shown, records[3:]))
         entries = [replace(e, picture=mine[copy_of.get(k, k)]) for k, e in enumerate(entries)]
@@ -1424,12 +1429,15 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     if variants or firsts:                                                    # Phase 26: after the pictures (they take CODE_FREE's runs first-fit),
         out = install_dirscreen_block(out)                          # so the variants take what is left past everything else; stage 3:
         annex = reverse_annex(out, len(variants) + len(firsts))     # the direction screen's block (build_all's, kept; else written)
+        def taken() -> frozenset[int]:                             # (vr-complete, M13) the header addresses in use: a bank and its
+            return frozenset(h for _, h in backdrop_headers(entries) + backdrop_headers(     # copy have the same free runs, and no
+                [o for o in originals if o.reverse is not None]))  # two banks may have a header at one address (check_backdrop_markers)
         for i, k in enumerate(variants):
             out, entries[k] = install_reverse(out, entries[k], converted[k].reverse, annex["load"] + LOAD_SIZE * i,
-                                              annex["race"] + RACE_BLOB_BYTES * i)
+                                              annex["race"] + RACE_BLOB_BYTES * i, avoid=taken())
         for i, k in enumerate(firsts, len(variants)):              # Phase 33: after the seven's, in the annex and in the banks
             out, originals[k] = install_reverse(out, originals[k], reverse_of_original(out, k), annex["load"] + LOAD_SIZE * i,
-                                                annex["race"] + RACE_BLOB_BYTES * i, min_run=ORIGINAL_MIN_RUN)
+                                                annex["race"] + RACE_BLOB_BYTES * i, min_run=ORIGINAL_MIN_RUN, avoid=taken())
     if firsts:                                                      # Phase 33 (C3, C4): START reads from behind, no arrow boards
         originals = install_reverse_spawn_lists(out, originals)
     lay = directory_layout()

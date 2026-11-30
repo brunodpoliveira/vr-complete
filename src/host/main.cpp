@@ -847,7 +847,8 @@ namespace course_packs {
 inline constexpr const char *UNIFIED = "unified";
 // What the unified pack holds. A unified pack from an older version of the program has less: the program builds it again by
 // itself (unified_wanted). 1: the 13 courses. 2 (2026-11-30): the cars with their wheels, handling, brakes and engine pitch.
-inline constexpr int UNIFIED_VERSION = 2;
+// 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
+inline constexpr int UNIFIED_VERSION = 3;
 inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // the packs there are, in the order the game tries them
 inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2" };
@@ -2373,7 +2374,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	uint64_t pack_refresh = 0;
 	if (course_packs::session.asked) cabinets[0]->config.courses_asked = true;
 	auto pack_title = [](const std::string &name) -> std::string {
-		return name == course_packs::UNIFIED ? "All courses (13 courses)" :
+		return name == course_packs::UNIFIED ? "All courses" :
 			name == "saturn" ? "Arcade and Saturn (10 courses)" : name == "ps2" ? "Arcade and PS2 (6 courses)" : "Arcade (3 courses)";
 	};
 	auto pack_choices = [&] {
@@ -4961,7 +4962,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			const int state = course_packs::poll(pack_job, false, error);
 			if (state == 0) tell_variants();   // (the Game page's course list has the new courses at once)
 			const bool unified = name == course_packs::UNIFIED;
-			const std::string title = unified ? "13 courses in one list" : course_packs::find_pack(name)->title;
+			const std::string title = unified ? "courses in one list" : course_packs::find_pack(name)->title;
 			if (state == 0 && unified && cabinets[0]->config.course_pack != "arcade") {
 				cabinets[0]->config.course_pack = course_packs::UNIFIED;   // (the next start has them, unless the player chose the arcade set)
 				cabinets[0]->settings_dirty = true;                        // (kept also when the program does not close normally)

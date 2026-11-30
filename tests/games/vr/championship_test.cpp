@@ -18,7 +18,11 @@ int main()
 			"MOUNTAIN", "BELTWAY" })
 		all.push_back(name);
 	CHECK(cups(arcade).size() == 1 && cups(arcade)[0].name == "Arcade Cup");
-	CHECK(cups(all).size() == 4 && cups(all)[3].courses.size() == 13);
+	CHECK(cups(all).size() == 4 && cups(all)[3].name == "Grand Championship" && cups(all)[3].courses.size() == 13);
+	std::vector<std::string> fifteen = all;
+	fifteen.push_back("HIGHLAND");
+	fifteen.push_back("SAND PARK");
+	CHECK(cups(fifteen).size() == 5 && cups(fifteen)[3].name == "32X Cup" && cups(fifteen)[4].courses.size() == 15);
 	CHECK(cups({}).empty());
 
 	championship c;

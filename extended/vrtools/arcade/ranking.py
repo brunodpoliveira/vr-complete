@@ -131,6 +131,12 @@ TITLE_COLS = 62
 NAME_ATTR, WORD_ATTR = 0x8300, 0x8200            # the course word red (as BEGINNER / MEDIUM / EXPERT), COURSE / RANKING white
 NAME_BYTES = 16                # a converted course's name string slot (15 letters and the NUL)
 GROUP_BYTES = 16               # an attract group: its size, then up to ten ranking ids (the attract routine shifts by 4)
+
+
+def group_bytes() -> int:
+    """The bytes of an attract group. GROUP_BYTES in a set of 13 entries or less (the released sets, byte for byte). Twice
+    that in a longer set (vr-complete, M13): seven courses on the page of one original, each with its reverse id, are 16 ids."""
+    return GROUP_BYTES if shape.entries() <= 13 else 2 * GROUP_BYTES
 TITLE_LETTERS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ")
 
 # Phase 27: the reverse block (design §4, recon §5: the free runs 0x40ee80..0x40efff and 0x40fc6d..0x40fdff, untouched through
@@ -387,7 +393,7 @@ def ranking_layout(base: int) -> dict[str, int]:
     lay["pairs"] = lay["records_oper"] + 4 * shape.entries()
     lay["magic"] = lay["pairs"] + 8 * shape.entries()
     lay["groups"] = lay["magic"] + 20                                                         # 3 x (count, ids...) in GROUP_BYTES
-    lay["titles"] = lay["groups"] + 3 * GROUP_BYTES                                           # title routine addresses by id 0..19
+    lay["titles"] = lay["groups"] + 3 * group_bytes()                                          # title routine addresses by id 0..19
     lay["names"] = lay["titles"] + 4 * id_count()                                                    # seven NAME_BYTES strings
     lay["revword"] = lay["names"] + NAME_BYTES * (shape.entries() - 3)                                # Phase 27: "REVERSE" and its NUL
     lay["firsts"] = lay["revword"] + len(REVERSE_WORD) + 1                                    # ten first default times (ids 10..19)
@@ -498,7 +504,7 @@ def _routines(lay: dict[str, int], bases: list[int], slots: list[int]) -> dict[s
     b.label("d_ok")
     b.emit("movz.bw abs(reg),reg", ATTRACT_COUNTERS, "r0", "r2")             # the group's next member
     b.emit("mov.w reg,reg", "r0", "r1")
-    b.emit("shl.w imm,reg", 4, "r1")                                         # x GROUP_BYTES
+    b.emit("shl.w imm,reg", group_bytes().bit_length() - 1, "r1")           # x group_bytes()
     b.emit("movz.bw abs(reg),reg", lay["groups"], "r1", "r3")                # the group's size
     b.emit("cmp.w reg,reg", "r3", "r2")
     b.branch("blt", "c_ok")
@@ -644,7 +650,9 @@ def ranking_image(rs: RomSet, d, base: int, magic: bytes | None = None) -> bytes
         raise PatchError(f"a battery RAM magic of {len(NEW_MAGIC)} bytes ending in a zero byte, not {magic!r}")
     img += magic.ljust(20, b"\0")
     for g in attract_groups(d):
-        img += bytes([len(g), *g]).ljust(GROUP_BYTES, b"\0")
+        if len(g) >= group_bytes():
+            raise PatchError(f"an attract group of {len(g)} ranking ids does not fit its {group_bytes()} bytes")
+        img += bytes([len(g), *g]).ljust(group_bytes(), b"\0")
     names = [lay["names"] + NAME_BYTES * (r - 3) for r in range(3, shape.entries())]
     titles = [struct.unpack_from("<I", rs.boot, TITLE_TABLE - V60_BOOT + 4 * r)[0] for r in range(3)]
     titles += [lay["title3"] + TITLE_BYTES * (r - 3) for r in range(3, shape.entries())]

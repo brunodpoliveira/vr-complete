@@ -226,6 +226,14 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
     from vrtools.ps2 import Ps2ReadError
     from vrtools.saturn.iso import IsoError
     plan = packs.PACKS[name]
+    if name == "unified" and os.environ.get("VR_DELUXE_ROM"):       # vr-complete (M13): with the 32X ROM, its two courses too
+        from vrtools import deluxe32x
+        try:
+            deluxe32x.load(os.environ["VR_DELUXE_ROM"])
+            plan = packs.UNIFIED_DELUXE
+        except (OSError, deluxe32x.DeluxeError) as e:
+            print(f"note: the 32X ROM is not used: {e}")
+            os.environ.pop("VR_DELUXE_ROM")
     saturn_plans = [p for p in plan.slots if isinstance(p, CoursePlan)]
     report = check_inputs(roms, saturn, out, saturn_plans)
     lines = list(report.lines)

@@ -176,22 +176,31 @@ MIXED_MAGIC = b"S-RAM CHECK OK MX\x00"
 MIXED = check(Pack("mixed", (*COURSES[:4], replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(MOUNTAIN_TOP, bank=5, tgp_slot=11),
                              replace(BELTWAY_TOP, bank=4, tgp_slot=12)),
                    magic=MIXED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"), blocks_base=0x300000))
-# The unified pack (docs/ROADMAP.md, M6b step 8): each course of the two discs in one set, 13 entries on the wheel. The Saturn
-# courses are where pack 1 has them. The PS2 courses are as in the mixed pack.
-UNIFIED_MAGIC = b"S-RAM CHECK OK 13\x00"
-UNIFIED = check(Pack("unified", (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(MOUNTAIN_TOP, bank=5, tgp_slot=11),
-                                 replace(BELTWAY_TOP, bank=4, tgp_slot=12)),
-                     menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                     blocks_base=0x300000, cars=True))
-# vr-complete (docs/ROADMAP.md, M13 step 5): a test pack for the two courses of the 32X ROM that no other version has. It is
-# the PS2 pack with Sand Park in the place of Island and Highland in the place of Mountain, so each other part of the pack is
-# as in a pack that works.
+# vr-complete (docs/ROADMAP.md, M13 step 5): the two courses of the 32X ROM that no other version has, through the PS2 course
+# path. Sand Park's ground is 1640 by 1603 units and Highland's 846 by 1350: each has its own place on the map
+# (`deluxe32x.course_source`).
 DELUXE_TIERS = ((100.0, None, False), (60.0, None, False), (30.0, None, False))     # (the 32X ground is one set: each tier has it)
 SAND_PARK = DeluxePlan(0, "SAND PARK", 1, 4, 0, 0, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID, source="SAND PARK",
                        tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000)
 HIGHLAND = DeluxePlan(0, "HIGHLAND", 2, 6, 1, 1, source="HIGHLAND", tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000)
+# A test pack for them: the PS2 pack with Sand Park in the place of Island and Highland in the place of Mountain, so each
+# other part of the pack is as in a pack that works.
 DELUXE_TEST = check(Pack("deluxe-test", (SAND_PARK, HIGHLAND, BELTWAY_TOP, Hidden(2), Hidden(2), Hidden(2), Hidden(2)),
                          menu=6, gantry="lettering", magic=PACK2_MAGIC, reserve_weather=True))
+# The unified pack (docs/ROADMAP.md, M6b step 8 and M13): each course of the two discs in one set, and the two courses of the
+# 32X ROM when the build has that ROM. The set has 15 entries in both cases, so the battery RAM has one layout and the best
+# times stay when the player adds the ROM later: without the ROM the two last entries are hidden copies, and the wheel has 13.
+# The Saturn courses are where pack 1 has them. The PS2 courses are as in the mixed pack. Highland is in the copy of bank 2
+# with Mountain, and Sand Park in the last copy of bank 1.
+UNIFIED_MAGIC = b"S-RAM CHECK OK 15\x00"
+UNIFIED_COURSES = (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(MOUNTAIN_TOP, bank=5, tgp_slot=11),
+                   replace(BELTWAY_TOP, bank=4, tgp_slot=12))
+UNIFIED = check(Pack("unified", (*UNIFIED_COURSES, Hidden(9), Hidden(9)),
+                     menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
+                     blocks_base=0x300000, cars=True))
+UNIFIED_DELUXE = check(Pack("unified", (*UNIFIED_COURSES, replace(HIGHLAND, bank=5, tgp_slot=13), replace(SAND_PARK, bank=7, tgp_slot=14)),
+                            menu=15, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
+                            blocks_base=0x300000, cars=True))
 PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
 
 

@@ -456,7 +456,7 @@ The steps, each with its gate:
 | 2 | The Stock car in the unified pack: a reader in the builder (`extended/vrtools/deluxe32x.py`), and a ninth car in the car directory | The Stock car races in the game, and the strict lockstep test passes | Tests passed 2026-11-30 |
 | 3 | The program finds the 32X ROM in the ROM folder and gives it to the builder | A unified pack from before the ROM is built again | Tests passed 2026-11-30 |
 | 4 | The Prototype of the 32X version as a tenth car | It races in the game | Tests passed 2026-11-30 |
-| 5 | The courses Highland and Sand Park: their models and their road data | Each course races in the game | A first version of each course races in a test pack, 2026-11-30 |
+| 5 | The courses Highland and Sand Park: their models and their road data | Each course races in the game | A first version of each course races in the unified pack, tests passed 2026-11-30 |
 
 Results of steps 2 and 3:
 
@@ -473,7 +473,7 @@ The courses, 2026-11-30: the ROM has a grid of 32 by 32 pointers for each of its
 
 In a piece of a course, the second word of the model is not the point count again. It is a smaller number, and its meaning is not known.
 
-Windows, 2026-11-30: the Windows builder and the Windows package compile with the M13 code. They are not run yet.
+Windows, 2026-11-30: the Windows builder and the Windows package compile with the M13 code, also with the two courses and the set of 15 entries. They are not run yet.
 
 Step 5, Sand Park, 2026-11-30 (`study/pictures/40` and `41`):
 
@@ -500,6 +500,30 @@ Highland, 2026-11-30 (`study/pictures/42` and `43`):
 - In the test pack Highland is in the place of Mountain. It has a lap of 3,791 units, 358 road points and 11,468 scenery records.
 - Tests: the strict lockstep test passes in both directions. The test driver completes a lap in 4,622 frames, with slides in some corners. Pictures of a hidden race show the grid, the trees, the buildings and the course name.
 - The trees, the buildings and the signs of a 32X course are a part of its ground models, so they are in the game with no more work.
+
+The two courses in the unified pack, 2026-11-30 (`study/pictures/44`):
+
+- The unified pack now has 15 entries in each form. With the 32X ROM, Highland is entry 13 and Sand Park is entry 14, and the wheel has 15 courses. Without the ROM the two last entries are hidden copies, and the wheel has 13. The battery RAM has one layout for the two forms, so the best times stay when the player adds the ROM later.
+- The version of the unified pack is 3. The program builds an older unified pack again with no question.
+- A fault for later: the set with 15 entries has a new tag in the battery RAM, so the game starts new best-time tables when the program builds version 3 over version 2. The tables of entries 0 to 12 have the same places in the two versions. For the test folder of the project owner the best times moved by hand: the tag changed in the save file, and the tables of entries 13 and 14 came from a new save. The game kept his records after that (checked in a copy folder). The program does not do this move by itself.
+- Highland is in data bank 5 with Mountain. Sand Park is in data bank 7, below the second room of the storm data, which now starts at 180000 of that bank.
+- The championship has a 32X Cup (Highland, Sand Park) when the pack has the two courses. The Grand Championship has each course of the pack: 15 races with the ROM, 13 without it.
+- The set stage of the builder stopped four times with 15 entries. Each cause is corrected in the builder:
+
+| Stop | Cause | Correction |
+| --- | --- | --- |
+| The run for the reverse spawn lists of the arcade courses was not erased | With two more select pictures, one picture took that run of the program ROM | The pictures stay out of that run, and out of the fixed blocks of the second megabyte (`tencourse.ten_course_set`) |
+| Two course headers at one address in two banks | Bank 5 is a copy of bank 2 with the same free runs. The reverse data of Mountain got the address of the header of Metropolis | A reverse blob does not start at a header address in use (`blob.place_blob`, `avoid`) |
+| The ranking code did not fit its layout | An attract group has 16 bytes, and Bay Bridge now has 16 ranking ids on its page | A set of more than 13 entries has groups of 32 bytes (`ranking.group_bytes`) |
+| The storm data found bytes of Sand Park in their room | Sand Park and the second room of the storm data were at the same place of bank 7 | The second room starts at 180000 (`carrier.COURSE_DATA_MORE`) |
+
+- The two identity gates pass with the corrections: the PS2 pack and the Saturn pack from this tree are equal to their reference packs, in each of their 50 files (`/home/pc/vr-sets/tools/m6-gates.sh`).
+- Each correction has an effect only in a set of more than 13 entries, or only where the build stopped before. The second room of the storm data is the one change that can move bytes in the mixed pack. The mixed pack is not built again with it.
+- Tests of the pack with 15 courses (`/home/pc/vr-sets/tools/m13-tests.sh`, 10 minutes): the pack test passes. The strict lockstep test passes on 32 races: each course in the normal direction on a dry road and in reverse in rain, and the two mixed answers. On 27 of the 28 races of the pack before, the car records after 1,200 frames are equal to those of the pack with 13 entries. On Mountain in reverse only the address of the line table of each car differs, because the reverse data of Mountain are at a new address.
+- Tests of the form without the ROM (`NAME=unified13 DELUXE= /home/pc/vr-sets/tools/m13-unified.sh`, 50 minutes with the conversions): the pack test passes, and the strict lockstep test passes on 28 races. The car records of the 28 races are equal to those of the pack with 13 entries. The wheel ends at Beltway, and the pack has 8 cars.
+- The select screens show the two courses with their panels, their names and their pictures (`study/pictures/45`).
+- In the program: the two courses load from the unified pack, with the Stock car on the grid. The program raced a 32X Cup by itself, hidden, with the Prototype of the 32X version: 13th on Highland and 10th on Sand Park, 1 point, 11th in the cup. The cup result is in the settings. The battery RAM file of the program has the ranking tables of entries 10 to 14.
+- In the two races of that cup the time ended before the finish. The test driver is slow, and the checkpoints of the two courses are guesses, so this does not show that the time limit is too short. The drive of the project owner decides if the two courses need a time factor (`Ps2Plan.time_factor`).
 
 Not known yet for a course: its exact scale, its scenery objects, the road data for the physics, the lines of the other drivers, the start places and the checkpoints. Not known for the cars: the real handling values.
 
@@ -540,6 +564,8 @@ The project owner played an Arcade Cup on 2026-11-30 and gave this list. His ins
 | 11 | "options screen need option to add Grand Prix length to the game" | The menu has the row Race type (Normal or Grand Prix), but only for linked races: its help text says that solo races do not change. | New work |
 | 12 | Stretch goal: "finally add a pitstop to bay bridge, so that it'll work properly on gp mode" | The arcade Bay Bridge has no pit stop (the build report of each pack says "no pit" for it). | Stretch goal |
 | 12.1 | "or disable tire wear in tracks with no pitstop" | The tyre wear code is not studied. The damage code of the Grand Prix mode is in `docs/OPTION-B.md`. | Stretch goal |
+| 13 | On the course wheel, "it's impossible to select the tracks on either side". The first track and the last track of the list cannot be selected. His guess: the tracks are destroyed and built again as he scrolls. | Confirmed in the code, with a different cause and a larger effect. On the course screen the program changes Left and Right into a cursor with 3 positions, the 3 courses of the arcade wheel (`menu_steering` in `src/games/vr/controls.h`). A small program with that class prints 3 wheel values: 128, 168 and 190. The wheel of a pack has one band for each entry. With 13 entries those values are entries 6, 9 and 11 (Metropolis, Surfers Road, Mountain). With 15 entries they are entries 7, 10 and 13. So the player can select only 3 courses by hand on that screen, and no course to the left of the middle. The Course row of the menu can select each course, because the program then holds the wheel on the band of that course. Not tested in the game itself: the test switch for keys cannot hold a steering key. | A fault |
+| 13.1 | His question: because the middle slot is always the selected one, are all tracks tagged as the medium track, with the medium jingle at the start? | No, the slot does not decide it. Each directory entry has its own start jingle (`CourseEntry10.music`), and the builder takes it from the host course of the entry. In the pack with 15 courses, 8 courses have the jingle of Bay Bridge (Medium): Bay Bridge, Amazon Falls, Pacific Coast, Surfers Oval, Surfers Road, Island, Beltway, Sand Park. 5 have the jingle of Acropolis (Expert): Acropolis, Diablo Canyon, Metropolis, Mountain, Highland. 2 have the jingle of Big Forest (Beginner): Big Forest, Alpine. So he hears the Medium jingle on most courses, and the cause is the host course. The words BEGINNER, MEDIUM and EXPERT below the wheel belong to the three slots of the screen, not to the courses. Read from the directory data, not heard in the game. | To refine: a jingle for each course by its level |
 
 Seen in his screenshot of the result screen on Bay Bridge, and not in his list: large brown letters lie across the picture, as one stretched object. The cause is not known.
 

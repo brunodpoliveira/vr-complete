@@ -231,7 +231,8 @@ MODE = 0x501138                         # the game's mode byte (weather.RAIN_MOD
 MENU = 0x501940                         # the menu entry 0..9
 LINKED = 0x40DC8C                       # nonzero in linked play
 LISTS_MORE = (0x320000, 0x2000)              # vr-complete (M6b): start, size of the entries' lists' second room (`install`)
-COURSE_DATA_MORE = (7, 0x140000, 0x200000)   # vr-complete (M6b): bank, start, end of the course data's second room (`install`)
+COURSE_DATA_MORE = (7, 0x180000, 0x200000)   # vr-complete (M6b): bank, start, end of the course data's second room (`install`).
+                                             # (M13: from 0x180000, not 0x140000: Sand Park is in bank 7 below it)
 BANKREG = 0xE00004                      # (bank << 4) | 1 maps data bank `bank` at the window 0x100000
 XLAT = 0x910000                         # the colour-translation RAM
 HOOK_SITE = 0xFEE144                    # `jsr FF8450[PC]`: the scenery routine, the race scene's last emitter

@@ -20,7 +20,8 @@ struct cup
 	std::vector<std::string> courses;   // by their names in the pack's course directory
 };
 
-// The cups whose courses are all in `pack_courses` (course_pack_names).
+// The cups whose courses are all in `pack_courses` (course_pack_names), and the Grand Championship with each course of a
+// pack that has 13 courses or more.
 std::vector<cup> cups(const std::vector<std::string> &pack_courses);
 
 constexpr int DRIVERS = 16;
