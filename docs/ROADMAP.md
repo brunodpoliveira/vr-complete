@@ -247,7 +247,7 @@ The steps, each with its gate:
 | 2 | Write a PS2 car as an arcade object, with its colours | The PS2 car shows on the grid, and the strict lockstep test passes | Tests passed 2026-11-30 |
 | 3 | A car directory in the pack, and a Car row in the menu that sets the player's car | Each car can start a race from the menu | Tests passed 2026-11-30 through the `car` setting. No person used the menu row yet. |
 | 4 | The opponents use the new cars | A grid with more than one car type | Tests passed 2026-11-30 |
-| 5 | Handling values for each car (the gears and the engine force; the grip is not done) | Each car has another top speed and another lap time | First version: tests passed 2026-11-30. The numbers wait for a drive by the project owner. |
+| 5 | Handling values for each car (the gears and the engine force; the grip is not done) | Each car has another top speed and another lap time | First version: tests passed 2026-11-30 (the top speed and the lap frames differ for each car). The numbers wait for a drive by the project owner. |
 | 6 | Engine sound for each car | A person hears the difference | |
 | 7 | The Saturn cars: a reader for their models | A Saturn car shows on the grid | Tests passed 2026-11-30 for the player's car |
 
@@ -268,6 +268,9 @@ First results, 2026-11-30:
 - Step 5, first version: the arcade program keeps the drive train of the player's car in six tables of its boot ROM (`docs/OPTION-B.md`). Eleven instructions read them. The pack changes each instruction to read the table address from a cell in the extra battery RAM. The instruction keeps its length: only the addressing mode changes. The program sets the six cells on each frame, and at each reset: the tables of the chosen car in the player's own race, else the arcade tables.
 - `cars.py` makes the six tables of a car from three values (`HANDLING`): its top speed and its engine force against the arcade car, and its gear ratios. The gear ratios of the Saturn cars come from the Saturn program. The top speeds and the forces are estimates: the Saturn manual gives top speeds, and the PS2 sources give only words. With the values 1.0, 1.0 and the arcade ratios, the function gives the arcade tables again.
 - A first measure (Surfers Oval, 900 frames at full throttle, the highest speed word): F-1 296, F-1 70's 309, Prototype 335, Coupe 289, Classic 297, Go Kart 145, F-160 289, Saturn Coupe 268, GTP 317. The arcade car gives the same car records as before the change. The unified pack with these changes passes the strict lockstep test on its 28 races, and 4 more races with the Go Kart: the native code runs the changed instructions with no interpreter call.
+- The lap measure: `vr_course_choice_test PACK COURSE --drive 20000 --autopilot --car N` drives the car of the player by itself until the race ends. It prints the frames of each lap. The autopilot follows the line of the other drivers (car record +DD). It brakes before each bend, and it goes to the side of a slower car.
+- Bay Bridge, the second lap, in frames: GTP 2932, Prototype 2938, F-1 70's 2984, Classic 3008, F-1 3014, Coupe 3068, Saturn Coupe 3116, F-160 3284. A lap with no contact repeats within 6 frames (F-1: 3014 and 3018). The autopilot is slower than a good driver: the lap of the F-1 is about 50 seconds. It uses the same corner speeds for each car. Thus the differences come from the engine and the gears only.
+- Not examined: the third lap of the GTP is 3064 frames, and the lap of the F-160 is slower than its top speed suggests.
 
 Limits of this version:
 
@@ -276,6 +279,7 @@ Limits of this version:
 - A crash and the recovery show the red arcade car.
 - The wheels of the cars of the other drivers do not turn.
 - The top speed and the engine force of each new car are estimates. The grip, the brakes, the slide and the weight are the F-1's. Each car sounds as the F-1 does. The project owner must drive each car before the numbers stay.
+- The Go Kart does not complete a lap of Bay Bridge before the time limit of the game ends the race (autopilot: 5,486 frames, top speed 153). A slow car needs a longer time limit.
 - A new car has 750 to 1,100 polygon records. The arcade car has 386. The effect on the frame rate is not measured.
 - No person used the Car row of the menu yet. The tests set the `car` setting in the settings file.
 
@@ -297,6 +301,8 @@ The project owner drove the mixed pack on 2026-11-30 (Beltway in rain, cockpit v
 | The car shows below the road | Some parts of Beltway | The car does not fall and the race continues, so the collision is correct. Only the picture is wrong. The cause is not known. |
 
 To do before a correction: measure the frame time and the count of scenery records for each road point, in the normal PS2 pack and in the mixed pack, dry and in rain.
+
+A tool for this measure: the autopilot of `vr_course_choice_test` (`--autopilot`, 2026-11-30) drives full laps by itself. It does not record the frame time yet.
 
 ## Known limits now
 
