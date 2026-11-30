@@ -124,6 +124,36 @@ All class b.
 
 One later game with a documented system: NASCAR Thunder 2004 keeps a score from -100 to +100 for each driver. A bump lowers it and a shared draft raises it. The score stays across races, and an angry driver strikes back.
 
+## 6b. Numbers in the Saturn program (read from the disc, 2026-11-30)
+
+These numbers are primary data: the builder reads them from the Saturn disc of the project owner. The program file is `VRSRCDIR/VRCODELO`. The values are 16.16 fixed point.
+
+The file has six tables in a row from 18CFC. Each table has the gear ratios of one car, then a curve of values from 0 to 1 that ends with 1.0 and 0.0. The purpose of the curve is not proven. It is probably the engine torque for each engine speed band.
+
+| Offset | Gears | Ratios | Curve | Car |
+| --- | --- | --- | --- | --- |
+| 18CFC | 7 | 2.896, 2.001, 1.519, 1.225, 1.017, 0.879, 0.769 | 0.5, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 0.9, 0.95, 0.97, 1.0 | Formula 1 |
+| 18D58 | 5 | 3.058, 1.835, 1.099, 0.879, 0.715 | 0.7, 0.7, 0.77, 0.88, 1.0 | F-160 |
+| 18DAC | 3 | 1.407, 0.703, 0.459 | 0.5, 0.8, 0.9, 0.95, 0.92, 1.0 | Go Kart |
+| 18DF8 | 5 | 1.709, 1.207, 0.947, 0.559, 0.417 | 0.5, 0.5, 0.4, 0.3, 0.32, 0.45, 0.52, 0.7, 0.92, 0.95, 1.0 | Coupe |
+| 18E4C | 6 | 2.637, 1.867, 1.241, 0.894, 0.713, 0.578 | 0.5, 0.2, 0.25, 0.31, 0.38, 0.5, 0.55, 0.58, 0.62, 0.7, 0.75, 0.85, 1.0 | GTP |
+| 18EA4 | 7 | 2.462, 1.641, 1.119, 0.912, 0.769, 0.684, 0.615 | Not found | Bonus Formula 1 |
+
+How the cars got their rows: the gear counts are 7, 5, 3, 5, 6 and 7, and the manual gives 7 gears to the Formula, 6 to the GTP and 3 to the Go Kart. The wheel table at 18EF0 has six rows in the same order, and its rows match the wheel sizes of the car files (the Go Kart has the smallest wheels, at row 2). The two cars with 5 gears, the F-160 and the Coupe, follow from the wheel table: row 1 has narrow wheel places (0.64) and row 3 has wide ones (0.89).
+
+The wheel table at 18EF0 (Saturn units times 11.7, the rear pair first, the front of the car at +z):
+
+| Car | Rear wheels (x, y, z) | Front wheels (x, y, z) |
+| --- | --- | --- |
+| Formula 1 | 0.76, 0.28, -2.35 | 0.71, 0.28, 0.45 |
+| F-160 | 0.64, 0.32, -1.75 | 0.64, 0.32, 0.73 |
+| Go Kart | 0.61, 0.21, -1.19 | 0.55, 0.21, 0.00 |
+| Coupe | 0.89, 0.38, -1.60 | 0.89, 0.34, 0.77 |
+| GTP | 0.87, 0.30, -2.00 | 0.87, 0.30, 0.79 |
+| Bonus Formula 1 | 0.76, 0.28, -2.35 | 0.71, 0.28, 0.45 |
+
+Not read yet: the top speed, the engine power and the grip of each car. They are probably near these tables.
+
 ## 7. What the research did not find
 
 - Numbers for the 32X and PS2 cars.
