@@ -247,7 +247,7 @@ The steps, each with its gate:
 | 2 | Write a PS2 car as an arcade object, with its colours | The PS2 car shows on the grid, and the strict lockstep test passes | Tests passed 2026-11-30 |
 | 3 | A car directory in the pack, and a Car row in the menu that sets the player's car | Each car can start a race from the menu | Tests passed 2026-11-30 through the `car` setting. No person used the menu row yet. |
 | 4 | The opponents use the new cars | A grid with more than one car type | Tests passed 2026-11-30 |
-| 5 | Handling values for each car (the gears and the engine force; the grip is not done) | Each car has another top speed and another lap time | First version: tests passed 2026-11-30 (the top speed and the lap frames differ for each car). The numbers wait for a drive by the project owner. |
+| 5 | Handling values for each car (the gears, the engine force and the grip; the brakes are not done) | Each car has another top speed and another lap time | First version: tests passed 2026-11-30 (the top speed and the lap frames differ for each car). The numbers wait for a drive by the project owner. |
 | 6 | Engine sound for each car | A person hears the difference | |
 | 7 | The Saturn cars: a reader for their models | A Saturn car shows on the grid | Tests passed 2026-11-30 for the player's car |
 
@@ -274,6 +274,9 @@ First results, 2026-11-30:
 - Wheel sizes, 2026-11-30: the wheel models of each disc give the radius and the width of a front wheel and of a rear wheel. PS2: `carNN_fl.bin` and `carNN_rl.bin`. Saturn: the first and the third wheel mesh of the car file. The wheel table of a car now has four scales after its four places.
 - The pack points the eight calls of the object routine in the wheel code (FF1165 to FF13AA) at a routine at 322F40. For a car of the directory, the routine writes a TGP scale command before the wheel object. The arcade car gets no command, and its car records are the same as before.
 - A wheel place is now the inner side of the wheel, at the height of its radius. Before, a Saturn car had its wheels too far out. Radius of a front wheel: Go Kart 0.21, Classic 0.26, Coupe 0.29, GTP 0.30, F-1 70's 0.31, F-160 0.32, Saturn Coupe 0.32, Prototype 0.33. The arcade F-1 has 0.27. The picture `study/pictures/29` shows each car before and after.
+- Grip, 2026-11-30: the game makes the grip of a car (+164 of its record, 64 to 255) from a base value and the loads on the car. The car turns by the share grip / 255 of what the wheel asks. Each car of the directory has a grip value (`cars.GRIP`). The pack adds it to the base for the car of the player. The wet road of the weather is -16 on the same scale.
+- The grip values: Go Kart +16, GTP +10, Prototype +8, F-160 -6, F-1 70's -12, Saturn Coupe -14, Coupe -16, Classic -24. They are estimates. The pack calls a routine at 322FA0 from the grip code (FEB48A), and the program sets the cell 411FE8 on each frame.
+- Lap frames with the grip values (Bay Bridge, autopilot, second lap): GTP 2922, Prototype 2936, F-1 70's 2984, Classic 3012, F-1 3014, F-160 3046, Coupe 3102, Saturn Coupe 3146. The arcade car gives the same car records as before.
 
 Limits of this version:
 
@@ -281,7 +284,7 @@ Limits of this version:
 - In the cockpit camera, a new car shows the front part of its own body below the eye line (`study/pictures/24`). The steering wheel and the hands are the arcade car's. On the Prototype and the Coupe, the front wheels show through the cut wheel arches.
 - Damage: the arcade program has 18 bodies of the F-1 with bent or lost wings (`docs/OPTION-B.md`). It uses them only when the cell 501934 is 1, which is not the normal race mode. A new car has no such bodies. In a test crash in the normal mode, the model of the car did not change, so a new car stays itself. An earlier note said that a crash shows the red arcade car. That note came from the code only, and the test does not confirm it.
 - The wheels of the cars of the other drivers do not turn.
-- The top speed and the engine force of each new car are estimates. The grip, the brakes, the slide and the weight are the F-1's. Each car sounds as the F-1 does. The project owner must drive each car before the numbers stay.
+- The top speed, the engine force and the grip of each new car are estimates. The brakes, the wheelspin and the weight are the F-1's. Each car sounds as the F-1 does. The project owner must drive each car.
 - The Go Kart does not complete a lap of Bay Bridge before the time limit of the game ends the race (autopilot: 5,486 frames, top speed 153). A slow car needs a longer time limit.
 - A new car has 750 to 1,100 polygon records. The arcade car has 386. The effect on the frame rate is not measured.
 - No person used the Car row of the menu yet. The tests set the `car` setting in the settings file.

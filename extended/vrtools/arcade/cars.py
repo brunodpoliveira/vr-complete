@@ -75,6 +75,17 @@ HANDLING = {
     "GO KART": (0.45, 0.14, (1.407, 0.703, 0.459)), "F-160": (0.925, 0.95, (3.058, 1.835, 1.099, 0.879, 0.715)),
     "SATURN COUPE": (0.925, 0.90, (1.709, 1.207, 0.947, 0.559, 0.417)), "GTP": (1.15, 1.75, (2.637, 1.867, 1.241, 0.894, 0.713, 0.578)),
 }
+# The grip (docs/OPTION-B.md, "Grip"). The game makes a car's grip (+164 of its record, 64 to 255) from a base (392 in a
+# single race) and the loads on the car. The steering turns the car by the grip's share of what the wheel asks. A car of the
+# directory adds GRIP[name] to the base: the wet road of the weather is -16. The pack points the game's code at GRIP_SITE
+# (`add.w R18, R20; cmp.w #40, R20`) at GRIP_ROUTINE, which adds the value of GRIP_CELL for the player's car. The runtime
+# sets the cell (src/games/vr/gameplay.cpp). These numbers are estimates too: the project owner must drive each car.
+GRIP = {"F-1 70'S": -12, "PROTOTYPE": 8, "COUPE": -16, "CLASSIC": -24, "GO KART": 16, "F-160": -6, "SATURN COUPE": -14, "GTP": 10}
+GRIP_SITE = 0xFEB48A
+GRIP_SITE_BYTES = bytes.fromhex("845274bc34f440000000")
+GRIP_CELL = 0x411FE8                # in the runtime's battery RAM, after the six handling cells: the chosen car's grip change
+GRIP_ROUTINE = 0x322FA0             # in the car directory's block
+PLAYER_POINTER = 0x501320           # the player's car record
 
 
 def arcade_tables(rs: RomSet) -> dict[str, tuple]:
@@ -414,7 +425,7 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
             drive = HANDLING_AT + len(handling)
             handling += handling_tables(rs, *HANDLING[name])
         block += (name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table)
-                  + struct.pack("<5I", *rival) + struct.pack("<I", drive) + bytes(4))
+                  + struct.pack("<5I", *rival) + struct.pack("<Ii", drive, GRIP.get(name, 0)))
         lines.append(f"car {k + 1} {name} ({origin}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
                      f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
                      f"({seat_size} bytes){rival_note}, wheels at "
@@ -444,11 +455,26 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     b.emit("jsr abs", WHEEL_DRAW)
     b.emit("rsr")
     scale_routine = b.bytes()
+    # The grip: the site's two instructions, with the cell's value added between them for the player's car. A cell that the
+    # runtime never wrote (0xffffffff) adds nothing. `rsr` keeps the flags of the compare for the site's next branch.
+    b = Block(GRIP_ROUTINE)
+    b.raw(GRIP_SITE_BYTES[:3])
+    b.emit("cmp.w abs,reg", PLAYER_POINTER, "r25")
+    b.branch("bne", "plain")
+    b.emit("cmp.w imm,abs", 0xFFFFFFFF, GRIP_CELL)
+    b.branch("be", "plain")
+    b.emit("add.w abs,reg", GRIP_CELL, "r20")
+    b.label("plain")
+    b.raw(GRIP_SITE_BYTES[3:])
+    b.emit("rsr")
+    grip_routine = b.bytes()
     if (len(image) > WHEEL_ROUTINE - CAR_DIRECTORY or len(routine) > WHEEL_SCALE_ROUTINE - WHEEL_ROUTINE
-            or WHEEL_SCALE_ROUTINE + len(scale_routine) > CAR_DIRECTORY + CAR_DIRECTORY_BYTES):
+            or len(scale_routine) > GRIP_ROUTINE - WHEEL_SCALE_ROUTINE
+            or GRIP_ROUTINE + len(grip_routine) > CAR_DIRECTORY + CAR_DIRECTORY_BYTES):
         raise PatchError(f"the car directory ({len(image)} bytes) and its routines do not fit their block")
     image += b"\xff" * (WHEEL_ROUTINE - CAR_DIRECTORY - len(image)) + routine
     image += b"\xff" * (WHEEL_SCALE_ROUTINE - CAR_DIRECTORY - len(image)) + scale_routine
+    image += b"\xff" * (GRIP_ROUTINE - CAR_DIRECTORY - len(image)) + grip_routine
     if len(image) > CAR_DIRECTORY_BYTES:
         raise PatchError(f"the car directory ({len(image)} bytes) does not fit its block ({CAR_DIRECTORY_BYTES})")
     prog = bytearray(out.program)
@@ -465,4 +491,9 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
         site = Block(at)
         site.emit("jsr abs", WHEEL_SCALE_ROUTINE)
         patch_span(out, at, site.bytes(), 6)
+    if out.boot[GRIP_SITE - V60_BOOT:GRIP_SITE - V60_BOOT + len(GRIP_SITE_BYTES)] != GRIP_SITE_BYTES:
+        raise PatchError(f"the grip code at {GRIP_SITE:#x} is not the arcade's")
+    site = Block(GRIP_SITE)
+    site.emit("jsr abs", GRIP_ROUTINE)
+    patch_span(out, GRIP_SITE, site.bytes(), len(GRIP_SITE_BYTES))
     return out, lines

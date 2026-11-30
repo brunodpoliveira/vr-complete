@@ -27,6 +27,8 @@ constexpr uint32_t CAR_HANDLING = 64;          // in an entry: the address of th
 constexpr uint32_t CAR_HANDLING_CELLS = 0x411fd0;
 constexpr std::array<uint32_t, 6> ARCADE_HANDLING{ 0xfd15fb, 0xfd183b, 0xfd37ba, 0xfd37d6, 0xfd37f2, 0xfd380e };
 constexpr std::array<uint32_t, 6> HANDLING_OFFSETS{ 0, 576, 1152, 1180, 1208, 1236 };
+constexpr uint32_t CAR_GRIP = 68;              // in an entry: what the car adds to the game's grip base (cars.py, GRIP)
+constexpr uint32_t CAR_GRIP_CELL = 0x411fe8;   // that value for the pack's grip routine (0: the arcade's grip)
 constexpr uint32_t CAR_WHEEL_CELL = 0x411ff0;  // the wheel table's address for the game's wheel code (cars.py, WHEEL_CELL)
 constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
 
@@ -247,6 +249,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		if (state->cars) {
 			machine.write32(CAR_WHEEL_CELL, CAR_WHEEL_TABLE);
 			for (uint32_t t = 0; t < 6; t++) machine.write32(CAR_HANDLING_CELLS + 4 * t, ARCADE_HANDLING[t]);
+			machine.write32(CAR_GRIP_CELL, 0);
 		}
 		machine.set_rear_view(false);
 		state->scenery_pending = false;
@@ -325,6 +328,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				const uint32_t table = handling ? handling + HANDLING_OFFSETS[t] : ARCADE_HANDLING[t];
 				if (machine.read32(CAR_HANDLING_CELLS + 4 * t) != table) machine.write32(CAR_HANDLING_CELLS + 4 * t, table);
 			}
+			const uint32_t grip = own_race && state->car > 0 ? machine.read32(entry + CAR_GRIP) : 0;
+			if (machine.read32(CAR_GRIP_CELL) != grip) machine.write32(CAR_GRIP_CELL, grip);
 		}
 		if (!own_race) return;
 		// The other drivers' cars (M7 step 4): each one takes, by its record's number, the next
