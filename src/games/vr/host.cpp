@@ -323,7 +323,7 @@ private:
 					} });
 			if (!cars.empty())
 				items.push_back({ "Other cars",
-					"The cars of the other drivers. F-1: the arcade cars. Mixed: the Saturn cars and the arcade car in turn. "
+					"The cars of the other drivers. F-1: the arcade cars. Mixed: the PS2 cars, the Saturn cars and the arcade car in turn. "
 					"For now this changes their look only.",
 					[this] { return std::string(mixed_rivals ? "Mixed" : "F-1"); },
 					[this](int) {

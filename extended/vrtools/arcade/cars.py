@@ -286,8 +286,10 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
     # (name, where from, its faces, its wheel places, for another driver's car: the faces at the middle distance and far away)
     sources = []
     if ps2_disc is not None:
+        # (for another driver: the disc's lightest model with wheels, `lodcNN.bin`, 189 triangles, at each distance)
         sources += [(name, f"PS2 car {car}", (lambda car=car: ps2_car_quads(ps2_disc, car)),
-                     (lambda car=car: ps2_wheel_places(ps2_disc, car)), None) for car, name in PS2_CARS]
+                     (lambda car=car: ps2_wheel_places(ps2_disc, car)),
+                     (lambda car=car: (ps2_car_quads(ps2_disc, car, f"lodc{car:02d}.bin"), None))) for car, name in PS2_CARS]
     if saturn_disc is not None:
         sources += [(name, f"Saturn {file}", (lambda file=file, row=row: saturn_car_quads(saturn_disc, file, row)),
                      (lambda row=row: saturn_wheel_places(saturn_disc, row)),
@@ -351,7 +353,7 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None) -> tuple[RomSet, l
         if rival_of is not None:                                             # the row for another driver's car, as RIVAL_ROW:
             middle, far = rival_of()                                         # middle distance, the large quads, far away
             mid_rec, mid_size, _ = write_object(middle)
-            far_rec, far_size, _ = write_object(far)
+            far_rec, far_size = (mid_rec, 0) if far is None else write_object(far)[:2]
             rrow = rows_at + len(rows)
             for i, rec in enumerate(rival0):
                 rows += struct.pack("<4I", *(rec if rec[2] <= 8 else mid_rec if i % 3 == 0 else far_rec))
