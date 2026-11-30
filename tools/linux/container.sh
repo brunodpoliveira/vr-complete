@@ -52,6 +52,9 @@ for G in $GAMES; do
 	P=$W/$DIR
 	rm -rf "$P" && mkdir -p "$P/lib" "$P/roms" "$P/assets"
 	cp $W/bin/$PROG "$P/$BINARY"
+	# VR's course builder with its own Python inside (docs/ROADMAP.md, M4), when it was made
+	# (tools/vr/builder/package.sh: build/bin/vrtools-builder)
+	[ "$G" != vr ] || [ ! -f build/bin/vrtools-builder ] || cp build/bin/vrtools-builder "$P/"
 	strip "$P/$BINARY"
 	cp -L $D/sdl/lib/libSDL3.so.0 "$P/lib/"
 	release_assets $G "$P/assets"

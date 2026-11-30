@@ -926,6 +926,37 @@ std::string failure_reason(const std::filesystem::path &log)
 	return problem.empty() ? "The build failed: " + why : "Not the right disc file: " + why;
 }
 
+// The packed builder (docs/ROADMAP.md, M4): one program beside this one, with its own Python
+// inside, so the player installs nothing. Empty: none there (a development build runs the source
+// tree's builder with the system's Python).
+std::string packed_builder()
+{
+	if (const char *e = getenv("VR_BUILDER_EXE"); e && *e) return e;
+	std::error_code ec;
+	const char *base = SDL_GetBasePath();
+	const std::filesystem::path here = base ? base : "";
+#ifdef _WIN32
+	const char *name = "vrtools-builder.exe";
+#else
+	const char *name = "vrtools-builder";
+#endif
+	for (const std::filesystem::path &p : { here / name, here / "vrtools" / name })
+		if (std::filesystem::is_regular_file(p, ec)) return p.string();
+	return {};
+}
+
+// How far the build is, in the builder's own words: the last "progress: " line of its report.
+std::string last_progress(const std::filesystem::path &log)
+{
+	std::ifstream in(log);
+	std::string line, last;
+	while (std::getline(in, line))
+		if (line.rfind("progress: ", 0) == 0) last = line.substr(10);
+	while (!last.empty() && (last.back() == '\r' || last.back() == ' ')) last.pop_back();
+	if (last.size() > 70) last = last.substr(0, 67) + "...";
+	return last;
+}
+
 // Starts the builder for the pack `name` from the set in `roms` and the disc image `disc`. It
 // writes into a folder beside the pack's, and that folder takes the pack's place only when the
 // build succeeds (poll), so a build that fails or is stopped leaves the pack as it was. Its
@@ -937,8 +968,9 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	const bool ps2 = name == "ps2";
 	if (!find_pack(name)) { error = "No such course pack: " + name + " (saturn or ps2)."; return false; }
 	if (!fs::is_regular_file(disc, ec)) { error = "No such disc image: " + disc; return false; }
-	const std::string builder = builder_path();
-	if (builder.empty()) { error = "The course builder (vrtools) was not found beside the program."; return false; }
+	const std::string packed = packed_builder();
+	const std::string builder = packed.empty() ? builder_path() : std::string();
+	if (packed.empty() && builder.empty()) { error = "The course builder (vrtools-builder) was not found beside the program."; return false; }
 	j.name = name;
 	j.pack = fs::path(data) / "packs" / name;
 	j.work = fs::path(data) / "packs" / (name + ".building");
@@ -953,9 +985,14 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 #else
 		"python3";
 #endif
-	SDL_setenv_unsafe("PYTHONPATH", builder.c_str(), 1);
-	SDL_setenv_unsafe("PYTHONDONTWRITEBYTECODE", "1", 1);
-	std::vector<std::string> words{ python, "-m", "vrtools", "build" };
+	if (packed.empty()) {
+		SDL_setenv_unsafe("PYTHONPATH", builder.c_str(), 1);
+		SDL_setenv_unsafe("PYTHONDONTWRITEBYTECODE", "1", 1);
+	}
+	// a course converted by a build that was stopped is kept for the next one
+	SDL_setenv_unsafe("VR_BUILD_CACHE", (fs::path(data) / "packs" / "cache").string().c_str(), 1);
+	std::vector<std::string> words = packed.empty() ? std::vector<std::string>{ python, "-m", "vrtools", "build" } :
+		std::vector<std::string>{ packed, "build" };
 	if (ps2) words.insert(words.end(), { "--pack", "ps2", "--ps2", disc });
 	else words.insert(words.end(), { "--saturn", disc });
 	words.insert(words.end(), { "--roms", roms, "--out", j.work.string() });
@@ -966,15 +1003,23 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	const SDL_PropertiesID props = SDL_CreateProperties();
 	SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, args.data());
 	if (report) {
+		// (both named: a background process's other streams go nowhere)
 		SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_REDIRECT);
 		SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_POINTER, report);
-		SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+		SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_REDIRECT);
+		SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_POINTER, report);
 	}
+#ifdef _WIN32
+	// Windows gives a console program started by a windowed one a console window of its own: an
+	// empty black window for the whole build (seen under Wine, 2026-11-29). A background process
+	// has none. SDL then reports no exit code for it: poll tells a finished build by its report.
+	SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+#endif
 	j.process = SDL_CreateProcessWithProperties(props);
 	SDL_DestroyProperties(props);
 	if (report) SDL_CloseIO(report);
 	if (!j.process) {
-		error = std::string("Cannot start the course builder (") + python + "): " + SDL_GetError();
+		error = std::string("Cannot start the course builder (") + (packed.empty() ? python : packed.c_str()) + "): " + SDL_GetError();
 		fs::remove_all(j.work, ec);
 		return false;
 	}
@@ -993,7 +1038,9 @@ int poll(job &j, bool wait, std::string &error)
 	SDL_DestroyProcess(j.process);
 	j.process = nullptr;
 	std::error_code ec;
-	if (code != 0 || !fs::is_regular_file(j.work / "vr.zip", ec)) {
+	// built: the set and, written after it, the builder's report (the exit code alone is not
+	// enough: a background process has none)
+	if (code != 0 || !fs::is_regular_file(j.work / "vr.zip", ec) || !fs::is_regular_file(j.work / "build-report.txt", ec)) {
 		error = failure_reason(j.log);
 		fprintf(stderr, "course pack %s: the builder failed (exit %d): %s\n", j.name.c_str(), code, error.c_str());
 		fs::remove_all(j.work, ec);
@@ -1026,7 +1073,7 @@ bool build(const std::string &data, const std::string &roms, const std::string &
 	job j;
 	std::string error;
 	if (!start(data, roms, name, disc, j, error)) { fprintf(stderr, "course pack: %s\n", error.c_str()); return false; }
-	fprintf(stderr, "course pack %s: this takes 10 to 45 minutes\n", name.c_str());
+	fprintf(stderr, "course pack %s: this takes 10 to 30 minutes\n", name.c_str());
 	return poll(j, true, error) == 0;
 }
 
@@ -1054,7 +1101,7 @@ void ask_first_discs()
 	session.asked = true;
 	for (const pack_info &pack : PACKS) {
 		const std::string text = std::string("Do you have the disc for the ") + pack.title + "?\n\n" + pack.disc_help +
-			"\n\nThe courses are built one time from your own disc, while you play. This takes 10 to 45 minutes. "
+			"\n\nThe courses are built one time from your own disc, while you play. This takes 10 to 30 minutes. "
 			"You can also add them later: Menu > Courses.";
 		const SDL_MessageBoxButtonData buttons[] = {
 			{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
@@ -3002,7 +3049,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		for (const course_packs::pack_info &pack : course_packs::PACKS) {
 			const std::string name = pack.name;
 			menu_item row{pack.title,
-				std::string(pack.disc_help) + " The build takes 10 to 45 minutes and runs while you play.",
+				std::string(pack.disc_help) + " The build takes 10 to 30 minutes and runs while you play.",
 				[&, name]() -> std::string {
 					if (pack_job.running() && pack_job.name == name) return "Building: " + std::to_string(pack_job.minutes()) + " min";
 					for (const auto &waiting : pack_queue) if (waiting.first == name) return "Waiting";
@@ -3018,7 +3065,11 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					start_next_pack();
 					join_overlay.refresh();
 				}};
-			row.below = [&, name]() -> std::string { const auto why = pack_errors.find(name); return why == pack_errors.end() ? "" : why->second; };
+			row.below = [&, name]() -> std::string {
+				if (pack_job.running() && pack_job.name == name) return course_packs::last_progress(pack_job.log);
+				const auto why = pack_errors.find(name);
+				return why == pack_errors.end() ? "" : why->second;
+			};
 			page.items.push_back(std::move(row));
 		}
 		// the lock rule: the new modes need every pack
