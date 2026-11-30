@@ -456,7 +456,7 @@ The steps, each with its gate:
 | 2 | The Stock car in the unified pack: a reader in the builder (`extended/vrtools/deluxe32x.py`), and a ninth car in the car directory | The Stock car races in the game, and the strict lockstep test passes | Tests passed 2026-11-30 |
 | 3 | The program finds the 32X ROM in the ROM folder and gives it to the builder | A unified pack from before the ROM is built again | Tests passed 2026-11-30 |
 | 4 | The Prototype of the 32X version as a tenth car | It races in the game | Tests passed 2026-11-30 |
-| 5 | The courses Highland and Sand Park: their models and their road data | Each course races in the game | |
+| 5 | The courses Highland and Sand Park: their models and their road data | Each course races in the game | Sand Park: a first version races in a test pack, 2026-11-30. Highland: not yet. |
 
 Results of steps 2 and 3:
 
@@ -474,6 +474,26 @@ The courses, 2026-11-30: the ROM has a grid of 32 by 32 pointers for each of its
 In a piece of a course, the second word of the model is not the point count again. It is a smaller number, and its meaning is not known.
 
 Windows, 2026-11-30: the Windows builder and the Windows package compile with the M13 code. They are not run yet.
+
+Step 5, Sand Park, 2026-11-30 (`study/pictures/40` and `41`):
+
+- The frame and the scale: the centre lines of the 32X Big Forest and Acropolis fit the arcade racing lines with a scale of 1/31.98 and 1/32.16, no mirror, and a rotation below 1 degree. So a 32X course uses the arcade frame, with 32 units for one arcade unit. The start straight goes along +z in both courses.
+- The ROM has no plain list of points for the driving line. `deluxe32x.course_source` makes the line from the tarmac faces: a follower goes along the road and stays in the middle of it. It uses the road height, so a bridge is not a part of the road below it.
+- The source gives the course in the shape of a PS2 course, so the PS2 course path of the builder converts it with no change: the ground with tarmac and verge, the line, the scenery faces with a small atlas of the palette, and a sky.
+- A 32X course is larger than the room around the start of its host course, so it has its own place on the arcade map: its middle is at the middle of the map. The arcade map is 2,048 units wide, and Sand Park is 1,640 by 1,603.
+- The test pack `deluxe-test` is the PS2 pack with Sand Park in the place of Island (`/home/pc/vr-sets/tools/m13-pack.sh`, 5 minutes). Sand Park has a lap of 5,592 units, 547 road points and 11,456 scenery records.
+- Tests: the strict lockstep test passes on Sand Park in both directions. The test driver completes a lap in 5,588 frames. Pictures of a hidden race show the grid, the dunes and the course name.
+
+What is a guess in this first version of Sand Park, because the ROM data for it are not read yet:
+
+- The start place: the middle of the longest straight along z. The race direction is +z there.
+- The checkpoints: two gates, at one third and at two thirds of the lap.
+- The route at the one fork of the course: the follower takes the straighter road.
+- The sky: a plain blue.
+- No scenery objects (no trees, no signs, no buildings), and no walls.
+- The course map of the race display is too large and partly out of its place.
+
+Highland: the follower cannot find its line, because the course has a pit lane beside the road, side roads, and a figure-eight shape with a bridge. It needs guide points along its route.
 
 Not known yet for a course: its exact scale, its scenery objects, the road data for the physics, the lines of the other drivers, the start places and the checkpoints. Not known for the cars: the real handling values.
 

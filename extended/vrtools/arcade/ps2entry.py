@@ -269,6 +269,8 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     says; `gantry_list`: the start gantry's list for the spawn list (None: the host's own). Returns the set and the Converted."""
     host = T.HOST_OF_BANK[plan.bank]
     frame = PC.Frame.for_host(rs, host)
+    if hasattr(course, "arcade_frame"):                  # vr-complete (M13): a 32X course has its own place on the map
+        frame = course.arcade_frame(frame)
     conv = conversion(course, plan, frame)
     tile_table, race_blob, spawn_list = T.tile_table_address(k), T.race_blob_address(k), T.spawn_list_address(k)
     col, cl, lap = conv.collision, conv.centreline, conv.lap

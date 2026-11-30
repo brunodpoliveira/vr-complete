@@ -69,6 +69,13 @@ class Ps2Plan:
 
 
 @dataclass(frozen=True)
+class DeluxePlan(Ps2Plan):
+    """vr-complete (docs/ROADMAP.md, M13): a course of the 32X ROM of Virtua Racing Deluxe, converted through the PS2 course
+    path. `source` is its name in `deluxe32x.COURSES`. `index` is not used. The ROM is the file that VR_DELUXE_ROM names."""
+    source: str = ""
+
+
+@dataclass(frozen=True)
 class Hidden:
     """A menu entry past the wheel's last band: a copy of slot `of` (its data, panel and picture), never chosen."""
     of: int
@@ -176,7 +183,14 @@ UNIFIED = check(Pack("unified", (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=
                                  replace(BELTWAY_TOP, bank=4, tgp_slot=12)),
                      menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
                      blocks_base=0x300000, cars=True))
-PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED}
+# vr-complete (docs/ROADMAP.md, M13 step 5): a test pack for the first course of the 32X ROM. It is the PS2 pack with Sand Park
+# in the place of Island, so each other part of the pack is as in a pack that works.
+DELUXE_TIERS = ((100.0, None, False), (60.0, None, False), (30.0, None, False))     # (the 32X ground is one set: each tier has it)
+SAND_PARK = DeluxePlan(0, "SAND PARK", 1, 4, 0, 0, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID, source="SAND PARK",
+                       tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000)
+DELUXE_TEST = check(Pack("deluxe-test", (SAND_PARK, MOUNTAIN_TOP, BELTWAY_TOP, Hidden(2), Hidden(2), Hidden(2), Hidden(2)),
+                         menu=6, gantry="lettering", magic=PACK2_MAGIC, reserve_weather=True))
+PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
 
 
 def _hidden(c, of: int):
@@ -217,6 +231,22 @@ def build_pack(rs, pack: Pack, ps2_disc=None, saturn_cue=None):
             continue
         if not isinstance(p, Ps2Plan):
             raise PackError(f"{pack.name}: slot {k} is not a course ({type(p).__name__})")
+        if isinstance(p, DeluxePlan):                                   # vr-complete (M13): a course of the 32X ROM
+            import os
+            from vrtools import deluxe32x
+            from vrtools.arcade.precompute import progress
+            rom = os.environ.get("VR_DELUXE_ROM")
+            if not rom:
+                raise PackError(f"{pack.name}: {p.name} is a course of the 32X ROM and no ROM was given (--deluxe)")
+            progress(f"converting the 32X course {p.name}")
+            try:
+                course = deluxe32x.course_source(deluxe32x.load(rom), p.source)
+            except (OSError, deluxe32x.DeluxeError) as e:
+                raise PackError(f"{pack.name}: {p.name} cannot be read from the 32X ROM: {e}") from None
+            out, c = convert_ps2_course(out, course, p, k, gantry_list)
+            c.report["deluxe"] = course.deluxe_report
+            converted.append(c)
+            continue
         from vrtools.ps2.course import load_from_disc
         from vrtools.ps2.disc import Ps2Disc
         if disc is None:
@@ -281,7 +311,7 @@ def check_ps2(path, pack: Pack = PS2) -> tuple[list[str], list[str]]:
     notes.append(f"{track.name}: Sega Ages 2500 Vol. 8: Virtua Racing FlatOut (Japan), {PS2_EXECUTABLE}")
     from vrtools.ps2.course import load_from_disc
     for p in pack.slots:
-        if isinstance(p, Ps2Plan):
+        if isinstance(p, Ps2Plan) and not isinstance(p, DeluxePlan):
             try:
                 load_from_disc(disc, p.index)
                 notes.append(f"{track.name}: course {p.index} ({p.name}) read")

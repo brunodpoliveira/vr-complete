@@ -346,7 +346,7 @@ def _paths(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple[P
     roms = args.roms or config.rom_dir()
     saturn = args.saturn or config.saturn_cue()
     out = args.out or config._env_path("VR_OUT") or Path.cwd() / "out"
-    ps2 = getattr(args, "pack", "saturn") == "ps2"                 # the PS2 courses' set reads no Saturn disc
+    ps2 = getattr(args, "pack", "saturn") in ("ps2", "deluxe-test")   # these sets read no Saturn disc
     missing = [n for n, v in (("--roms (VR_ROMDIR)", roms),) + ((("--saturn (VR_SATURN_CUE)", saturn),) if not ps2 else ())
                if v is None]
     if missing:
@@ -367,7 +367,7 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument("--roms", type=Path, help="directory with vr.zip, model1io.zip, m1comm.zip (default: $VR_ROMDIR)")
         s.add_argument("--saturn", type=Path, help="the Saturn courses' set only: the Saturn 'Virtua Racing (Europe).cue', its "
                                                    ".bin beside it (default: $VR_SATURN_CUE)")
-        s.add_argument("--pack", choices=("saturn", "ps2", "mixed", "unified"), default="saturn",
+        s.add_argument("--pack", choices=("saturn", "ps2", "mixed", "unified", "deluxe-test"), default="saturn",
                        help="which set: saturn (the Saturn courses' set, the default) or ps2 (the PS2 courses' set: Island, "
                             "Mountain and Beltway with the arcade's three; needs --ps2, not --saturn)")
         s.add_argument("--ps2", type=Path, help="the PS2 courses' set only: the PS2 disc 'Sega Ages 2500 Series Vol. 8: Virtua "

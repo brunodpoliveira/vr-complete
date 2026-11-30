@@ -38,6 +38,9 @@ TYRE = 7                            # the palette entry of each face of a tyre
 COURSES = (("BIG FOREST", 0x15C000, 0x3A238), ("BAY BRIDGE", 0x15D000, 0x3A438), ("ACROPOLIS", 0x15E000, 0x3A638),
            ("HIGHLAND", 0x15F000, 0x3A838), ("SAND PARK", 0x161000, 0x3AA38))
 COURSE_GRIDS = tuple(grid for _, grid, _ in COURSES)
+# The palette entries of the tarmac in each course's palette (dark greys), and of the white paint on it.
+TARMAC_ENTRIES = frozenset(range(5, 16))
+PAINT_ENTRY = 32
 EMPTY_CELL = 0x2207FFFE
 ROM_AT = 0x22000000
 UNIT = 0.001                        # metres for a unit of the models
@@ -127,7 +130,7 @@ def palette(data: bytes, base: int = PALETTE) -> list[tuple[int, int, int]]:
 
 def course_ground(data: bytes, name: str) -> list[tuple[tuple, tuple[int, int, int]]]:
     """The ground of the course `name` (a name of COURSES): each face as (its corner points in the ROM's units and frame,
-    its colour). A study function: the builder does not convert a 32X course yet."""
+    its colour, its palette entry). A study function: the builder does not convert a 32X course yet."""
     _, grid, pal = next(c for c in COURSES if c[0] == name)
     colours = palette(data, pal)
     out = []
@@ -135,7 +138,7 @@ def course_ground(data: bytes, name: str) -> list[tuple[tuple, tuple[int, int, i
         if cell == EMPTY_CELL:
             continue
         points, records = _records(data, cell - ROM_AT)
-        out += [(tuple(points[i] for i in corners), colours[entry]) for corners, entry in _faces(records)]
+        out += [(tuple(points[i] for i in corners), colours[entry], entry) for corners, entry in _faces(records)]
     return out
 
 
@@ -189,3 +192,214 @@ def car(data: bytes, name: str) -> Car:
         return WorldQuad(tuple(p), colours[entry])
     usable = [k for k, (corners, _) in enumerate(faces) if len(set(corners)) >= 3]
     return Car(body=[quad(k) for k in usable if k not in wheel_faces], whole=[quad(k) for k in usable], wheels=tuple(wheels))
+
+
+# ---- a course as a source for the PS2 course path (docs/ROADMAP.md, M13 step 5) -----------------------------------------
+# The 32X courses use the arcade's frame with COURSE_UNITS units for one arcade unit (measured: the centre lines of the 32X
+# Big Forest and Acropolis fit the arcade's racing lines with a scale of 1/31.98 and 1/32.16, no mirror, and a rotation
+# under 1 degree). The start straight heads +z, as the arcade's.
+#
+# The builder converts a PS2 course from its ground triangles with a surface kind, its racing line, its scenery meshes with
+# an atlas, and its sky (`convert.ps2course`). `course_source` gives a 32X course in that shape:
+# - the ground: each face of the course's cells, tarmac where its palette entry is one of the tarmac's;
+# - the racing line: the ROM has no plain list of points for it, so it is the centre line of the tarmac, found by a
+#   follower that goes along the road and stays in the middle of it;
+# - the start: the middle of the longest straight that goes along z, heading +z. The ROM's own start places are not read
+#   yet, so this is a guess;
+# - the scenery: the same faces, with a small atlas that has one pixel for each palette entry;
+# - the sky: a plain blue that gets lighter to the horizon (the 32X sky is not read yet).
+# - the checkpoints: two gates at one third and at two thirds of the lap (the ROM's own are not read yet).
+COURSE_UNITS = 32.0
+ROAD_STEP = 3.0            # the follower's step along the road, in arcade units
+ROAD_REACH = 60.0          # how far it looks to each side for the road's edge
+ROAD_WIDEST = 40.0         # a place wider than this is a crossing, a start area or a pit entry: the line goes straight on
+ROAD_LEVEL = 4.0           # a tarmac face this far over or under the follower is another road part (a bridge)
+
+
+def _centre_line(tarmac) -> "np.ndarray":
+    """The closed centre line of the tarmac as (n, 2) points (x, z) in arcade units. `tarmac`: (n, 3, 3) triangles."""
+    import math
+    import numpy as np
+    from vrtools.convert.ps2course import _TriIndex
+    index = _TriIndex(np.asarray(tarmac, dtype=float))
+    level = [None]                                      # the road's height where the follower is: a road part that crosses
+
+    def height(x: float, z: float):                     # over or under it (a bridge) is not its road
+        hits = index.at(x, z)
+        if not hits:
+            return None
+        if level[0] is None:
+            return max(h for _, h in hits)
+        h = min((h for _, h in hits), key=lambda v: abs(v - level[0]))
+        return h if abs(h - level[0]) <= ROAD_LEVEL else None
+
+    def on(x: float, z: float) -> bool:
+        return height(x, z) is not None
+
+    def edges(p, n):
+        out = []
+        for sign in (1.0, -1.0):
+            t = 0.0
+            while t < ROAD_REACH and on(p[0] + sign * n[0] * (t + 1.0), p[1] + sign * n[1] * (t + 1.0)):
+                t += 1.0
+            out.append(t)
+        return out
+
+    def recentre(p, dirn):
+        n = (-dirn[1], dirn[0])
+        a, b = edges(p, n)
+        return (p[0] + n[0] * (a - b) / 2, p[1] + n[1] * (a - b) / 2), a + b
+    # a start on a plain road part: narrow across and long along, in one of eight directions
+    centres = np.asarray(tarmac, dtype=float)[:, :, [0, 2]].mean(axis=1)
+    rng = np.random.default_rng(1)
+    start = dirn = None
+    for k in rng.permutation(len(centres))[:3000]:
+        c = (float(centres[k][0]), float(centres[k][1]))
+        widths = [(sum(edges(c, (math.cos(a), math.sin(a)))), a) for a in np.linspace(0, math.pi, 8, endpoint=False)]
+        across, along = min(widths), max(widths)
+        if 8.0 <= across[0] <= 34.0 and along[0] >= ROAD_REACH:
+            start, dirn = c, (math.cos(along[1]), math.sin(along[1]))
+            level[0] = height(*c)
+            break
+    if start is None:
+        raise DeluxeError("no plain road part to start the centre line from")
+    p, _ = recentre(start, dirn)
+    line = [p]
+    for k in range(6000):
+        q = (p[0] + dirn[0] * ROAD_STEP, p[1] + dirn[1] * ROAD_STEP)
+        if not on(*q):                                  # the road turns more than one step allows: look in a fan
+            for da in (0.15, -0.15, 0.3, -0.3, 0.5, -0.5, 0.8, -0.8, 1.1, -1.1, 1.4, -1.4, 1.7, -1.7):
+                c, s = math.cos(da), math.sin(da)
+                t = (dirn[0] * c - dirn[1] * s, dirn[0] * s + dirn[1] * c)
+                if all(on(p[0] + t[0] * m * ROAD_STEP, p[1] + t[1] * m * ROAD_STEP) for m in (1, 2, 4)):
+                    dirn = t
+                    q = (p[0] + dirn[0] * ROAD_STEP, p[1] + dirn[1] * ROAD_STEP)
+                    break
+            else:
+                e = DeluxeError(f"the centre line left the road after {len(line)} points")
+                e.line = np.array(line)
+                raise e
+        c, width = recentre(q, dirn)
+        if width <= ROAD_WIDEST:
+            q = c
+            new = (q[0] - p[0], q[1] - p[1])
+            ln = math.hypot(*new)
+            if ln < 1e-6:
+                raise DeluxeError(f"the centre line stopped after {len(line)} points")
+            dirn = (0.6 * dirn[0] + 0.4 * new[0] / ln, 0.6 * dirn[1] + 0.4 * new[1] / ln)
+            ln = math.hypot(*dirn)
+            dirn = (dirn[0] / ln, dirn[1] / ln)
+        p = q
+        line.append(p)
+        h = height(*p)
+        if h is not None:
+            level[0] = h
+        if k > 100:                                     # back at the start, in the same direction: the line is closed
+            first = np.array(line[:12])
+            near = np.hypot(first[:, 0] - p[0], first[:, 1] - p[1])
+            j = int(np.argmin(near))
+            if near[j] < 8.0 and (line[j + 1][0] - line[j][0]) * dirn[0] + (line[j + 1][1] - line[j][1]) * dirn[1] > 0:
+                return np.array(line[j:-1])
+    raise DeluxeError("the centre line did not come back to its start")
+
+
+def _start_of(line) -> tuple["np.ndarray", int]:
+    """The line in the race direction with its start first: the middle of the longest straight along z, heading +z."""
+    import numpy as np
+    n = len(line)
+    step = np.roll(line, -4, axis=0) - line
+    unit = step / (np.hypot(step[:, 0], step[:, 1])[:, None] + 1e-9)
+    straight = np.abs(unit[:, 0]) < 0.12                 # along z, either way
+    best, run, k = (0, 0, 0), 0, 0
+    for i in range(2 * n):                              # (two turns: a straight over the line's seam counts whole)
+        if straight[i % n]:
+            run += 1
+            if run > best[0]:
+                best = (min(run, n), (i - run + 1) % n, i % n)
+        else:
+            run = 0
+    if best[0] < 8:
+        raise DeluxeError("the course has no straight along z for its start")
+    middle = (best[1] + best[0] // 2) % n
+    if unit[middle][1] < 0:                             # the follower went the other way: the race heads +z at the start
+        line = line[::-1]
+        middle = n - 1 - middle
+    return np.roll(line, -middle, axis=0), best[0]
+
+
+def course_source(data: bytes, name: str):
+    """The course `name` (a name of COURSES) in the shape of a `ps2.course.Ps2Course`, for `convert.ps2course.convert` and
+    `arcade.ps2entry.convert_ps2_course`. Its points are in the PS2 frame's sense: the start at the origin, the arcade
+    point = the frame's translation - the point."""
+    import numpy as np
+    from vrtools.convert.ps2course import _TriIndex
+    from vrtools.ps2 import model, picture, vcp
+    from vrtools.ps2.course import Ps2Course
+    _, grid, pal = next(c for c in COURSES if c[0] == name)
+    tris, entries = [], []
+    for cell in struct.unpack_from(">1024I", data, grid):
+        if cell == EMPTY_CELL:
+            continue
+        points, records = _records(data, cell - ROM_AT)
+        for corners, entry in _faces(records):
+            p = [tuple(c / COURSE_UNITS for c in points[i]) for i in corners]
+            for k in range(1, len(p) - 1):              # a fan
+                if len({p[0], p[k], p[k + 1]}) == 3:
+                    tris.append((p[0], p[k], p[k + 1]))
+                    entries.append(entry)
+    tris, entries = np.array(tris, dtype=float), np.array(entries)
+    tarmac = np.isin(entries, list(TARMAC_ENTRIES | {PAINT_ENTRY}))
+    line, straight = _start_of(_centre_line(tris[tarmac]))
+    index = _TriIndex(tris[tarmac])
+    heights = []
+    for x, z in line:
+        hits = index.at(float(x), float(z))
+        heights.append(max(h for _, h in hits) if hits else (heights[-1] if heights else 0.0))
+    origin = np.array([line[0][0], heights[0], line[0][1]])
+    q = -(tris - origin)                                 # the PS2 frame's sense
+    kinds = np.where(tarmac, vcp.KIND_TARMAC, vcp.KINDS_VERGE[0]).astype(np.uint32)
+    road = vcp.CollisionSet((0, 0, 0, 0), 6.0, q.astype(np.float32), kinds, 0)
+    path = -(np.stack([line[:, 0], np.array(heights), line[:, 1]], 1) - origin)
+    # the scenery: one mesh, each triangle with the texture place of its palette entry in a 16 by 16 atlas
+    uv = np.stack([((entries % 16) + 0.5) / 16.0, ((entries // 16) + 0.5) / 16.0], 1)
+    count = len(tris) * 3
+    mesh = model.Mesh(0, 0, q.reshape(-1, 3).astype(np.float32), np.zeros((count, 3), np.float32),
+                      np.repeat(uv, 3, axis=0).astype(np.float32), np.full((count, 4), 128, np.uint8), 0, "cous00")
+    colours = np.array([(*rgb, 255) for rgb in palette(data, pal)], dtype=np.uint8)
+    atlas = picture.Picture(np.arange(256, dtype=np.uint8).reshape(16, 16), colours)
+    sky_pal = np.array([(int(70 + 150 * k / 255), int(120 + 110 * k / 255), int(200 + 50 * k / 255), 255) for k in range(256)], dtype=np.uint8)
+    sky = picture.Picture(np.repeat(np.arange(256, dtype=np.uint8)[:, None], 256, axis=1), sky_pal)
+
+    low, high = tris[:, :, [0, 2]].reshape(-1, 2).min(0), tris[:, :, [0, 2]].reshape(-1, 2).max(0)
+    middle = (low + high) / 2
+
+    class DeluxeCourse(Ps2Course):
+        @property
+        def name(self) -> str:
+            return name
+
+        @property
+        def prefix(self) -> str:
+            return name[:3]
+
+        def arcade_frame(self, frame):
+            """The frame for this course: the host's height, and the middle of the course's ground at the middle of the
+            arcade's map. A 32X course is larger than the room around the host's start (the map is 2048 units wide)."""
+            return type(frame)(float(origin[0] - middle[0]), frame.ty, float(origin[2] - middle[1]))
+    # The checkpoints: the ROM's own are not read yet. Two gates, at one third and at two thirds of the lap (a gate is two
+    # triangles whose middle is on the line).
+    gate_points = []
+    for share in (1 / 3, 2 / 3):
+        c = path[int(len(path) * share)]
+        gate_points += [c + (-5, 0, 0), c + (5, 0, 0), c + (5, -4, 0), c + (-5, 0, 0), c + (5, -4, 0), c + (-5, -4, 0)]
+    gates = np.array(gate_points, dtype=np.float32)
+    gate_mesh = model.Mesh(0, 0, gates, np.zeros((len(gates), 3), np.float32), np.zeros((len(gates), 2), np.float32),
+                           np.full((len(gates), 4), 128, np.uint8), 0, "cous00")
+    course = DeluxeCourse(index=0, road=[road], walls=[], paths={"NORMAL": path}, checkpoints=gate_mesh, sections=[mesh], props=[],
+                          tunnels=[], shadows=[], split_sections=[mesh], split_props=[], atlases={"cous00": atlas},
+                          skies={"sky0a": sky, "sky0b": sky})
+    course.deluxe_report = {"triangles": len(tris), "tarmac": int(tarmac.sum()), "line_points": len(line),
+                            "lap_units": round(float(np.hypot(*np.diff(np.vstack([line, line[:1]]), axis=0).T).sum()), 1),
+                            "start_straight_points": straight, "start_32x": tuple(round(float(v) * COURSE_UNITS) for v in origin),
+                            "ground_size": tuple(round(float(v), 1) for v in high - low)}
+    return course
