@@ -756,7 +756,7 @@ The project owner drove the mixed pack on 2026-11-30 (Beltway in rain, cockpit v
 | Fault | Where | What is known |
 | --- | --- | --- |
 | The frame rate falls from about 60 to about 12 to 15 frames a second, and stays there until the car leaves the part. On each lap. | Beltway in rain, the city part with the overpass. Other parts too, less. | The builder notes say that rain frames in this part came near the limit of 10,500 scenery records in the PS2 pack. So the fault is probably also in the normal PS2 pack. This is an inference: no person compared the two packs. During this drive, a pack build used 3 of the 4 CPU cores of the computer, so a part of the fall can come from that. A steady rate of 15 agrees with the game's own step from 30 to 15 pictures a second when a frame has too many polygons. |
-| The car shows below the road | Some parts of Beltway | The car does not fall and the race continues, so the collision is correct. Only the picture is wrong. The cause is not known. |
+| The car shows below the road | Some parts of Beltway | The car does not fall and the race continues, so the collision is correct. Only the picture is wrong. The cause is not known. Not reproduced 2026-12-01: a recorded lap of Beltway with the test driver in the chase view (dry, the pack with all courses) shows the car on the road in each frame of a sheet of one frame each 2 seconds. His first report came from the mixed pack and the cockpit view. Needs his check: the lap time where it happens, and the camera. |
 
 To do before a correction: measure the frame time and the count of scenery records for each road point, in the normal PS2 pack and in the mixed pack, dry and in rain.
 
