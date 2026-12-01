@@ -344,6 +344,42 @@ def racing_line(data: bytes, name: str) -> list[tuple[int, int, int]]:
     return [struct.unpack_from(">hhh", data, block + 6 * k) for k in range(sum(1 for k in range(len(centres)) if owner[k] == k))]
 
 
+LANE_NEAR = 60.0      # (arcade units, about metres) a left-out lane whose each polygon is this near the racing line joins the ground
+
+
+def _near_lanes(left_out: list, fine) -> list:
+    """The polygons of `left_out` (a second route that the racing line does not go over) that join the ground: the grass
+    and sand of each group of connected polygons whose each polygon is within LANE_NEAR of the racing line `fine`. This is a lane beside the
+    route, as the pit lane of Highland and the grass between it and the road (report D6 of docs/ROADMAP.md: without
+    it a wall stood at each edge of that grass). A route that goes away from the line, as the other route of the fork
+    of Sand Park, stays out: the arcade game has one road."""
+    import numpy as np
+    parent = list(range(len(left_out)))
+
+    def root(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+    owner = {}
+    for k, p in enumerate(left_out):
+        for corner in p.corners:
+            key = (round(corner[0]), round(corner[2]))
+            if key in owner:
+                parent[root(k)] = root(owner[key])
+            else:
+                owner[key] = k
+    near = []
+    for p in left_out:
+        centre = np.array(p.corners, dtype=float)[:, [0, 2]].mean(0) / LOGIC_UNITS
+        near.append(float(np.min(np.hypot(fine[:, 0] - centre[0], fine[:, 1] - centre[1]))) <= LANE_NEAR)
+    far_groups = {root(k) for k in range(len(left_out)) if not near[k]}
+    # Only the grass and sand of such a lane: its road joined the road band of the builder, and the lines of the other
+    # drivers spread over the grass to it (Highland: 1,500 frames of fast turns, not 107). So the player can drive over
+    # the grass, and a wall stays at the edge of the lane's road.
+    return [p for k, p in enumerate(left_out) if root(k) not in far_groups and p.surface not in SURFACE_ROAD]
+
+
 def course_source(data: bytes, name: str):
     """The course `name` (a name of COURSES) in the shape of a `ps2.course.Ps2Course`, for `convert.ps2course.convert` and
     `arcade.ps2entry.convert_ps2_course` (`coursekit.make_course` makes it).
@@ -396,6 +432,7 @@ def course_source(data: bytes, name: str):
     all_index = _TriIndex(all_tris)
     used = {int(all_sections[i]) for x, z in fine for i, _ in all_index.at(float(x), float(z))}
     polygons = [p for p in every if not p.flags & 6 or p.section in used]
+    polygons += _near_lanes([p for p in every if p.flags & 6 and p.section not in used], fine)
     ground, tarmac, _ = triangles(polygons)
     # The checkpoints: the two split lines of the game. A split line of the other route of a fork is not on the line.
     splits = [sorted({p.section for p in polygons if p.timing == t and owner[p.section] == p.section}) for t in (TIMING_SPLIT_ONE, TIMING_SPLIT_TWO)]
