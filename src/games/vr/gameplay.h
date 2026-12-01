@@ -17,6 +17,12 @@ struct gameplay_state : game::gameplay_state
 	int cars = 0;  // how many cars the pack's directory has (0: none, and the wheel cell is never written)
 	int car_entry_bytes = 72;   // the size of an entry of that directory (its header says; an older pack: 72)
 	bool mixed_rivals = false;   // the other drivers' cars: the directory's cars that have a model for them, in turn
+	// The race clock of the player's own race (reports 5 and 9 of docs/ROADMAP.md). 0: for the car, the clock is slower
+	// by the share that the top speed of the car is below the arcade car's. 1: the arcade's clock for each car. 2: no time
+	// limit, the clock stands still.
+	int race_clock = 0;
+	int race_laps = 0;           // the laps of the player's own race (report 11). 0: the arcade's 5. Another count: no time limit
+	uint32_t clock_held = 0;     // with no time limit: the clock value that the race started with
 	std::array<bool, 256> scenery_selected{};
 	std::array<uint32_t, 8> nearby_scenery{};   // camera's 5x5 cells, without directional culling
 	struct observed_car {
@@ -39,6 +45,8 @@ int pack_car_entry_bytes(const std::vector<uint8_t> &maincpu);
 void set_car(model1 &machine, int car);
 // The other drivers' cars: false the arcade's own, true the pack's cars that have a model for another driver, in turn.
 void set_mixed_rivals(model1 &machine, bool mixed);
+// The race clock (gameplay_state::race_clock) and the laps (gameplay_state::race_laps) of the player's own race.
+void set_race_rules(model1 &machine, int clock, int laps);
 float lod_distance(bool enabled, uint32_t caller, float distance);
 int language_value(model1 &machine);   // 0 Japanese, 1 English, -1 before EEPROM initialization
 bool set_language(model1 &machine, int language);

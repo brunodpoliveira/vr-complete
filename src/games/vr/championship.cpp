@@ -37,13 +37,29 @@ std::vector<cup> cups(const std::vector<std::string> &pack_courses)
 
 void championship::add(const race_result &result)
 {
+	const int own = std::clamp(result.places[0], 0, DRIVERS - 1);
 	for (int driver = 0; driver < DRIVERS; driver++) {
-		const int place = std::clamp(result.places[size_t(driver)], 0, DRIVERS - 1);
+		int place = std::clamp(result.places[size_t(driver)], 0, DRIVERS - 1);
+		if (!result.finished) {
+			// did not finish: the player is last, and a driver that was behind them is one place better
+			if (driver == 0) { last_places[0] = DRIVERS - 1; continue; }
+			if (place > own) place--;
+		}
 		points[size_t(driver)] += POINTS[size_t(place)];
 		last_places[size_t(driver)] = place;
 	}
-	player_places.push_back(std::clamp(result.places[0], 0, DRIVERS - 1) + 1);
+	player_places.push_back(result.finished ? own + 1 : 0);
 	race++;
+}
+
+bool championship::rain(int number) const
+{
+	if (!weather) return false;
+	uint32_t x = uint32_t(weather) * 1103515245u + 12345u + uint32_t(number) * 2246822519u;
+	x ^= x >> 15;
+	x *= 2246822519u;
+	x ^= x >> 13;
+	return x % 100 < 35;
 }
 
 std::vector<std::pair<int, int>> championship::standings() const
@@ -76,6 +92,7 @@ std::string championship::text() const
 	for (int k = 0; k < DRIVERS; k++) out << (k ? "," : "") << last_places[size_t(k)];
 	out << '|';
 	for (size_t k = 0; k < player_places.size(); k++) out << (k ? "," : "") << player_places[k];
+	if (weather) out << '|' << weather;   // (a sixth part: a cup of an older version has five, and dry races)
 	return out.str();
 }
 
@@ -91,19 +108,24 @@ championship championship::from_text(const std::string &text)
 		for (std::string item; std::getline(in, item, ',');) {
 			char *end = nullptr;
 			const long value = strtol(item.c_str(), &end, 10);
-			if (end == item.c_str() || *end || value < 0 || value > 100000) return std::vector<int>{ -1 };
+			if (end == item.c_str() || *end || value < 0 || value > 2000000000) return std::vector<int>{ -1 };
 			out.push_back(int(value));
 		}
 		return out;
 	};
 	championship c;
-	if (parts.size() != 5 || parts[0].empty()) return c;
+	if ((parts.size() != 5 && parts.size() != 6) || parts[0].empty()) return c;
 	const auto race = numbers(parts[1]), points = numbers(parts[2]), last = numbers(parts[3]), places = numbers(parts[4]);
 	if (race.size() != 1 || race[0] < 0 || points.size() != DRIVERS || last.size() != DRIVERS || int(places.size()) != race[0]) return c;
 	for (const auto *list : { &points, &last, &places })
 		if (std::find(list->begin(), list->end(), -1) != list->end()) return c;
 	for (int value : last) if (value >= DRIVERS) return c;
-	for (int value : places) if (value < 1 || value > DRIVERS) return c;
+	for (int value : places) if (value < 0 || value > DRIVERS) return c;   // (0: did not finish)
+	if (parts.size() == 6) {
+		const auto seed = numbers(parts[5]);
+		if (seed.size() != 1 || seed[0] < 1) return c;
+		c.weather = unsigned(seed[0]);
+	}
 	c.cup = parts[0];
 	c.race = race[0];
 	std::copy(points.begin(), points.end(), c.points.begin());

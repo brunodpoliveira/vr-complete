@@ -327,6 +327,18 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		}
 		const uint8_t phase = machine.work_ram()[0x1138];
 		const bool own_race = state->standalone_car_color && (phase == 0x12 || phase == 0x14) && machine.read8(0x40dc8c) == 0;
+		// The rules of the player's own race (reports 9 and 11): the laps, and a clock that stands still. A race with
+		// another count of laps than the arcade's 5 has no time limit: the time tables of the game are for 5 laps.
+		{
+			const bool solo = machine.read8(0x40dc8c) == 0;
+			if (solo && phase == 0x12 && state->race_laps > 0 && machine.read32(0x5011a4) != uint32_t(state->race_laps))
+				machine.write32(0x5011a4, uint32_t(state->race_laps));
+			const bool no_limit = state->race_clock == 2 || (state->race_laps > 0 && state->race_laps != 5);
+			if (solo && phase == 0x14 && no_limit) {
+				if (!state->clock_held) state->clock_held = machine.read32(0x50116c);
+				else if (machine.read32(0x50116c) != state->clock_held) machine.write32(0x50116c, state->clock_held);
+			} else state->clock_held = 0;
+		}
 		// A car of the pack's directory (M7): its table of wheel places for the game's wheel code
 		// (the pack's routine reads the cell) in the player's own race, else the arcade car's.
 		if (state->cars) {
@@ -342,7 +354,20 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				if (machine.read32(CAR_HANDLING_CELLS + 4 * t) != table) machine.write32(CAR_HANDLING_CELLS + 4 * t, table);
 			}
 			const uint32_t values = own_race && state->car > 0 ? machine.read32(entry + CAR_GRIP) : 0;
-			const uint32_t grip = uint32_t(int32_t(int16_t(values & 0xffff))), clock = std::min(values >> 16, 255u);
+			const uint32_t grip = uint32_t(int32_t(int16_t(values & 0xffff)));
+			// The race clock for the car. The builder gives a share only to a car far below the arcade car (cars.py,
+			// clock_skip). "For the car" takes the top speed from the car's gear table: the top gear of a car is the
+			// arcade's top gear divided by its top speed.
+			uint32_t clock = std::min(values >> 16, 255u);
+			if (state->race_clock == 1) clock = 0;
+			else if (state->race_clock == 0 && handling) {
+				const uint32_t own_bits = machine.read32(handling + HANDLING_OFFSETS[2] + 24), arcade_bits = machine.read32(ARCADE_HANDLING[2] + 24);
+				float own_gear, arcade_gear;
+				memcpy(&own_gear, &own_bits, sizeof own_gear);
+				memcpy(&arcade_gear, &arcade_bits, sizeof arcade_gear);
+				const float top = own_gear > 0 ? arcade_gear / own_gear : 1.0f;
+				clock = top < 1.0f ? uint32_t(std::clamp(std::lround(256.0f * (1.0f - top)), 0l, 255l)) : 0;
+			}
 			if (machine.read32(CAR_GRIP_CELL) != grip) machine.write32(CAR_GRIP_CELL, grip);
 			if (machine.read32(CAR_CLOCK_CELL) != clock) machine.write32(CAR_CLOCK_CELL, clock);
 			const uint32_t engine = own_race && state->car > 0 && state->car_entry_bytes >= int(CAR_ENGINE) + 4 ? machine.read32(entry + CAR_ENGINE) : 0;
@@ -610,6 +635,13 @@ std::vector<std::string> pack_cars(const std::vector<uint8_t> &maincpu)
 void set_mixed_rivals(model1 &machine, bool mixed)
 {
 	std::static_pointer_cast<gameplay_state>(machine.game_state())->mixed_rivals = mixed;
+}
+
+void set_race_rules(model1 &machine, int clock, int laps)
+{
+	const auto state = std::static_pointer_cast<gameplay_state>(machine.game_state());
+	state->race_clock = std::clamp(clock, 0, 2);
+	state->race_laps = laps >= 1 && laps <= 99 ? laps : 0;
 }
 
 void set_car(model1 &machine, int car)

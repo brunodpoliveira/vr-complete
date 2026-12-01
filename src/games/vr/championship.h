@@ -41,12 +41,18 @@ struct championship
 	std::string cup;                       // the cup's name; empty: no championship runs
 	int race = 0;                          // the next race, from 0; the count of the cup's courses: the cup is complete
 	std::array<int, DRIVERS> points{};     // by driver
-	std::vector<int> player_places;        // the player's place (from 1) in each race done
+	std::vector<int> player_places;        // the player's place (from 1) in each race done; 0: did not finish
+	unsigned weather = 0;                  // 0: each race on a dry road. Other: the seed of the weather of each race
 
 	bool running() const { return !cup.empty(); }
-	void start(const std::string &name) { *this = championship{}; cup = name; }
+	void start(const std::string &name, unsigned weather_seed = 0) { *this = championship{}; cup = name; weather = weather_seed; }
 	void stop() { *this = championship{}; }
+	// A race that the player did not finish (the time ended) gives them no points: they are last, and each other driver
+	// has its place among the 15 other drivers.
 	void add(const race_result &result);
+	// The weather of race `number` (from 0): rain in about one race of three when the cup has a weather seed. The seed
+	// makes the weather of each race the same after the program starts again.
+	bool rain(int number) const;
 	// The drivers by their points, the most first; with equal points, the driver with the better last race is first.
 	std::vector<std::pair<int, int>> standings() const;   // (driver, points)
 	int player_rank() const;                              // from 1

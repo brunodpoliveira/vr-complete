@@ -72,6 +72,14 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			game::vr::set_mixed_rivals(*reference, true);
 		}
 	}
+	// VR_TEST_RULES=CLOCK,LAPS (reports 5, 9 and 11 of docs/ROADMAP.md): the race clock (0 for the car, 1 the arcade's,
+	// 2 no time limit) and the laps of the race, as the menu's rows set them.
+	if (const char *e = getenv("VR_TEST_RULES")) {
+		int clock = 0, laps = 0;
+		sscanf(e, "%d,%d", &clock, &laps);
+		game::vr::set_race_rules(m, clock, laps);
+		if (reference) game::vr::set_race_rules(*reference, clock, laps);
+	}
 	rec::hints map;
 	if (!map.read("assets/games/vr/vr_map.txt") || !map.read("assets/games/vr/vr_pack_map.txt")) { fprintf(stderr, "cannot read the native maps\n"); return false; }
 	rec::attach(m.cpu(), "vr-course-choice-test");
@@ -246,6 +254,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		}
 		// VR_TEST_TIME: the race clock never ends the race (the time left stays at 600 steps or more)
 		if (endless_time && m.work_ram()[0x1138] == 0x14 && int32_t(m.read32(0x50116c)) < 600) m.write32(0x50116c, 600);
+		// VR_TEST_LAPS=N (report 11 of docs/ROADMAP.md): the race has N laps (the lap count cell, written on the grid)
+		if (const char *e = getenv("VR_TEST_LAPS"); e && m.work_ram()[0x1138] == 0x12) m.write32(0x5011a4, uint32_t(atoi(e)));
 		// VR_TEST_LINES (a study for RELODY): at race frame 100, each line table of the 16 cars against the player's line: how far
 		// to the side its points are (the mean, the least and the most), by the nearest point of the player's line
 		if (getenv("VR_TEST_LINES") && m.work_ram()[0x1138] == 0x14 && racing == 100) {
@@ -344,6 +354,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		printf("%-14s %-7s %-4s: cars after %d race frames: %08x (player speed %04x, road cell %04x, top speed %04x)\n", names[size_t(course)].c_str(),
 			reverse ? "reverse" : "normal", rain ? "rain" : "dry", racing, hash, m.read8(0x400d14) | (m.read8(0x400d15) << 8),
 			m.read8(0x400d34) | (m.read8(0x400d35) << 8), top_speed);
+		if (getenv("VR_TEST_RULES")) printf("%-14s %-7s %-4s: race clock after %d race frames: %d, laps of the race: %u\n", names[size_t(course)].c_str(),
+			reverse ? "reverse" : "normal", rain ? "rain" : "dry", racing, int(int32_t(m.read32(0x50116c))), m.read32(0x5011a4));
 		top_speed = 0;
 		if (autopilot) {
 			printf("%-14s %-7s %-4s: autopilot: %d laps, frames of each lap:", names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", pilot.laps());

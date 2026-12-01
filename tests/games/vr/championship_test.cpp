@@ -46,12 +46,40 @@ int main()
 	championship tie;
 	tie.start("PS2 Cup");
 	race_result a, b;
+	a.finished = b.finished = true;
 	for (int k = 0; k < DRIVERS; k++) a.places[size_t(k)] = b.places[size_t(k)] = k;
 	a.places[0] = 0; a.places[1] = 1; a.places[2] = 2;
 	b.places[0] = 1; b.places[1] = 0; b.places[2] = 2;
 	tie.add(a);
 	tie.add(b);
 	CHECK(tie.points[0] == tie.points[1] && tie.standings()[0].first == 1 && tie.player_rank() == 2);
+
+	// did not finish (report 2.3): the player was 3rd when the time ended. No points for them, they are last, and each
+	// driver that was behind them is one place better: the 4th gets the points of the 3rd.
+	championship dnf;
+	dnf.start("Arcade Cup");
+	race_result out_of_time = first;
+	out_of_time.finished = false;
+	dnf.add(out_of_time);
+	CHECK(dnf.points[0] == 0 && dnf.points[15] == 25 && dnf.points[14] == 18 && dnf.points[3] == 15 && dnf.points[4] == 12);
+	CHECK(dnf.player_places.size() == 1 && dnf.player_places[0] == 0 && dnf.player_rank() == DRIVERS);
+	const championship dnf_again = championship::from_text(dnf.text());
+	CHECK(dnf_again.running() && dnf_again.player_places == dnf.player_places && dnf_again.points == dnf.points);
+	// the weather (report 2.2): a cup with no seed is dry. A cup with a seed has rain in some races, the same after the
+	// settings text, and not the same for each seed.
+	CHECK(!c.rain(0) && !c.rain(5));
+	championship wet;
+	wet.start("Saturn Cup", 12345);
+	int rains = 0, other = 0;
+	championship wet2;
+	wet2.start("Saturn Cup", 777);
+	for (int k = 0; k < 200; k++) { rains += wet.rain(k); other += wet.rain(k) != wet2.rain(k); }
+	CHECK(rains > 40 && rains < 100 && other > 20);
+	const championship wet_again = championship::from_text(wet.text());
+	CHECK(wet_again.running() && wet_again.weather == 12345 && wet_again.race == 0);
+	for (int k = 0; k < 20; k++) CHECK(wet_again.rain(k) == wet.rain(k));
+	wet.add(first);
+	CHECK(championship::from_text(wet.text()).weather == 12345 && championship::from_text(wet.text()).race == 1);
 
 	// the settings text, and back
 	const std::string text = c.text();

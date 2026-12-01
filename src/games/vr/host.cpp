@@ -9,6 +9,7 @@
 #include "link.h"
 #include "relody.h"
 #include "romset.h"
+#include <random>
 #include "../../machine/linked_pair.h"
 #include <algorithm>
 #include <optional>
@@ -172,6 +173,12 @@ public:
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
 		if (const auto it = settings.find("other_cars"); it != settings.end()) mixed_rivals = it->second == "mixed";
 		if (const auto it = settings.find("transmission"); it != settings.end()) manual_gears = it->second == "manual";
+		if (const auto it = settings.find("race_clock"); it != settings.end())
+			race_clock = it->second == "arcade" ? 1 : it->second == "off" ? 2 : 0;
+		if (const auto it = settings.find("race_laps"); it != settings.end()) {
+			const int laps = atoi(it->second.c_str());
+			race_laps = std::find(LAP_CHOICES.begin(), LAP_CHOICES.end(), laps) != LAP_CHOICES.end() ? laps : 5;
+		}
 		if (const auto it = settings.find("championship"); it != settings.end()) cup_state = championship::from_text(it->second);
 		if (const auto it = settings.find("relody"); it != settings.end()) relody_on = it->second == "on";
 		if (const auto it = settings.find("relody_opinions"); it != settings.end()) opinions = relody_opinions::from_text(it->second);
@@ -216,6 +223,8 @@ public:
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
 		if (mixed_rivals) fprintf(f, "other_cars = mixed\n");
 		if (manual_gears) fprintf(f, "transmission = manual\n");
+		if (race_clock) fprintf(f, "race_clock = %s\n", race_clock == 1 ? "arcade" : "off");
+		if (race_laps != 5) fprintf(f, "race_laps = %d\n", race_laps);
 		if (cup_state.running()) fprintf(f, "championship = %s\n", cup_state.text().c_str());
 		if (relody_on) fprintf(f, "relody = on\n");
 		if (opinions.text() != relody_opinions{}.text()) fprintf(f, "relody_opinions = %s\n", opinions.text().c_str());
@@ -370,6 +379,25 @@ private:
 				[this] { return std::string(manual_gears ? "Manual" : "Automatic"); },
 				[this](int) {
 					manual_gears = !manual_gears;
+					ctx->settings_changed();
+				} });
+			items.push_back({ "Race clock",
+				"The time limit of your own race. For your car: the clock is slower for a car that is slower than the arcade F-1, "
+				"by the share of its top speed. Arcade: the clock of the arcade game for each car. No time limit: the clock stands "
+				"still, and the race ends at its last lap.",
+				[this] { return std::string(race_clock == 1 ? "Arcade" : race_clock == 2 ? "No time limit" : "For your car"); },
+				[this](int d) {
+					race_clock = ((race_clock + d) % 3 + 3) % 3;
+					ctx->settings_changed();
+				} });
+			items.push_back({ "Race length",
+				"The laps of your own race. 5 is the length of the arcade game. A longer or shorter race has no time limit, "
+				"because the time tables of the game are for 5 laps. A new length starts with the next race.",
+				[this] { return std::to_string(race_laps) + (race_laps == 1 ? " lap" : " laps"); },
+				[this](int d) {
+					const auto at = std::find(LAP_CHOICES.begin(), LAP_CHOICES.end(), race_laps);
+					const int n = int(LAP_CHOICES.size()), i = at == LAP_CHOICES.end() ? 1 : int(at - LAP_CHOICES.begin());
+					race_laps = LAP_CHOICES[size_t(((i + d) % n + n) % n)];
 					ctx->settings_changed();
 				} });
 			items.push_back({ "Weather",
@@ -664,6 +692,10 @@ private:
 	// transmission when Start is held at the press of the accelerator on the course screen. When the program answers that
 	// screen (a course from the menu, a race of a cup), the player has no time for it: the program holds Start for them.
 	bool manual_gears = false;
+	// The menu's Race clock and Race length rows (reports 5, 9 and 11 of the project owner, docs/ROADMAP.md).
+	int race_clock = 0;                     // 0 for the car, 1 the arcade's, 2 no time limit (gameplay_state::race_clock)
+	int race_laps = 5;
+	static constexpr std::array<int, 6> LAP_CHOICES{ 3, 5, 8, 10, 15, 20 };
 	// A race keeps the cars that it started with (report 1 of the project owner, docs/ROADMAP.md): the game loads the
 	// models of a car with the course, and the handling of a new car in the middle of a race is a new car under the
 	// player. From the load of the course (phase 11) to the results (phase 1D) a new choice waits for the next race.
@@ -717,9 +749,9 @@ private:
 		choice.course = at == courses.end() ? -1 : int(at - courses.begin());
 		choice.direction = course_direction;
 		choice.weather = course_weather;
-		if (const auto next = cup_race_next()) {   // a championship: the cup's next course, normal and dry
+		if (const auto next = cup_race_next()) {   // a championship: the cup's next course, normal, with the cup's weather
 			const auto cup_at = std::find(courses.begin(), courses.end(), *next);
-			if (cup_at != courses.end()) choice = { int(cup_at - courses.begin()), 0, 0 };
+			if (cup_at != courses.end()) choice = { int(cup_at - courses.begin()), 0, cup_state.rain(cup_state.race) ? 1 : 0 };
 		}
 		chooser.set(choice, int(courses.size()));
 	}
@@ -729,6 +761,7 @@ private:
 	race_watcher cup_watcher;
 	int cup_choice = 0;                    // the cup that the page offers
 	bool cup_start_pending = false;        // the menu's "Start": when the menu closes, the next race starts
+	bool cup_random_weather = true;        // the cup page's Weather row, for the next cup that starts
 	std::optional<cup> running_cup() const
 	{
 		if (!cup_state.running()) return std::nullopt;
@@ -761,6 +794,7 @@ private:
 	void championship_frame()
 	{
 		if (car_pending && !in_race()) apply_car();   // (a car that the player chose in a race)
+		if (ctx) set_race_rules(ctx->machine, race_clock, race_laps);
 		if (!ctx || ctx->link_player) return;
 		const uint8_t phase = ctx->machine.work_ram()[0x1138];
 		pilot_frames = phase == 0x14 ? pilot_frames + 1 : 0;
@@ -775,15 +809,18 @@ private:
 		cup_state.add(*result);
 		const int place = cup_state.player_places.back(), count = int(c->courses.size());
 		const bool complete = cup_state.race >= count;
+		// (report 2.3: a race that the player did not finish gives them no points)
 		const std::string text = c->name + ", race " + std::to_string(cup_state.race) + " of " + std::to_string(count) + " (" + name + "): " +
-			place_words(place) + " place, " + points_words(POINTS[size_t(place - 1)]) + ". " +
+			(place ? place_words(place) + " place, " + points_words(POINTS[size_t(place - 1)]) : std::string("did not finish, 0 points")) + ". " +
 			(complete ? "The cup is complete: you are " : "You are ") + place_words(cup_state.player_rank()) + " with " +
-			points_words(cup_state.points[0]) + ".";
-		fprintf(stderr, "championship: %s%s\n", text.c_str(), result->finished ? "" : " (the time ended before the finish)");
+			points_words(cup_state.points[0]) + "." + (complete ? "" : " The next race starts by itself.");
+		fprintf(stderr, "championship: %s%s%s\n", text.c_str(), result->finished ? "" : " (the time ended before the finish)",
+			cup_state.rain(cup_state.race - 1) ? " (a race in the rain)" : " (a race on a dry road)");
 		if (ctx->toast) ctx->toast(text);
 		apply_course_choice();
 		ctx->settings_changed();
-		if (test_pilot_on && !complete) autostart_pending = true;   // (testing: the next race starts with no person)
+		// (report 2: the next race of the cup starts by itself, when the game shows its demo again)
+		if (!complete) autostart_pending = true;
 	}
 	menu_page championship_page()
 	{
@@ -793,7 +830,7 @@ private:
 		const auto c = running_cup();
 		const auto again = [this](int selected) { ctx->replace_page(championship_page(), selected); };
 		if (!c) {
-			page.items.push_back({ "Cup", "The list of courses to race. Each race is in the normal direction and on a dry road.",
+			page.items.push_back({ "Cup", "The list of courses to race. Each race is in the normal direction.",
 				[this, list] { return list[size_t(cup_choice)].name + " (" + std::to_string(list[size_t(cup_choice)].courses.size()) + " races)"; },
 				[this, list, again](int d) {
 					const int n = int(list.size());
@@ -808,9 +845,18 @@ private:
 				return text;
 			};
 			page.items.push_back(std::move(courses_line));
-			page.items.push_back({ "Start the championship", "The first race starts when this menu closes. Your car is the one of the Car row.", {}, {},
+			page.items.push_back({ "Weather", "Random: about one race of three is in the rain. The cup decides it for each race at its start. "
+				"Dry: each race is on a dry road.",
+				[this] { return std::string(cup_random_weather ? "Random" : "Dry"); },
+				[this, again](int) {
+					cup_random_weather = !cup_random_weather;
+					again(2);
+				} });
+			page.items.push_back({ "Start the championship", "The first race starts when this menu closes, and each next race starts by itself. "
+				"Your car is the one of the Car row, and it stays the same to the end of the cup.", {}, {},
 				[this, list] {
-					cup_state.start(list[size_t(cup_choice)].name);
+					const unsigned seed = cup_random_weather ? unsigned(std::random_device{}() % 1000000000u) + 1u : 0u;
+					cup_state.start(list[size_t(cup_choice)].name, seed);
 					cup_start_pending = true;
 					apply_course_choice();
 					ctx->settings_changed();
@@ -828,7 +874,8 @@ private:
 				complete ? "The standings are below. Close the championship to start a new cup." : "The standings are below.", {}, {}, [] {} };
 			next.value = [this, current = *c, count, complete] {
 				return complete || cup_state.race >= count ? "You are " + place_words(cup_state.player_rank()) :
-					std::to_string(cup_state.race + 1) + " of " + std::to_string(count) + ": " + current.courses[size_t(cup_state.race)];
+					std::to_string(cup_state.race + 1) + " of " + std::to_string(count) + ": " + current.courses[size_t(cup_state.race)] +
+						(cup_state.rain(cup_state.race) ? ", in the rain" : ", on a dry road");
 			};
 			page.items.push_back(std::move(next));
 			if (!complete)
@@ -843,7 +890,7 @@ private:
 				places.info = true;
 				places.value = [this] {
 					std::string text;
-					for (int place : cup_state.player_places) text += (text.empty() ? "" : ", ") + place_words(place);
+					for (int place : cup_state.player_places) text += (text.empty() ? "" : ", ") + (place ? place_words(place) : std::string("DNF"));
 					return text;
 				};
 				page.items.push_back(std::move(places));
