@@ -751,3 +751,5 @@ A first measure, 2026-11-30 (`/home/pc/vr-sets/tools/m8-frame-time.sh BELTWAY ra
 - Linked play (split screen, LAN) races the three arcade courses only, in each pack.
 - A development build needs Python 3.12 or later with numpy for the builder. A package with the packed builder does not.
 - A pack build takes 10 to 25 minutes on a slow computer.
+- The 32X ROM must be the Japan version (CRC32 0908E888). The USA ROM (CRC32 7896B62E) has the same data at other addresses: 1.8 of its 3.1 million bytes differ. The program writes a log line and does not use it. To read it, the reader needs the addresses of the car models, the road data and the line tables in that ROM (found 2026-11-30, for later).
+- Seen one time, 2026-11-30: 2 seconds after the program closed during a build, a process of the packed builder was still there. Not checked: if it ends by itself. The packed builder is two processes (a start program and Python), and the program stops the first one.
