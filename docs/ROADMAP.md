@@ -359,20 +359,23 @@ Started 2026-11-30. RELODY is "Racers Like Or Dislike You". The rules and the nu
 
 - Each of the 15 other drivers has an opinion of the player: a number from -100 to 100, 0 at the start.
 - Events in a race change the opinion. The table gives each event and its value.
-- The opinion changes the pace of the driver near the player. A hostile driver in front of the player is faster by up to 18 %, and a hostile driver behind the player by up to 22 %. A friendly driver in front of the player is slower by up to 8 %.
-- From an opinion of 30, for or against, a driver near in front of the player also changes its line. A hostile driver takes the line in front of the player. A friendly driver takes the line away from it.
+- The opinion changes the pace of the driver near the player. A hostile driver in front of the player is faster by up to 18 %, and a hostile driver behind the player by up to 22 %. A friendly driver in front of the player is slower by up to 15 %, but only when it is to the side of the player: a car that slows directly in front of the player gets hit. The change starts at an opinion of 12, for or against, and is full at 40.
+- From an opinion of 12, for or against, a driver near in front of the player also changes its line. A hostile driver takes the line in front of the player. A friendly driver takes the line away from it.
+- The race shows RELODY: a note at the corner of the screen for each event that changes an opinion by 6 or more or changes the word of a driver (Hostile, Cold, Neutral, Friendly, Ally), and a note when a driver blocks the player or gives room. One note for each 2 seconds at most.
 - The opinions are in the settings file (the key `relody_opinions`), so they stay between races and between cups.
 - The Game page has the RELODY row in the pack with all courses (the lock rule). RELODY is off at the start, because it changes the races.
 
 | Event | Value |
 | --- | --- |
-| The player hits the driver from behind | -12 |
-| A contact side by side | -6 |
-| The player passes the driver in the 4 seconds after a contact | -4 |
-| The driver hits the player from behind | -1 |
-| The driver passes the player | +1 |
-| Two seconds side by side with no contact | +2 |
-| The player passes the driver with no contact | +3 |
+| The player hits the driver from behind | -30 |
+| A contact side by side | -15 |
+| The player passes the driver in the 4 seconds after a contact | -10 |
+| The driver hits the player from behind | -2 |
+| The driver passes the player | +2 |
+| Two seconds side by side with no contact | +6 |
+| The player passes the driver with no contact | +8 |
+
+The values and the limits are those of refining batch 4 (2026-11-30). The first values were -12 to +3, with a pace change from 12 and a line change from 30.
 
 The steps, each with its gate:
 
@@ -396,10 +399,13 @@ What the tests found:
 - On Amazon Falls the hostile driver in front is 2.5 to the side of the player on average with the line change, against 5.0 without it. On Bay Bridge this value does not change, because the arcade lines are near each other at most points.
 - The strict lockstep test passes with the pace and the line change on Bay Bridge and on Island.
 - In a hidden race of the program with RELODY on, a hostile driver (-50) passed the player again after the player passed it. The program saved the new opinions (`study/pictures/31` shows the menu page).
+- Batch 4 of the refining stage (2026-11-30), a race of the test driver on Amazon Falls with the same opinion for each driver. Neutral (0): a driver near in front for 2,482 frames, no line change, place 5. Cold (-30): 4,101 frames, 3.0 to the side against 4.6, 133 line changes, place 8. Friendly (+16): 1,206 frames, 5.3 to the side, 28 line changes, 9 clean passes against 6, place 6. So a cold field costs the test driver three places, and a friendly field makes the passes easier but does not give a place.
+- In the first measure of batch 4 a friendly driver lifted directly in front of the test driver: 2 hits from behind, 1 hit by a driver, and place 9. A friendly driver now lifts only when it is 2.5 or more to the side of the player. Its line moves it to the side first.
+- A hidden race of the program with each driver at -30 showed the notes: "Driver 2 (Cold) blocks you" 4 seconds after the start, and "Driver 4: a clean pass, +8 (Cold, -22)" after the first pass. The log has a line for each note.
 
 Limits of this version:
 
-- The drivers have no names and no faces. The opinions show only in the menu.
+- The drivers have no names and no faces: a note names a driver by its number.
 - RELODY acts only in a single race of the pack with all courses.
 - A contact is two cars nearer than 4.0 along and 1.45 across. The game's own collision code is not read yet.
 
@@ -663,8 +669,9 @@ The project owner decided on 2026-11-30: refine first, and M12 (RELODY level 2) 
 | 1. Faults in a race | 1 (car change), 2.1 (manual transmission), 13 (course wheel), 15 (second start arch) | 1, 2.1 and 13 corrected. 15 is a known limit of the upstream builder |
 | 2. The two 32X courses | D1 to D5 | A second version from the real road data. His second drive is open |
 | 3. Championship rules | 2 (next race by itself), 2.2 (random weather), 2.3 (DNF), 5 and 9 (time limits and timer), 11 (race length) | First versions with tests, 2026-11-30. His play of a cup is open |
-| 4. What the player sees of the other drivers | 3 and 10 (RELODY visible and stronger), 7 and 7.1 (names and gaps), 2.4 and 2.5 (standings screens) | Not started |
-| 5. Pictures | 4 (wheels of the other cars), 16 (cockpit views), the car below the road on Beltway, the frame time in rain | Not started |
+| 4. RELODY in the race | 3 and 10 (RELODY visible and stronger) | First versions with tests, 2026-11-30. His race with RELODY on is open |
+| 4b. Names and standings | 7 and 7.1 (names and gaps of the drivers), 2.4 and 2.5 (the screens after a race and after a cup) | For later: the word of the project owner, 2026-11-30 |
+| 5. Pictures | 4 (wheels of the other cars), 16 (cockpit views), 18 and 19 (a billboard and a sign on Acropolis), 20 (the background of Surfers Road), the car below the road on Beltway, the frame time in rain | Not started |
 | 6. Starts and levels | 14 (grid in two rows), 6 (same car for all), 13.1 (jingle by level), 12 (pit stop on Bay Bridge) | Not started |
 | 7. For other people | 8 (README and pull requests) | The README is new, and `docs/PULL-REQUESTS.md` lists the candidates. Nothing is sent: each pull request needs his word first |
 
@@ -681,7 +688,7 @@ The project owner played an Arcade Cup on 2026-11-30 and gave this list. His ins
 | 2.3 | "if the player fails to finish the race, it should tag him as DNF and get no points" | Today the place at the end of the time counts and gives points. This was a default. The race result already says if the player completed the race. Now a race that ends by the clock gives the player no points and the place DNF. The player is last in that race, and each driver that was behind them is one place better. In the hidden cup with no person, each race was DNF with 0 points, and the 15 other drivers got the 101 points of each race. | Changed 2026-11-30 |
 | 2.4 | "end-race championship standings (who moved up or down the standings, relody score, etc)" | Today: a notice of some seconds, and the Championship page of the menu. | New work |
 | 2.5 | "end-championship standings, and trigger the victory cutscene if player ends in top three" | Not there. Where the arcade program has its victory scene is not studied. | New work |
-| 3 | "there should be a way for me to see the RELODY scores in-game" | The scores are on the page Game > RELODY of the menu, and in the cup standings when RELODY is on. Nothing shows them on the race screen. | New work. Ask if the menu page counts. |
+| 3 | "there should be a way for me to see the RELODY scores in-game" | First version 2026-11-30 (batch 4). The race shows a note at the corner of the screen when an event changes an opinion by 6 or more, or changes the word of a driver: "Driver 4: a clean pass, +8 (Cold, -22)". A second note shows what a driver does: "Driver 2 (Cold) blocks you" or "gives you room". The scores of all drivers stay on the page Game > RELODY and in the cup standings. Not done: a list of the scores on the race screen, and names for the drivers (batch 4b). | First version. His race with RELODY on is open |
 | 4 | "visual glitches with the other imported cars (mostly z-fighting on the wheels)" | Not confirmed by a picture yet. A cause to check first: a car of another driver has its wheels in its model, and a hub cap is a flat part on the same plane as the side of the tyre. | A fault, to reproduce |
 | 5 | "checkpoint timers are based on the f1 car", so another car makes a course easier or harder | Confirmed in the code. The time tables of a course are the arcade tables. Only a car with a top speed below 0.9 of the F-1 gets a slower clock (the Go Kart). The Game page has a row Race clock. For your car (the default): the clock is slower by the share that the top speed of the car is below the F-1. Arcade: the clock of the arcade game. Measured after 600 frames: the F-1 uses 299 steps of the clock, the Stock car 269 (90 %), the Go Kart 135 (45 %). A car that is faster than the F-1 keeps the arcade clock. The top speed is not the full pace of a car, so this is a first rule. | Added 2026-11-30, as a setting |
 | 6 | "there should be an option for everyone to have the same car as the player" | The Other cars row has two values: F-1 and Mixed. | New work |
@@ -689,7 +696,7 @@ The project owner played an Arcade Cup on 2026-11-30 and gave this list. His ins
 | 7.1 | When the player slowly comes near an opponent: a line as "battle for [position]", with the gap of the two drivers in seconds, and an arrow up (the player gains) or down (the player loses). Example: "^0.576". | Nothing of this is there. The RELODY observer already has the place of each driver against the player on each frame. | New work |
 | 8 | "we should start thinking about those PRs to the other virtua racing repositories soon", and "a cute little README.md for our repository as well" | No PR and no contact with the other authors without his word. He must say which features go to which repository. | A decision of his |
 | 9 | "have a way to freeze the timer (mostly so that slower cars can actually finish the race)" | The pack already has a routine that skips a share of the clock steps (`cars.clock_skip`, the cell 411FEC). The share is 0 to 255 of 256 today, so the clock cannot stop fully, and no menu row sets it. The row Race clock has the value No time limit: the clock stands still, and the race ends at its last lap. Measured: the clock stays at its start value. | Added 2026-11-30 |
-| 10 | "driver behavior doesn't change that much with RELODY, at least i didn't felt that much difference". Refine it and make it obvious in the game. | The numbers explain it. A driver changes its pace only from an opinion of 12 for or against, and its line only from 30. A clean pass gives +3 and a hit gives -12. So in one cup most drivers stay below the limits. | To tune |
+| 10 | "driver behavior doesn't change that much with RELODY, at least i didn't felt that much difference". Refine it and make it obvious in the game. | Confirmed with his saved opinions: 1 of 15 drivers was at the old limit. Corrected 2026-11-30 (batch 4): the event values are about three times the first ones, the line change starts at 12 (30 before), the strength is full at 40, and a friendly driver lifts 15 % (8 % before) when it is beside the player. The numbers are in "RELODY, level 1" and in "What the tests found". | First version. His race with RELODY on is open |
 | 11 | "options screen need option to add Grand Prix length to the game" | The menu has the row Race type (Normal or Grand Prix), but only for linked races: its help text says that solo races do not change. The Game page has a row Race length: 3, 5, 8, 10, 15 or 20 laps. The program writes the lap count of the game on the grid. A test race of 2 laps and one of 7 laps ended at the right lap. A length that is not 5 laps has no time limit, because the time tables of the game are for 5 laps. This is the length only: the tyre wear and the pit stops of the arcade Grand Prix mode are report 12. | Added 2026-11-30, the laps only |
 | 12 | Stretch goal: "finally add a pitstop to bay bridge, so that it'll work properly on gp mode" | The arcade Bay Bridge has no pit stop (the build report of each pack says "no pit" for it). | Stretch goal |
 | 12.1 | "or disable tire wear in tracks with no pitstop" | The tyre wear code is not studied. The damage code of the Grand Prix mode is in `docs/OPTION-B.md`. | Stretch goal |
@@ -698,6 +705,10 @@ The project owner played an Arcade Cup on 2026-11-30 and gave this list. His ins
 | 14 | "in all non arcade tracks the cars are lined up in their racing lines, not on a grid pattern" | This is how the builder places the cars today. On a converted course each car starts on a point of its own line, one behind the other (`tencourse.py`: the start grids are lists of road points, and the lines share points). The arcade courses have the grid of the arcade game, in two rows. The 32X ROM has a real start grid for each of its courses (16 records of x, height, z and heading). | To refine: a grid in two rows on each converted course |
 | 15 | On Alpine and on Diablo Canyon: two start banners, at two different places of the course. The second banner is also a checkpoint: "when you pass under them they extend time". On Alpine also: "the player starts on the middle of the road with wheels being put in with no crew". "the normal pit entry plays the animation correctly". For later, "once all feature work is done". | Works as the upstream builder designed it, and its notes say so (`extended/docs/deviations.md`). A Saturn course has its own START arch in its picture, at the start of the Saturn game. The arcade map is too small to start Alpine and Pacific Coast there, and Diablo Canyon starts at its pit lane. So these three courses start at another place, the builder puts the START arch of the arcade game at the new start, and the Saturn arch stays where it was. Each Saturn gate is a checkpoint, so the Saturn arch adds time. On Alpine the race starts with the pit start of its host Big Forest: the game puts the crew at a fixed place of the map, which is the pit of Big Forest and not the car. A possible correction: draw the arch of a checkpoint in place of the far START arch, and give Alpine a start on the grid. This is work in the Saturn course path. | Not a fault of this project. A correction is possible, not started |
 | 16 | "the non f1 cars often have weird/broken cockpit views" (his picture: four cars on the grid of Bay Bridge, with large dark shapes of the body and the wheels in front of the driver) | Not checked in the code. Each new car has a cockpit object that the builder makes from its body (M7, `extended/vrtools/arcade/cars.py`), and the camera of the cockpit view stays at the place that fits the arcade F-1. A wider or higher body then stands in the view. | A picture fault, for later |
+| 17 | "some high-score screens show the wrong track (i.e shows acropolis yet displays diablo canyon's time)" (his picture: the title DIABLO CANYON COURSE RANKING over the demo race of Acropolis) | Works as the upstream builder designed it. The demo of the arcade game runs on the three arcade courses only. The ranking page of each arcade course shows its own table, and then, in turn, the table of each new course that it hosts (`attract_groups` in `extended/vrtools/arcade/ranking.py`). Acropolis hosts Diablo Canyon, Metropolis, Mountain and Highland. The title and the times on the page are those of the named course. | Not a fault. To refine: a demo on the course of the table, or a clearer page |
+| 18 | "the acropolis' 7 seas billboards wobble" | Not checked. Acropolis is an arcade course, with no change of this project in its objects. To check first: the same place in the arcade set alone, and in MAME. | A picture fault, cause not known |
+| 19 | "a stray right-hand turn sign floating in mid-air in the straightway of the horseshoe turn" (Acropolis) | Not checked. The arcade game has arrow boards before a bend as objects of the course (`spawn.ARROW_BOARD`), and the builder changes the object lists of an arcade course only for its reverse race. To check first: the direction of the race, and the same place in the arcade set alone. | A picture fault, cause not known |
+| 20 | "the background in surfers' road has this weird tiling, blotchy property; i'm not sure if it's like that or if the bg is glitching out on this one" (his picture: the rock island behind the beach, in coarse blocks with vertical stripes) | Not checked. The backgrounds of the Saturn courses are small pictures from the disc, and the program makes them much larger for the screen. To check first: the picture as the builder reads it from the disc, the same view in the Saturn game, and the colour count after the builder changes the picture to the palette of the arcade sky. | A picture fault or the look of the source, not known |
 
 Seen in his screenshot of the result screen on Bay Bridge, and not in his list: large brown letters lie across the picture. This is not a fault. The letters are the words GAME OVER of the arcade game, in the middle of their animation: the project owner said so on 2026-11-30.
 

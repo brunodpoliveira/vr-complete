@@ -928,15 +928,38 @@ private:
 	relody_observer relody_watch;
 	relody_pacer relody_pace_now;
 	bool relody_race = false;   // the last frame was a frame of a race with RELODY
+	int relody_frames = 0, relody_note_frame = -100000;                     // for the notes to the player
+	std::array<int, RELODY_DRIVERS> relody_line_note = [] { std::array<int, RELODY_DRIVERS> a; a.fill(-100000); return a; }();
 	void relody_frame(uint8_t phase)
 	{
 		const bool race = relody_on && phase == 0x14 && current_pack == "unified" && ctx->machine.read8(0x40dc8c) == 0;
 		if (phase == 0x12) { relody_watch.reset(); relody_pace_now.reset(); }
 		if (race) {
+			// The notes to the player (report 3 of the project owner, docs/ROADMAP.md): what a driver thinks now, at each
+			// event that changes its opinion much, and when a driver blocks the player or gives room. One note for each
+			// 2 seconds at most, and the same driver's line note one time for each 20 seconds.
+			relody_frames++;
+			std::string note;
 			relody_pace_now.frame(ctx->machine, opinions);
+			for (const auto &[driver, way] : relody_pace_now.changed) {
+				if (relody_frames - relody_line_note[size_t(driver)] < 1200) continue;
+				relody_line_note[size_t(driver)] = relody_frames;
+				note = driver_name(driver) + " (" + relody_opinions::word(opinions.value[size_t(driver)]) + ") " +
+					(way > 0 ? "blocks you" : "gives you room");
+			}
 			for (const auto &event : relody_watch.frame(ctx->machine)) {
+				const int before = opinions.value[size_t(event.driver)];
 				opinions.add(event);
-				fprintf(stderr, "RELODY: driver %d, %s: its opinion is now %d\n", event.driver + 1, relody_event_name(event.what), opinions.value[size_t(event.driver)]);
+				const int now = opinions.value[size_t(event.driver)], step = relody_event_value(event.what);
+				fprintf(stderr, "RELODY: driver %d, %s: its opinion is now %d\n", event.driver + 1, relody_event_name(event.what), now);
+				const bool new_word = std::string(relody_opinions::word(before)) != relody_opinions::word(now);
+				if (std::abs(step) >= 6 || new_word)
+					note = driver_name(event.driver) + ": " + relody_event_note(event.what) + ", " + (step > 0 ? "+" : "") + std::to_string(step) +
+						" (" + relody_opinions::word(now) + ", " + std::to_string(now) + ")";
+			}
+			if (!note.empty() && relody_frames - relody_note_frame >= 120 && ctx->toast) {
+				relody_note_frame = relody_frames;
+				ctx->toast(note);
 			}
 		} else if (relody_race) ctx->settings_changed();   // (the race's end: the opinions go to the settings)
 		relody_race = race;

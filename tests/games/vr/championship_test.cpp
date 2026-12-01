@@ -104,7 +104,10 @@ int main()
 	o.add({ relody_event::kind::clean_pass, 5, 200 });
 	o.add({ relody_event::kind::clean_pass, 0, 200 });    // (the player has no opinion of the player)
 	o.add({ relody_event::kind::clean_pass, 16, 200 });   // (no such driver)
-	CHECK(o.value[3] == -12 && o.value[5] == 3 && o.value[0] == 0);
+	CHECK(o.value[3] == -30 && o.value[5] == 8 && o.value[0] == 0);
+	// (report 10: one hit makes a driver Cold, and two clean passes make a driver Friendly)
+	CHECK(std::string(relody_opinions::word(o.value[3])) == "Cold" && std::string(relody_opinions::word(2 * o.value[5])) == "Friendly");
+	CHECK(relody_pace(o.value[3], 10.0f, 0.0f) > 1.1f && relody_pace(2 * o.value[5], 10.0f, 4.0f) < 0.95f);
 	for (int k = 0; k < 20; k++) o.add({ relody_event::kind::hit_from_behind, 7, k });
 	CHECK(o.value[7] == -100);
 	for (int k = 0; k < 60; k++) o.add({ relody_event::kind::clean_pass, 8, k });
@@ -119,7 +122,7 @@ int main()
 	CHECK(relody_pace(-60, 200.0f, 0.0f) == 1.0f && relody_pace(-60, 10.0f, 30.0f) == 1.0f && relody_pace(0, 10.0f, 0.0f) == 1.0f);
 	CHECK(relody_pace(-60, 10.0f, 0.0f) > 1.1f && relody_pace(-60, -10.0f, 0.0f) > relody_pace(-60, 10.0f, 0.0f));
 	CHECK(relody_pace(-20, 10.0f, 0.0f) > 1.0f && relody_pace(-20, 10.0f, 0.0f) < relody_pace(-60, 10.0f, 0.0f));
-	CHECK(relody_pace(60, 10.0f, 0.0f) < 1.0f && relody_pace(60, -10.0f, 0.0f) == 1.0f);
+	CHECK(relody_pace(60, 10.0f, 4.0f) < 1.0f && relody_pace(60, 10.0f, 0.0f) == 1.0f && relody_pace(60, -10.0f, 4.0f) == 1.0f);   // (a friend in the player's way does not lift)
 	if (failures) return 1;
 	printf("the championship's logic and RELODY's logic: all checks passed\n");
 	return 0;

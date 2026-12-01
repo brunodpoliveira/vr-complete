@@ -15,7 +15,8 @@ constexpr uint32_t CAR_X = 0x1e, CAR_Z = 0x26, CAR_YAW = 0x36, CAR_PERFORMANCE =
 // A car's line: the address of its table of 16-byte points (x and z as floats at +0 and +4), its place in the table as a
 // byte offset, and the count of points.
 constexpr uint32_t CAR_LINE = 0xdd, CAR_LINE_AT = 0xe1, CAR_LINE_POINTS = 0xe3;
-constexpr int LINE_OPINION = 30;       // a driver changes its line from this opinion, for or against the player
+constexpr int LINE_OPINION = 12;       // a driver changes its line from this opinion, for or against the player: the
+                                       // opinion where its word changes to Cold or to Friendly (30 before report 10)
 constexpr float LINE_AHEAD = 30.0f, LINE_ACROSS = 9.0f;   // ... while it is this near in front of the player
 constexpr int LINE_GAP = 60;           // frames between two line changes of a driver
 // A car is 1.5 wide and 4.2 long. Two cars touch when their middles are nearer than this, along and across.
@@ -29,7 +30,8 @@ constexpr int PASS_GAP = 180;          // frames: a car that goes in front and b
 // The pace: the most that a driver's performance number changes near the player, at an opinion of 60 or more against 0.
 // The other drivers have 4/5 of the F-1's speed on a straight, so a small change does not change a race.
 // A friendly driver that slows on the line is also in the way, so its change is small.
-constexpr float HOSTILE_DEFENDS = 0.18f, HOSTILE_ATTACKS = 0.22f, FRIEND_YIELDS = 0.08f;
+constexpr float FRIEND_CLEAR = 2.5f;      // a friend lifts only when it is this far to the side of the player
+constexpr float HOSTILE_DEFENDS = 0.18f, HOSTILE_ATTACKS = 0.22f, FRIEND_YIELDS = 0.15f;   // (a friend lifted 8 % before report 10)
 
 float read_float(model1 &m, uint32_t a)
 {
@@ -62,17 +64,34 @@ const char *relody_event_name(relody_event::kind what)
 	return "";
 }
 
+const char *relody_event_note(relody_event::kind what)
+{
+	using kind = relody_event::kind;
+	switch (what) {
+	case kind::hit_from_behind: return "you hit it from behind";
+	case kind::side_contact: return "a contact side by side";
+	case kind::hit_by_driver: return "it hit you from behind";
+	case kind::clean_pass: return "a clean pass";
+	case kind::rough_pass: return "a pass after a contact";
+	case kind::passed_by_driver: return "it passed you";
+	case kind::wheel_to_wheel: return "side by side with no contact";
+	}
+	return "";
+}
+
 int relody_event_value(relody_event::kind what)
 {
 	using kind = relody_event::kind;
 	switch (what) {
-	case kind::hit_from_behind: return -12;
-	case kind::side_contact: return -6;
-	case kind::hit_by_driver: return -1;
-	case kind::clean_pass: return 3;
-	case kind::rough_pass: return -4;
-	case kind::passed_by_driver: return 1;
-	case kind::wheel_to_wheel: return 2;
+	// (report 10 of the project owner, docs/ROADMAP.md: with the first values, -12 to 3, a session of play left 14 of 15
+	// drivers below the opinion where the pace starts to change. These values are about three times those.)
+	case kind::hit_from_behind: return -30;
+	case kind::side_contact: return -15;
+	case kind::hit_by_driver: return -2;
+	case kind::clean_pass: return 8;
+	case kind::rough_pass: return -10;
+	case kind::passed_by_driver: return 2;
+	case kind::wheel_to_wheel: return 6;
 	}
 	return 0;
 }
@@ -162,20 +181,22 @@ relody_opinions relody_opinions::from_text(const std::string &text)
 float relody_pace(int opinion, float ahead, float lateral)
 {
 	if (std::fabs(lateral) > 12.0f) return 1.0f;               // (another road part)
-	const float strength = std::clamp(float(std::abs(opinion)) / 60.0f, 0.0f, 1.0f);
+	const float strength = std::clamp(float(std::abs(opinion)) / 40.0f, 0.0f, 1.0f);   // (full at Hostile and at Ally)
 	if (opinion <= -12) {
 		// hostile: it defends in front of the player (to 40 behind it), and attacks from behind (to 60)
 		if (ahead > 0 && ahead < 40.0f) return 1.0f + HOSTILE_DEFENDS * strength;
 		if (ahead <= 0 && ahead > -60.0f) return 1.0f + HOSTILE_ATTACKS * strength;
 	} else if (opinion >= 12) {
-		// friendly: it lets the player pass when the player is close behind it
-		if (ahead > 0 && ahead < 25.0f) return 1.0f - FRIEND_YIELDS * strength;
+		// friendly: it lets the player pass when the player is close behind it. It does not lift while it is in the
+		// player's way: a car that slows directly in front of the player gets hit. Its line moves it to the side first.
+		if (ahead > 0 && ahead < 25.0f && std::fabs(lateral) >= FRIEND_CLEAR) return 1.0f - FRIEND_YIELDS * strength;
 	}
 	return 1.0f;
 }
 
 void relody_pacer::frame(model1 &machine, const relody_opinions &opinions)
 {
+	changed.clear();
 	const uint32_t player = player_record(machine);
 	if (!player) return;
 	const float x = read_float(machine, player + CAR_X), z = read_float(machine, player + CAR_Z);
@@ -244,6 +265,7 @@ void relody_pacer::frame(model1 &machine, const relody_opinions &opinions)
 		for (const line &l : m_own) known = known || l.base == now;
 		if (!known) continue;
 		machine.write32(car + CAR_LINE, want.base);
+		if (want.base != own.base) changed.push_back({ driver, opinion < 0 ? 1 : -1 });
 		machine.write8(car + CAR_LINE_POINTS, uint8_t(want.points));
 		machine.write8(car + CAR_LINE_POINTS + 1, uint8_t(want.points >> 8));
 		m_line_frame[r] = m_frame;

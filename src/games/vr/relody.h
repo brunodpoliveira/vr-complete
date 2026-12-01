@@ -3,6 +3,7 @@
 #include "../../machine/model1.h"
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace game::vr {
@@ -32,6 +33,8 @@ struct relody_event
 	int frame = 0;   // the race frame
 };
 const char *relody_event_name(relody_event::kind what);
+// The same in a few words to the player, for a note in the race.
+const char *relody_event_note(relody_event::kind what);
 // What an event adds to the driver's opinion of the player.
 int relody_event_value(relody_event::kind what);
 
@@ -86,6 +89,8 @@ public:
 	void frame(model1 &machine, const relody_opinions &opinions);
 	bool lines = true;       // false: the pace only
 	int line_changes = 0;    // how many times a driver got another line, for a test
+	// The drivers that left their own line in this frame, for a note to the player: (driver, 1 it blocks or -1 it gives room)
+	std::vector<std::pair<int, int>> changed;
 
 private:
 	std::array<uint32_t, RELODY_DRIVERS> m_base{};   // the game's own performance number of each car record (float bits; 0: not seen yet)
