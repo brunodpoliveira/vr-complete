@@ -29,7 +29,7 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 | Championship: cups with points | First version | The next race starts by itself. A cup can have random weather. A race that you do not finish gives no points. The car stays the same in a cup. |
 | RELODY: the other drivers like or dislike you | First version | Level 1 changes their pace and their line, and a note in the race shows each change. Level 2 is not started. |
 | Linked play on the new courses | First version | The tests pass with two cabinets on one computer. No person raced a full linked race. Play on a LAN is not tested there. |
-| Custom tracks from an OBJ model | First version | The tests pass with two sample tracks. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
+| Custom tracks from an OBJ model | First version | The tests pass with two sample tracks and three real circuits. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
 | Windows package | First version | It compiles. It ran under Wine only, with an earlier state of the code. |
 | Builder package for the Mac | Not done | No Mac was available. |
 | Race clock and race length in the menu | First version | The clock can follow your car or stand still. A race has 3 to 20 laps. |
@@ -71,6 +71,52 @@ Each picture comes from the program. A test driver of the project drives the car
 </table>
 
 The clip at the top of this page shows the GTP of the Saturn disc on Sand Park, a course of the 32X version.
+
+### Real circuits as custom tracks
+
+A script makes three real circuits as custom tracks: Interlagos, Monaco and Suzuka.
+The line of each circuit comes from OpenStreetMap, and the heights come from the SRTM elevation model.
+No game data is in them.
+
+<p align="center">
+  <img src="docs/media/real-maps.png" alt="The three circuits from above, at one scale: Interlagos, Monaco and Suzuka" width="900">
+</p>
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/media/clip-real-interlagos.webp" alt="The car drives past the stands of Interlagos"><br>Interlagos: the real lap of 4,301 m, with its hills.</td>
+    <td width="33%"><img src="docs/media/clip-real-monaco.webp" alt="The car goes into the tunnel of Monaco"><br>Monaco: the walls, the harbour and the tunnel.</td>
+    <td width="33%"><img src="docs/media/clip-real-suzuka.webp" alt="The car passes another car on Suzuka"><br>Suzuka: the car passes another driver.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/real-interlagos.png" alt="Interlagos, the start of the lap"></td>
+    <td><img src="docs/media/real-monaco.png" alt="Monaco, in the tunnel"></td>
+    <td><img src="docs/media/real-suzuka.png" alt="Suzuka, a car beside the player"></td>
+  </tr>
+</table>
+
+To play them:
+
+1. Download the data of the three circuits (about 1 minute each):
+
+   ```sh
+   for c in interlagos monaco suzuka; do python3 tools/vr/custom/real_track.py fetch $c ~/tracks-src; done
+   ```
+
+2. Make the three tracks in the `tracks` folder of the program. On Linux, it is `~/.local/share/Virtua Racing Recomp/tracks`. **Menu > Courses > Custom tracks** shows the path on each computer.
+
+   ```sh
+   python3 tools/vr/custom/real_track.py all ~/.local/share/"Virtua Racing Recomp"/tracks ~/tracks-src
+   ```
+
+3. Start the program. It builds the set while you play, in about 7 minutes for the three tracks.
+4. On **Menu > Courses > Course set**, choose **Arcade and custom tracks**.
+5. On **Menu > Game > Race clock**, choose **No time limit**. The laps are long, and the arcade clock ends the race in the first or second lap.
+
+Monaco is 1.6 times its real size in the game, because the other drivers stopped in its real hairpins.
+Suzuka crosses itself on a bridge, as the real circuit does.
+[docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md) has the details and the known limits.
+The map data is © OpenStreetMap contributors, under the [Open Database License](https://www.openstreetmap.org/copyright).
 
 ## What you need
 
@@ -164,7 +210,7 @@ The full build instructions of the runtime are in the [README of model1-recomps]
 | `src/games/vr/` | The Virtua Racing part: menu, cars, championship, RELODY |
 | `src/host/`, `src/machine/`, `src/rt/` | The SDL 3 host, the Model 1 machine and the recompiler |
 | `tests/games/vr/` | The tests |
-| `tools/vr/` | The builder package scripts, the sample track and the study tools |
+| `tools/vr/` | The builder package scripts, the sample track, the real circuits and the study tools |
 
 ## Credits and thanks
 
