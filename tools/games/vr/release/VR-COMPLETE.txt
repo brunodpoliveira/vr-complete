@@ -1,0 +1,46 @@
+VR-COMPLETE (work in progress)
+==============================
+
+This package is vr-complete: the Virtua Racing Recomp program with a course builder inside.
+The program makes more courses and cars for the arcade game from your own copies of other
+versions of Virtua Racing. README.txt is the text of the runtime and is correct for this package too.
+
+    https://github.com/brunodpoliveira/vr-complete
+
+An unofficial fan project, not made, approved or supported by SEGA. No game files are included.
+
+WHAT YOU NEED
+vr.zip and model1io.zip (the arcade set of MAME)    Necessary. The game and its 3 courses.
+The Saturn disc "Virtua Racing" (Europe), a .cue    7 courses and 4 cars.
+The PS2 disc "Sega Ages 2500 Vol. 8: Virtua Racing
+  FlatOut" (Japan, SLPM-62443)                      3 courses and 4 cars.
+The 32X ROM "Virtua Racing Deluxe" (Japan), a .32x
+  file in the folder of your vr.zip                 2 courses and 2 cars.
+
+HOW TO START
+1. Start the program and select your vr.zip.
+2. Select the Saturn disc and the PS2 disc when the program asks. "Not now" is also an answer.
+3. Race on the arcade courses at once. The program builds the new courses while you play.
+   A build takes 10 to 25 minutes on a slow computer. A notice tells you when the courses are ready.
+4. Open the menu with Esc. "Courses" shows each build. "Game" has the course, the direction,
+   the weather, the car, the championship and RELODY.
+
+The cars, the championship and RELODY need the Saturn disc and the PS2 disc.
+
+CUSTOM TRACKS
+The program makes a course from a model of your own (an OBJ file). The row "Custom tracks" of
+the page "Courses" shows the folder for your tracks. The guide is docs/CUSTOM-TRACKS.md in the
+repository.
+
+THE STATE
+Most new parts are first versions: their tests pass, and they have known faults. The list of
+the faults is docs/ROADMAP.md in the repository. Tell us about a fault there:
+    https://github.com/brunodpoliveira/vr-complete/issues
+
+CREDITS
+- The runtime is model1-recomps by svera: https://github.com/svera/model1-recomps
+- The course builder is Virtua Racing Extended by Pascal Peltriaux:
+  https://github.com/ppeltriaux/virtua-racing-extended
+This project exists only because of their work.
+LICENSES.txt has the licenses of the program. vrtools-builder-LICENSES.txt has the licenses of
+the software inside the course builder.

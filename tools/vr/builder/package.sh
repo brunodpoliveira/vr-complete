@@ -18,4 +18,6 @@ OUT=${VR_BUILDER_OUT:-build/bin}
 	--distpath "$OUT" --workpath build/pyinstaller/work --specpath build/pyinstaller \
 	--paths extended --exclude-module tkinter --exclude-module pytest --exclude-module PIL \
 	extended/vrtools/__main__.py
+# the notices of the software inside it, for the package (each platform's package.sh copies the file with the builder)
+"$PY" tools/vr/builder/licenses.py > "$OUT"/vrtools-builder-LICENSES.txt
 ls -l "$OUT"/vrtools-builder*

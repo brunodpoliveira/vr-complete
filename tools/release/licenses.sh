@@ -49,4 +49,8 @@ sec "FreeType (FreeType License)"
 echo "Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved."
 echo; cat $FT_SRC/docs/FTL.TXT
 sec "Barlow Condensed font (SIL Open Font License 1.1)"; cat assets/fonts/OFL.txt
+# vr-complete: the licenses of the three parts of the program itself (NOTICE.md)
+sec "The runtime, model1-recomps (MIT)"; cat LICENSE
+sec "The course builder, Virtua Racing Extended (MIT)"; cat extended/LICENSE
+sec "vr-complete: the parts and their licenses"; cat NOTICE.md
 } > "$OUT"

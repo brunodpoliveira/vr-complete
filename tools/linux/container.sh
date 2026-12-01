@@ -55,12 +55,14 @@ for G in $GAMES; do
 	# VR's course builder with its own Python inside (docs/ROADMAP.md, M4), when it was made
 	# (tools/vr/builder/package.sh: build/bin/vrtools-builder)
 	[ "$G" != vr ] || [ ! -f build/bin/vrtools-builder ] || cp build/bin/vrtools-builder "$P/"
+	[ "$G" != vr ] || [ ! -f build/bin/vrtools-builder-LICENSES.txt ] || cp build/bin/vrtools-builder-LICENSES.txt "$P/"
 	strip "$P/$BINARY"
 	cp -L $D/sdl/lib/libSDL3.so.0 "$P/lib/"
 	release_assets $G "$P/assets"
 	[ -z "$PNG" ] || cp $PNG "$P/icon.png"
 	cp $R/$DIR.sh "$P/"
 	cp $README_LINUX "$P/README.txt"
+	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/"   # (vr-complete: what this package adds)
 	[ -z "$ROMS_README" ] || cp $ROMS_README "$P/roms/README.txt"
 	cp build/LICENSES.txt "$P/"
 	chmod +x "$P/$BINARY" "$P/$DIR.sh"
