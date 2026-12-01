@@ -677,6 +677,7 @@ The project owner decided on 2026-11-30: refine first, and M12 (RELODY level 2) 
 | 6. Starts and levels | 14 (grid in two rows), 6 (same car for all), 13.1 (jingle by level), 12 (pit stop on Bay Bridge) | Not started |
 | 6b. Split screen | 21 (a crash when player 2 leaves) | Corrected 2026-12-01 (report 21). His test is open |
 | 7. For other people | 8 (README and pull requests) | The README has clips and pictures. Sent 2026-11-30 with his word: two pull requests and two hello messages (`docs/PULL-REQUESTS.md`, "What went out"). The answers of the two authors are open |
+| 7b. The first release | His word of 2026-12-01: "do the first release" | Published 2026-12-01 as a pre-release: [vr-complete-v0.1.0](https://github.com/brunodpoliveira/vr-complete/releases/tag/vr-complete-v0.1.0), with the Windows and Linux packages and the real circuits. Both packaged builders built the 32X test pack (the same 50 files), and both programs raced Highland. `docs/RELEASE.md` has the steps |
 | 8. Custom tracks | 22 (custom tracks in the pack with all courses), 23 (the other cars in the custom pack), 24 (a pit lane and a fork) | 22 and 23: first versions with tests, 2026-12-01 (the custom pack gets the cars, a Custom Cup and RELODY). 24 is for later |
 | 9. The other drivers | 6 (the same car as the player for all, and if possible the same performance) | First version with a test, 2026-12-01. His race is open |
 
