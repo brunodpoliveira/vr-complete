@@ -93,7 +93,7 @@ struct course_choice
 class course_chooser
 {
 public:
-	// entries: how many courses the pack's wheel has (0: not a pack, the chooser does nothing)
+	// entries: how many courses the wheel has: a pack's, or 3 for the arcade set (0: the chooser does nothing)
 	void set(const course_choice &choice, int entries) { m_choice = choice; m_entries = entries; }
 	// Once a game frame, before the inputs are read.
 	void frame(model1 &machine);

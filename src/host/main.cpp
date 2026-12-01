@@ -3400,21 +3400,21 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			};
 			page.items.push_back(std::move(row));
 		}
-		// the lock rule: the new modes need every course, so the unified pack
-		menu_item modes{"Championship and new modes",
-			"Championship and the other new modes use every course. They open when both the Saturn and the PS2 courses are added "
-			"and the program has joined them in one list.",
+		// (the lock rule ended 2026-12-01: the championship and RELODY are open in each set. The row says what the discs add.)
+		menu_item modes{"Cars and all courses",
+			"The championship and RELODY are on the Game page in each course set. The Saturn disc and the PS2 disc add their "
+			"courses and their cars, and the program joins every course in one list with the cups of each version.",
 			[&]() -> std::string {
-				if (course_packs::all_built(data_dir)) return "Unlocked";
+				if (course_packs::all_built(data_dir)) return "All added";
 				size_t have = 0;
 				for (const std::string &built : course_packs::built(data_dir)) have += built == "saturn" || built == "ps2";
-				return have < 2 ? "Locked: " + std::to_string(have) + " of 2 added" : "Locked: the one list is not built yet";
+				return have < 2 ? std::to_string(have) + " of 2 discs added" : "The one list is not built yet";
 			},
 			{},
 			[&] {
 				join_overlay.toast(course_packs::all_built(data_dir) ?
-					"Unlocked. The Championship is on the Game page." :
-					"Add both the Saturn and the PS2 courses to unlock them.");
+					"Every course and every car is there. The Championship is on the Game page." :
+					"Add the Saturn and the PS2 courses for their courses and cars.");
 			}};
 		page.items.push_back(std::move(modes));
 		page.items.push_back(back_item());

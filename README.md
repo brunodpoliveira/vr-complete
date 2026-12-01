@@ -36,7 +36,7 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 | Driver names, gaps on the screen, standings screens | Not done | These are reports from the first play of the owner. |
 | A start grid in two rows on the converted courses | Not done | The cars start in one line there. |
 
-The cars, the championship and RELODY need the pack with all courses. Thus add the Saturn disc and the PS2 disc first.
+The championship and RELODY work in each course set, also with the arcade courses only. The cars come from the discs, so they need the Saturn disc and the PS2 disc.
 
 Known faults: the frame rate falls in two parts of Beltway in rain, and the car shows below the road in some parts of Beltway.
 

@@ -242,6 +242,9 @@ public:
 		set_extended_draw_distance(context.machine, extended);
 		set_lod(context.machine, lod);
 		courses = course_pack_names(context.machine.program_rom());
+		// the arcade set: its three courses, for the course choice and the cups (his word of 2026-12-01: the championship
+		// and RELODY from the start, with no disc)
+		if (courses.empty()) courses = { "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" };
 		pack_total = int(pack_set_entries(context.machine.program_rom()));
 		cars = pack_cars(context.machine.program_rom());
 		apply_car();
@@ -408,13 +411,12 @@ private:
 					apply_course_choice();
 					ctx->settings_changed();
 				} });
-			// The championship (docs/ROADMAP.md, M8). The lock rule: only the pack with all courses has it, and the custom
-			// pack when it has the cars (batch 8: its build had both discs).
+			// The championship (docs/ROADMAP.md, M8), in each course set (modes_open).
 			if (modes_open() && !cups(courses).empty())
 				items.push_back({ "Championship", "A cup is a list of courses. Each race gives points to the 16 drivers by their places. "
 					"The cup continues when you start the program again.",
 					[this] { return cup_summary(); }, {}, [this] { ctx->push_page(championship_page()); } });
-			// RELODY (docs/ROADMAP.md, M9), under the same lock rule.
+			// RELODY (docs/ROADMAP.md, M9), in each course set too.
 			if (modes_open())
 				items.push_back({ "RELODY", "Racers Like Or Dislike You. The other drivers get an opinion of you from how you race them: a clean "
 					"pass and a fair fight make friends, a hit makes enemies. A hostile driver defends and attacks harder. A friendly driver lets you pass.",
@@ -722,9 +724,9 @@ private:
 	// One course list for every built pack (docs/ROADMAP.md, M6a). A course of another pack makes
 	// the program start again with that pack when the menu closes, and then start the race itself.
 	std::string current_pack;                                                    // "arcade", or this run's pack
-	// The lock rule (docs/ROADMAP.md): the championship and RELODY in the pack with all courses, and in the custom pack when
-	// it has the cars (batch 8: its build had both discs).
-	bool modes_open() const { return current_pack == "unified" || (current_pack == "custom" && !cars.empty()); }
+	// The championship and RELODY are open in each course set, the arcade set too (his word of 2026-12-01: "it makes no
+	// sense to have it locked behind the user loading the discs"; before, only the pack with all courses had them).
+	bool modes_open() const { return true; }
 	std::vector<std::pair<std::string, std::vector<std::string>>> catalog;       // every built pack and its courses
 	std::string pending_pack;              // the pack the chosen course needs (empty: this run's)
 	bool autostart = false;                // saved for the next start: press Start once the game shows its demo

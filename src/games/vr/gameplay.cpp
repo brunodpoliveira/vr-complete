@@ -813,7 +813,7 @@ void course_chooser::frame(model1 &machine)
 	m_wheel = m_accelerator = -1;
 	screen now = screen::none;
 	const bool standalone = machine.read8(0x40dc8c) == 0;   // (a linked cabinet has the arcade's own select)
-	if (m_entries >= 4 && standalone && machine.past_boot() && !machine.in_test_menu_mode() && machine.work_ram()[0x1138] == 0x10) {
+	if (m_entries >= 3 && standalone && machine.past_boot() && !machine.in_test_menu_mode() && machine.work_ram()[0x1138] == 0x10) {
 		const uint8_t phase = machine.read8(0x502295);
 		now = phase == 1 ? screen::direction : phase == 3 ? screen::weather :
 			phase == 0 && machine.camera() == 0x502150 ? screen::course : screen::none;
@@ -843,6 +843,11 @@ void course_chooser::frame(model1 &machine)
 			}
 			m_wheel = std::clamp(int(std::lround(128.0 + (-128.0 + 256.0 * (m_choice.course + 0.5) / m_entries) / 1.72)) + m_trim, 54, 202);
 			if (m_stable < 20) m_age = std::min(m_age, COURSE_PRESS_AFTER - 1);   // (the press below waits)
+		} else if (m_entries == 3) {
+			// the arcade set (his word of 2026-12-01: the championship from the start): the arcade's own course screen,
+			// Beginner at the centre, Medium and Expert to the right (FC26C8, menu_steering::course)
+			constexpr std::array<int, 3> ARCADE{ 128, 168, 190 };
+			m_wheel = ARCADE[size_t(m_choice.course)];
 		} else m_wheel = WHEEL[size_t(m_choice.course + (10 - m_entries) / 2)];
 		answer = 0;
 	} else if (m_screen == screen::direction && m_choice.direction >= 0) answer = m_choice.direction;

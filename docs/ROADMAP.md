@@ -22,13 +22,15 @@ Decision of 2026-11-29: option A (join the two projects) is the plan. Option B (
 4. A notice tells the player when the new courses are ready. Menu > Courses selects them.
 5. The player can add a disc later in Menu > Courses.
 
-## The lock rule
+## The lock rule (ended 2026-12-01)
 
-Decision of 2026-11-29 (Bruno): Championship and the other new modes stay closed until the player adds both the Saturn and the PS2 courses. The arcade game and each built pack are always open.
+Decision of 2026-11-29 (Bruno): Championship and the other new modes stay closed until the player adds both the Saturn and the PS2 courses.
 
-- Code: `course_packs::all_built()` in `src/host/main.cpp`. Each new mode must call it before it opens.
-- The Courses page shows the state: "Locked: 1 of 2 added" or "Unlocked".
-- Result for the plan: a new mode can use every course. M6a gives that across the two packs.
+Decision of 2026-12-01 (Bruno) replaces it: "the championship mode + relody should be unlocked from the start. it makes no sense to have it locked behind the user loading the discs".
+
+- The championship and RELODY are open in each course set: the arcade set with no disc, the Saturn pack, the PS2 pack, the pack with all courses and the custom pack. Each set has the cups whose courses it has (the Arcade Cup in each set).
+- Code: `modes_open()` in `src/games/vr/host.cpp`. The host gives the arcade set its three course names, and the course chooser answers the arcade course screen.
+- The cars still need the discs, because they come from the discs. `course_packs::all_built()` in `src/host/main.cpp` now only decides when the custom pack gets the cars.
 
 ## Words
 
