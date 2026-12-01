@@ -1365,7 +1365,7 @@ def install_reverse(rs: RomSet, entry: CourseEntry10, rev: Reversed, at: int, ra
 def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converted | None = None,
                    panels: bool = True, reverse: bool = True, crew: bool = True, originals_reverse: bool = True,
                    weather: bool = True, weather_tunes=None, menu: int | None = None, magic: bytes | None = None,
-                   reserve_weather: bool = False) -> RomSet:
+                   reserve_weather: bool = False, original_pits: dict | None = None) -> RomSet:
     """The directory for the three originals followed by `converted` (in order); remaining entries up to ten
     repeat `placeholder` (or the last converted course) under the remaining Saturn names. With `panels`, every
     non-original entry gets a generated select panel (its course outline and name on the host's frame). With `reverse`
@@ -1386,7 +1386,10 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     False gives the set as before the weather feature, byte for byte; `weather_tunes` (a weather.tune.Tunes, the defaults when None)
     goes to it whole. Phase 90 (packs): `menu`, the entries on the wheel (a converted entry past it is `hidden`: it takes the panel
     and the picture of the entry it copies, and no reverse); `magic`, the battery RAM's magic (the pack's tag); `reserve_weather`,
-    the storm's bank-0 and program-ROM blocks kept out of the panels' and the pictures' reach (they are placed before it)."""
+    the storm's bank-0 and program-ROM blocks kept out of the panels' and the pictures' reach (they are placed before it).
+    vr-complete (report 12 of docs/ROADMAP.md): `original_pits`, {original's menu entry: (pit quad, box)} for an original that
+    has a pit stop in the set and not in the arcade game (`baypit.install` puts Bay Bridge's quads in place); its reverse race
+    has none."""
     from dataclasses import replace
     entries = [c.entry for c in converted]
     outlines = [c.centreline for c in converted]
@@ -1414,6 +1417,8 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
         entries = [replace(e, panel_map=placed[copy_of.get(k, k)][0], panel_b=placed[copy_of.get(k, k)][1], art=HOST_OF_BANK[e.bank])
                    for k, e in enumerate(entries)]
     originals = list(ORIGINALS)
+    for k, (quad, box) in (original_pits or {}).items():
+        originals[k] = replace(originals[k], pit_quad=quad, pit_box=box)
     bases = [c.picture for c in converted] + [filler.picture] * (len(entries) - len(converted))
     if panels and all(b is not None for b in bases):                # Phase 21: every entry's picture record
         kept = list(held)

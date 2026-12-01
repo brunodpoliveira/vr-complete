@@ -110,6 +110,7 @@ class Pack:
     link_vote: bool = False             # (M10) the course vote of a linked race counts the set's menu entries (`linkvote.py`)
     music_by_level: bool = False        # (report 13.1) each new entry's start jingle is that of the arcade course of its level
     two_row_grid: bool = False          # (report 14) the cars of a new entry start in pairs, side by side (TWO_ROW_GRID)
+    bay_bridge_pit: bool = False        # (report 12) Bay Bridge has a pit stop (`baypit.py`)
 
     @property
     def entries(self) -> int:
@@ -211,10 +212,10 @@ UNIFIED_COURSES = (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(M
                    replace(BELTWAY_TOP, bank=4, tgp_slot=12))
 UNIFIED = check(Pack("unified", (*UNIFIED_COURSES, Hidden(9), Hidden(9)),
                      menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                     blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True))
+                     blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True))
 UNIFIED_DELUXE = check(Pack("unified", (*UNIFIED_COURSES, replace(HIGHLAND, bank=5, tgp_slot=13), replace(SAND_PARK, bank=7, tgp_slot=14)),
                             menu=15, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                            blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True))
+                            blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True))
 PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
 
 
@@ -253,14 +254,14 @@ def custom_pack(folder) -> Pack:
         banks = CUSTOM_BANKS[t.host]
         bank = banks[used[t.host] % len(banks)]
         used[t.host] += 1
-        slots.append(CustomPlan(0, t.name, bank, 3 + k, t.host, t.level, laps=t.laps, source=str(path), tiers=DELUXE_TIERS,
+        slots.append(CustomPlan(0, t.name, bank, 3 + k, t.host, t.level, laps=t.laps, source=str(path), tiers=DELUXE_TIERS, pit=t.pit is not None,
                                 frame_records=6500, poly_budget=930000,
                                 **({"reverse_pairs": BANK_ONE_PAIRS, "reverse_grid": BANK_ONE_GRID} if t.host == 0 else {})))
     # (a set has seven new entries or more. A hidden entry copies the last track: the program finds the end of the wheel
     # at the first name that comes two times, `course_pack_names` in src/games/vr/romset.cpp)
     slots += [Hidden(len(tracks) - 1)] * max(0, NEW_COURSES - len(slots))
     return check(Pack("custom", tuple(slots), menu=3 + len(tracks), magic=CUSTOM_MAGIC, reserve_weather=True,
-                      room=("polygons", "copro", "program", "data"), blocks_base=0x300000, link_vote=True, music_by_level=True, two_row_grid=True))
+                      room=("polygons", "copro", "program", "data"), blocks_base=0x300000, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True))
 
 
 def _hidden(c, of: int):
@@ -400,8 +401,14 @@ def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None):
         converted = [replace(c, entry=replace(c.entry, music=music[c.entry.label])) for c in converted]
     if pack.two_row_grid:
         two_row_grid(rs, converted)
+    pits = {}
+    if pack.bay_bridge_pit:
+        # vr-complete (report 12 of docs/ROADMAP.md): a pit stop on Bay Bridge, which the arcade game does not have
+        from vrtools.arcade import baypit
+        rs, quad, box = baypit.install(rs)
+        pits[baypit.BAY_BRIDGE] = (quad, box)
     return T.ten_course_set(rs, converted, weather=weather, weather_tunes=pack_tunes(pack, tunes), menu=pack.menu,
-                            magic=pack.magic, reserve_weather=pack.reserve_weather)
+                            magic=pack.magic, reserve_weather=pack.reserve_weather, original_pits=pits)
 
 
 PS2_EXECUTABLE = "SLPM_624.43"      # Sega Ages 2500 Vol. 8: Virtua Racing FlatOut (Japan): the one release this build reads

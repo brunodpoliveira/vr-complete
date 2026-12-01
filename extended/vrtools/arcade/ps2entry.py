@@ -16,6 +16,7 @@ from vrtools.arcade import tencourse as T
 from vrtools.arcade.patch import PatchError
 from vrtools.arcade.romset import RomSet
 from vrtools.convert import ps2course as PC
+from vrtools.convert.geometry import ConvertError
 from vrtools.convert.geometry import TILE_GRID, bin_quads, encode_cells
 from vrtools.convert.preview import course_picture
 from vrtools.convert.race import gate_checkpoints, lap_total
@@ -312,7 +313,12 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     T.write_program_blob(out, race_blob, T.encode_race_blob(normal_blob, race_blob))
     rev = rpit = None
     if plan.reverse:
-        rpit = reverse_pit_of(conv)
+        try:
+            rpit = reverse_pit_of(conv)
+        except ConvertError:
+            if not hasattr(plan, "source"):              # (vr-complete, report 12: a custom track keeps its reverse race and
+                raise                                    # its normal pit stop when its lane gives no reverse pit pair)
+            rpit = None
         rcps = T.reverse_checkpoints(cps, len(cl))
         totals = {key: lap_total(r, cps) for key, r in normal_blob.times.items()}
         rev = T.Reversed(rtables, T.race_blob_for(rs, plan.template, len(cl), plan.time_factor, plan.pace, plan.laps, checkpoints=rcps,

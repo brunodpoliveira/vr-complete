@@ -9,6 +9,8 @@
 // --drive N (docs/ROADMAP.md, M6b): the race runs for N frames at full throttle with the wheel at its
 // centre, and the line gives a hash of the 16 car records at the end. Two packs with the same courses
 // must give the same hash: the cars go where the road, the walls and the other cars put them.
+// A pit stop (report 12 of docs/ROADMAP.md): with --autopilot, VR_PILOT_VIA (src/games/vr/autopilot.h) steers the car into
+// the pit, VR_LOG_PIT=1 prints the stop, and the last line gives the pit stops of the race.
 #include "../../../src/games/vr/autopilot.h"
 #include "../../../src/games/vr/championship.h"
 #include "../../../src/games/vr/gameplay.h"
@@ -57,6 +59,10 @@ static float lowest_height = 0, highest_height = 0, start_height = 0;   // --aut
 static bool arcade_set = false;   // (the folder holds the regions of the arcade set itself: maincpu.bin and the others)
 static int tyre_log = 0, tyre_granted = -1, tyre_worn_frames = 0;
 static float tyre_highest = 0, tyre_lowest = 0;
+// --autopilot (report 12 of docs/ROADMAP.md): the pit stops. The player's +1BF is the count of pit stops left, +A its handler,
+// +191 its sub-state, +150 its lap-position quad. A stop counts when +1BF goes down. VR_LOG_PIT=1 prints each change of them.
+static int pit_stops = 0, pit_first = -1;
+static uint32_t pit_seen[4] = {};   // (VR_LOG_PIT=2: each change of the lap-position quad too)
 
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
 {
@@ -205,6 +211,24 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 					uint32_t bits = m.read32(player + 0x22);
 					float y;
 					memcpy(&y, &bits, sizeof y);
+					{
+						const uint32_t now[4] = { m.read8(player + 0x1bf), m.read32(player + 0xa), m.read8(player + 0x191),
+							uint32_t(m.read8(player + 0x150) | m.read8(player + 0x151) << 8) };
+						if (racing == 5) { pit_first = int(now[0]); pit_stops = 0; std::copy(now, now + 4, pit_seen); }
+						if (racing > 5 && now[0] < pit_seen[0]) pit_stops++;
+						const char *pit_log = getenv("VR_LOG_PIT");
+						if (racing > 5 && pit_log && (now[0] != pit_seen[0] || now[1] != pit_seen[1] || now[2] != pit_seen[2] ||
+							(pit_log[0] == '2' && now[3] != pit_seen[3]))) {
+							float px, pz;
+							const uint32_t bx = m.read32(player + 0x1e), bz = m.read32(player + 0x26);
+							memcpy(&px, &bx, 4); memcpy(&pz, &bz, 4);
+							fprintf(stderr, "pit: race frame %d: stops left %u, handler %06x, sub-state %u, quad %u, at (%.2f, %.2f, height %.2f) yaw %04x speed %d, clock %d\n",
+								racing, now[0], now[1], now[2], m.read8(player + 0x150) | m.read8(player + 0x151) << 8, px, pz, y,
+								m.read8(player + 0x36) | m.read8(player + 0x37) << 8, m.read8(player + 0x14) | m.read8(player + 0x15) << 8,
+								int(int32_t(m.read32(0x50116c))));
+						}
+						if (racing > 5) std::copy(now, now + 4, pit_seen);
+					}
 					if (racing == 5) start_height = lowest_height = highest_height = y;
 					if (racing > 5) { lowest_height = std::min(lowest_height, y); highest_height = std::max(highest_height, y); }
 					if (getenv("VR_LOG_LOW") && racing > 5 && y < start_height - 5.0f) {   // a study: where the car goes under the grid's height
@@ -220,7 +244,16 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 						if (other == player) continue;
 						const int16_t yaw = int16_t(m.read8(other + 0x36) | m.read8(other + 0x37) << 8);
 						if (racing > 400) {
-							if ((m.read8(other + 0x14) | m.read8(other + 0x15) << 8) < 5) rivals_stopped++;
+							if ((m.read8(other + 0x14) | m.read8(other + 0x15) << 8) < 5) {
+								rivals_stopped++;
+								if (getenv("VR_LOG_STOPS") && racing % 60 == 0) {   // a study: where a driver stands
+									uint32_t bx = m.read32(other + 0x1e), bz = m.read32(other + 0x26);
+									float fx, fz;
+									memcpy(&fx, &bx, 4); memcpy(&fz, &bz, 4);
+									fprintf(stderr, "stop: race frame %d driver %d at (%.1f, %.1f), quad %u\n", racing, k, fx, fz,
+										m.read8(other + 0x150) | m.read8(other + 0x151) << 8);
+								}
+							}
 							if (std::abs(int16_t(yaw - rival_yaw[k])) > 0x500) {   // (more than 7 degrees in a frame)
 								rivals_spinning++;
 								if (getenv("VR_LOG_SPINS")) {   // a study: where a driver spins (its place and its point of the line)
@@ -268,7 +301,10 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			reference->set_analog_input(2, uint8_t(brake));
 			reference->run_frame();
 			if (reference->work_ram() != m.work_ram() || reference->nvram() != m.nvram() || reference->nvram_extra() != m.nvram_extra()) {
-				fprintf(stderr, "%s frame %d: the native code and the interpreter differ\n", names[size_t(course)].c_str(), frame);
+				fprintf(stderr, "%s frame %d (race frame %d): the native code and the interpreter differ\n", names[size_t(course)].c_str(), frame, racing);
+				const auto &a = m.work_ram(), &b = reference->work_ram();
+				for (size_t i = 0, shown = 0; i < a.size() && shown < 12; i++)
+					if (a[i] != b[i]) { fprintf(stderr, "  work RAM +%05zx: native %02x, interpreter %02x\n", i, a[i], b[i]); shown++; }
 				ok = false;
 			}
 		}
@@ -327,7 +363,10 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			}
 		}
 		// VR_TEST_TIME: the race clock never ends the race (the time left stays at 600 steps or more)
-		if (endless_time && m.work_ram()[0x1138] == 0x14 && int32_t(m.read32(0x50116c)) < 600) m.write32(0x50116c, 600);
+		if (endless_time && m.work_ram()[0x1138] == 0x14 && int32_t(m.read32(0x50116c)) < 600) {
+			m.write32(0x50116c, 600);
+			if (reference) reference->write32(0x50116c, 600);   // (the same write on the interpreter's machine, for --lockstep)
+		}
 		// VR_TEST_LAPS=N (report 11 of docs/ROADMAP.md): the race has N laps (the lap count cell, written on the grid)
 		if (const char *e = getenv("VR_TEST_LAPS"); e && m.work_ram()[0x1138] == 0x12) m.write32(0x5011a4, uint32_t(atoi(e)));
 		// VR_TEST_LINES (a study for RELODY): at race frame 100, each line table of the 16 cars against the player's line: how far
@@ -440,7 +479,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		if (autopilot) {
 			printf("%-14s %-7s %-4s: autopilot: %d laps, frames of each lap:", names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", pilot.laps());
 			for (int f : pilot.lap_frames()) printf(" %d", f);
-			printf("; race frames %d, with the car stopped %d, height of the car from %.1f to %.1f (%.1f on the grid); the other drivers: %d frames stopped, %d frames in a fast turn\n", racing, stopped_frames, lowest_height, highest_height, start_height, rivals_stopped, rivals_spinning);
+			printf("; race frames %d, with the car stopped %d, height of the car from %.1f to %.1f (%.1f on the grid); the other drivers: %d frames stopped, %d frames in a fast turn; pit stops %d of %d\n", racing, stopped_frames, lowest_height, highest_height, start_height, rivals_stopped, rivals_spinning, pit_stops, pit_first);
 		}
 	}
 	fflush(stdout);

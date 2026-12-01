@@ -27,6 +27,18 @@ void autopilot::tune_from_environment()
 	if (const char *e = getenv("VR_PILOT_BRAKE")) tune.brake = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_SIDE")) tune.side = float(atof(e));
 	debug = getenv("VR_PILOT_DEBUG") != nullptr;
+	if (const char *e = getenv("VR_PILOT_VIA")) {
+		tune.via.clear();
+		float x, z;
+		int used = 0;
+		while (std::sscanf(e, " %f %f%n", &x, &z, &used) == 2) {
+			tune.via.push_back({ x, z });
+			e += used;
+		}
+	}
+	if (const char *e = getenv("VR_PILOT_VIA_LAP")) tune.via_lap = atoi(e);
+	if (const char *e = getenv("VR_PILOT_VIA_REACH")) tune.via_reach = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_VIA_SPEED")) tune.via_speed = float(atof(e));
 }
 
 bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
@@ -76,6 +88,25 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		target.first += fz * (offset + tune.side);
 		target.second -= fx * (offset + tune.side);
 	}
+	// The points of `via` (a test of a pit stop): after `via_lap` laps, the car drives through them in their order
+	bool on_via = false;
+	if (!tune.via.empty() && m_laps >= tune.via_lap && via_next < int(tune.via.size())) {
+		const auto distance = [&](int k) { return std::hypot(tune.via[size_t(k)].first - x, tune.via[size_t(k)].second - z); };
+		if (via_next < 0 && distance(0) < tune.via_reach) {
+			via_next = 0;
+			if (debug) fprintf(stderr, "pilot: frame %d, to the via points at (%.1f, %.1f)\n", racing, x, z);
+		}
+		// a point is passed when the car is near it or has it behind (after a pit stop the game puts the car further on)
+		const float heading = tune.yaw_sign * float(int16_t(m.read8(car + 0x36) | m.read8(car + 0x37) << 8)) * (3.14159265f / 32768.0f);
+		const auto behind = [&](int k) {
+			return (tune.via[size_t(k)].first - x) * std::sin(heading) + (tune.via[size_t(k)].second - z) * std::cos(heading) < 0.0f;
+		};
+		while (via_next >= 0 && via_next < int(tune.via.size()) && (distance(via_next) < 6.0f || behind(via_next))) via_next++;
+		if (via_next >= 0 && via_next < int(tune.via.size())) {
+			target = tune.via[size_t(via_next)];
+			on_via = true;
+		}
+	}
 	const float want = std::atan2(target.first - x, target.second - z);
 	const float yaw = tune.yaw_sign * float(int16_t(m.read8(car + 0x36) | m.read8(car + 0x37) << 8)) * (3.14159265f / 32768.0f);
 	float error = want - yaw;
@@ -97,6 +128,7 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		target_speed = std::min(target_speed, allowed + float(k) * tune.brake);
 	}
 	if (std::fabs(error) > 0.35f) target_speed = std::min(target_speed, 110.0f);
+	if (on_via) target_speed = std::min(target_speed, tune.via_speed);
 	wheel = std::clamp(int(128.0f + tune.gain * error * 150.0f), 40, 216);
 	gas = float(speed) < target_speed ? 0xff : 0x30;
 	brake = float(speed) > target_speed + 25.0f ? 0xff : 0x30;

@@ -46,7 +46,18 @@ SETTINGS = {
     "round": "the length of line that makes one point of the rounded line, 0 for the line as it is (26)",
     "reverse line": "yes when the points of the line go against the race direction (no)",
     "sky": "the colour of the sky at the horizon and at the top, as six numbers r g b r g b (70 120 200 220 230 250)",
+    "pit": "the pit lane: where its stretch starts and ends as parts of the lap, and its side, as 0.92 0.05 left (none)",
 }
+PIT_SIDES = {"left": -1, "right": 1}
+PIT_SCAN = 60.0                      # the lane is looked for this far from the line, on its side
+PIT_SCAN_STEP = 0.5
+PIT_APART = 13.0                     # the near edge of the lane is this far from the line or more (the PS2 path's entry quad is
+                                     # the first piece of the lane 12 units or more clear of the middle of the road)
+PIT_LANE_WIDTH = 4.0                 # the lane is this wide or more
+PIT_LEAST = 120.0                    # the part of the lane apart from the road is this long or more (a box 40 units or more
+                                     # after the entry of the lane, and room after the box)
+PIT_HEIGHT = 4.0                     # the lane's height is within this of the road's beside it
+PIT_MOUTH = 45.0                     # the path of the lane goes on this far into the mouth and the exit, where the lane joins the road
 
 
 class CustomError(ValueError):
@@ -65,6 +76,7 @@ class Track:
     round_length: int
     reverse_line: bool
     sky: tuple
+    pit: tuple | None = None          # (start, end, side): parts of the lap and -1 left, 1 right; None: no pit stop
 
 
 def read_settings(folder: Path) -> Track:
@@ -72,7 +84,7 @@ def read_settings(folder: Path) -> Track:
     folder = Path(folder)
     values = {"name": folder.name.upper().replace("_", " ").replace("-", " "), "host": "bay bridge", "level": "medium", "laps": "5",
               "scale": "1", "checkpoints": "", "round": str(coursekit.LINE_ROUND), "reverse line": "no",
-              "sky": "70 120 200 220 230 250"}
+              "sky": "70 120 200 220 230 250", "pit": "none"}
     ini = folder / "track.ini"
     if ini.is_file():
         for number, row in enumerate(ini.read_text(encoding="utf-8").splitlines(), 1):
@@ -103,8 +115,18 @@ def read_settings(folder: Path) -> Track:
         raise CustomError(f"{ini}: 1 to 4 checkpoints, each between 0.05 and 0.95, in the order of the lap")
     if len(sky) != 6 or any(not 0 <= v <= 255 for v in sky):
         raise CustomError(f"{ini}: the sky is six numbers from 0 to 255")
+    pit = None
+    if values["pit"].strip().lower() not in ("", "none", "no"):
+        words = values["pit"].replace(",", " ").split()
+        try:
+            start, end = float(words[0]), float(words[1])
+        except (ValueError, IndexError):
+            start = end = -1.0
+        if len(words) != 3 or words[2].lower() not in PIT_SIDES or not (0 <= start < 1 and 0 <= end < 1) or start == end:
+            raise CustomError(f"{ini}: the pit is two parts of the lap from 0 to 1 and a side, as 'pit = 0.92 0.05 left'")
+        pit = (start, end, PIT_SIDES[words[2].lower()])
     return Track(folder, name, host, level, laps, scale, checkpoints, round_length,
-                 values["reverse line"].lower() in ("yes", "true", "1"), (sky[:3], sky[3:]))
+                 values["reverse line"].lower() in ("yes", "true", "1"), (sky[:3], sky[3:]), pit)
 
 
 def _materials(path: Path) -> dict[str, tuple[int, int, int]]:
@@ -258,13 +280,96 @@ def course_source(folder):
             raise CustomError(f"{where}: the checkpoint at {share:.2f} of the lap is {near:.0f} metres from the start line, and "
                               f"{GATE_FROM_START:.0f} is the least. Set 'checkpoints' in track.ini (0.5 is the middle of the lap)")
     gates = [line[int(np.searchsorted(lap, share * lap[-1])) % len(line)] for share in shares]
+    pit = pit_lane(track, tris[kinds == 2], tris[ground], line, lap) if track.pit else None
     try:
-        course = coursekit.make_course(track.name, tris, colour_of, colours, tris[ground], kinds[ground] == 2, line, gates, sky=track.sky)
+        course = coursekit.make_course(track.name, tris, colour_of, colours, tris[ground], kinds[ground] == 2, line, gates, sky=track.sky,
+                                       pit=pit)
     except coursekit.CourseError as e:
         raise CustomError(f"{where}: {e}") from None
     report = course.source_report
     if report["line_points_off_the_ground"]:
         raise CustomError(f"{where}: the line is not over the ground of the model at {report['line_points_off_the_ground']} of its "
                           f"{report['line_points']} points. Each point of the line must be over a face with a road material or a slow material")
-    course.custom_report = {**report, "folder": str(where), "materials": len(colours), "host": track.host, "laps": track.laps}
+    course.custom_report = {**report, "folder": str(where), "materials": len(colours), "host": track.host, "laps": track.laps,
+                            "pit_lane_points": len(pit[0]) if pit else 0, "pit_box": tuple(round(float(v), 1) for v in pit[1]) if pit else None}
     return course
+
+
+def pit_lane(track: Track, road: np.ndarray, ground: np.ndarray, line: np.ndarray, lap: np.ndarray):
+    """The pit lane of `track` in its model (report 12 of docs/ROADMAP.md): (the points (x, z) of the middle of the lane in the
+    race direction, the place (x, z) of the box). On each point of `line` in the stretch of the `pit` setting, the model is read
+    across the line on the side of the lane: the road of the race, then a part with no road that has a gap in the ground (the pit
+    wall), then the road of the lane. The lane is the longest run of points where the lane is PIT_APART or more from the line.
+    The box is at the middle of that run. `road`, `ground`: the road triangles and the ground triangles of the model. `lap`: the
+    distance along the line of each point. CustomError when the model has no lane there.
+
+    (Why the gap: the PS2 course path gives the road of the race a verge out to the end of the ground beside it. Over the
+    lane, that verge at the height of the road's edge takes the car, and its lap position stops: measured on the sample with
+    grass between the road and the lane, the pit stop did not start. A gap ends the verge, and a wall stands there.)"""
+    from vrtools.convert.ps2course import _TriIndex
+    start, end, side = track.pit
+    n = len(line)
+    index, solid = _TriIndex(road), _TriIndex(ground)
+    i0, i1 = int(np.searchsorted(lap, start * lap[-1])) % n, int(np.searchsorted(lap, end * lap[-1])) % n
+    stretch = list(range(i0, i1 + 1)) if i0 <= i1 else list(range(i0, n)) + list(range(0, i1 + 1))
+    offsets = np.arange(0.0, PIT_SCAN + PIT_SCAN_STEP / 2, PIT_SCAN_STEP)
+    def frame(i: int):
+        p, ahead = line[i], line[(i + 1) % n] - line[i - 1]
+        ahead = ahead / (np.hypot(*ahead) or 1.0)
+        return p, np.array([ahead[1], -ahead[0]]) * side
+
+    def road_at(q, h: float) -> bool:
+        return any(abs(y - h) < PIT_HEIGHT for _, y in index.at(float(q[0]), float(q[1])))
+    found = []                                           # for each point of the stretch: (its offset to the lane, height) or None
+    for i in stretch:
+        p, right = frame(i)
+        level = [y for _, y in index.at(float(p[0]), float(p[1]))]
+        lane = None
+        if level:
+            h = max(level)
+            on = [road_at(p + o * right, h) for o in offsets]
+            k = 0
+            while k < len(on) and on[k]:                 # the road of the race
+                k += 1
+            gap = False
+            while k < len(on) and not on[k]:             # the part with no road: a gap in the ground in it
+                gap = gap or not any(abs(y - h) < PIT_HEIGHT for _, y in solid.at(*(p + offsets[k] * right)))
+                k += 1
+            a = k if gap else len(on)
+            while k < len(on) and on[k]:                 # the lane
+                k += 1
+            if a < len(on) and offsets[a] >= PIT_APART and offsets[k - 1] - offsets[a] >= PIT_LANE_WIDTH:
+                lane = ((offsets[a] + offsets[k - 1]) / 2, h)
+        found.append(lane)
+    runs, run = [], []
+    for j, lane in enumerate(found + [None]):
+        if lane is None:
+            if run:
+                runs.append(run)
+            run = []
+        else:
+            run.append(j)
+    best = max(runs, key=len, default=[])
+    points = [frame(stretch[j])[0] + found[j][0] * frame(stretch[j])[1] for j in best]
+    length = float(sum(np.hypot(*(b - a)) for a, b in zip(points, points[1:])))
+    ini = track.folder / "track.ini"
+    if length < PIT_LEAST:
+        raise CustomError(f"{ini}: the pit is set, but the model has no pit lane of {PIT_LEAST:.0f} metres or more in that stretch "
+                          f"(the longest is {length:.0f} metres). The lane is road beside the road of the race, on the side of the "
+                          f"setting, {PIT_APART:.0f} metres or more from the line and {PIT_LANE_WIDTH:.0f} metres or more wide. Between "
+                          "the lane and the road there is a gap with no ground, for the pit wall. The lane joins the road at its two ends")
+    # The path goes on at the same offset from the line where the lane joins the road, up to PIT_MOUTH metres each way: the
+    # PS2 course path makes the lane's road pieces along the path, and without them the part of the mouth beside the pit wall's
+    # end has no road piece (measured: the car left the course there). The box stays at the middle of the part apart from the road.
+    box = points[len(points) // 2]
+    before, after = [], []
+    for step, (j, out) in ((-1, (best[0], before)), (1, (best[-1], after))):
+        offset, h = found[j]
+        for k in range(1, int(PIT_MOUTH / coursekit.LINE_STEP) + 1):
+            p, right = frame((stretch[0] + j + step * k) % n)      # (the stretch is consecutive points of the closed line)
+            q = p + offset * right
+            if not road_at(q, h):
+                break
+            out.append(q)
+    points = before[::-1] + points + after
+    return [tuple(map(float, q)) for q in points], tuple(map(float, box))

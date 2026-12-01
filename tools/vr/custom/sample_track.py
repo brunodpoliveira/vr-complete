@@ -3,19 +3,24 @@
 line.txt and track.ini. The track is made here from numbers: a road of 12 metres with grass beside it, over low
 hills, with trees, three buildings and a ring of mountains. It has nothing from a game.
 
-    python3 tools/vr/custom/sample_track.py OUT_FOLDER [NAME [SIZE]]
+    python3 tools/vr/custom/sample_track.py OUT_FOLDER [NAME [SIZE]] [--pit]
 
 SIZE is the size of the course: the default 1.6 gives a lap of 2,230 metres, and 2.4 gives 3,340 metres. The importer
 refuses a lap below 2,100 metres.
+
+With --pit the track has a pit lane on the left of the start straight, with a pit wall between it and the road, and its
+track.ini has the setting `pit` (docs/CUSTOM-TRACKS.md).
 
 The first corner after the start is a right-hand corner. This shows that a model keeps its left and right in the game."""
 import math
 import sys
 from pathlib import Path
 
-out = Path(sys.argv[1])
-name = sys.argv[2] if len(sys.argv) > 2 else "SAMPLE RING"
-size = float(sys.argv[3]) if len(sys.argv) > 3 else 1.6     # the size of the course: each distance of the plan times this
+with_pit = "--pit" in sys.argv[1:]
+args = [a for a in sys.argv[1:] if a != "--pit"]
+out = Path(args[0])
+name = args[1] if len(args) > 1 else "SAMPLE RING"
+size = float(args[2]) if len(args) > 2 else 1.6             # the size of the course: each distance of the plan times this
 out.mkdir(parents=True, exist_ok=True)
 
 # The course from above, as control points (x to the right, z ahead): the start is at the first point and goes ahead.
@@ -56,22 +61,61 @@ def face(material, *ids):
     faces.setdefault(material, []).append(ids)
 
 
+# The pit lane (--pit): along the start straight on the left, from PIT[0] to PIT[3] metres after the line. The road widens to
+# the lane from PIT[0] to PIT[1], the pit wall stands between the road and the lane from PIT[1] to PIT[2], and the lane joins
+# the road again up to PIT[3]. The lane is 11 metres wide, its near edge 15 metres from the middle of the road. The pit wall
+# is a gap of 3 metres in the ground (the builder puts a wall at the edge of the ground), with a face of concrete in it that
+# is a part of the picture only. The grass of the road ends at the pit wall, and the lane has no grass on its outer side there.
+PIT = (10.0, 55.0, 185.0, 230.0)
+LANE_OUT, LANE_IN, WALL_IN = 26.0, 15.0, 12.0
+arc = [0.0]
+for k in range(1, n):
+    arc.append(arc[-1] + math.hypot(centre[k][0] - centre[k - 1][0], centre[k][1] - centre[k - 1][1]))
+lap = arc[-1] + math.hypot(centre[0][0] - centre[-1][0], centre[0][1] - centre[-1][1])
+
+
+def left_side(s):
+    """The offsets to the left of the middle (as positive numbers): the outer edge of the grass, the outer edge of the lane,
+    the inner edge of the lane, the outer edge of the grass of the road, the edge of the road."""
+    if not with_pit or not PIT[0] <= s <= PIT[3]:
+        return VERGE, ROAD, ROAD, ROAD, ROAD
+    if PIT[1] <= s <= PIT[2]:
+        return LANE_OUT, LANE_OUT, LANE_IN, WALL_IN, ROAD
+    if s < PIT[1]:
+        lane = ROAD + (LANE_OUT - ROAD) * min(1.0, (s - PIT[0]) / (PIT[1] - 10.0 - PIT[0]))
+    else:
+        lane = ROAD + (LANE_OUT - ROAD) * min(1.0, (PIT[3] - s) / (PIT[3] - PIT[2] - 10.0))
+    return lane + VERGE - ROAD, lane, ROAD, ROAD, ROAD
+
+
+def strip(material, a, b, c, d):
+    """The quad a, b, c, d as two triangles, without a triangle that has no area (two of its corners at one place)."""
+    for tri in ((a, b, c), (a, c, d)):
+        p = [vertices[i - 1] for i in tri]
+        if len({tuple(round(v, 4) for v in q) for q in p}) == 3:
+            face(material, *tri)
+
+
 # the road and the grass: a strip of quads along the course
 rows = []
 for k in range(n):
     (x, z), (xa, za), (xb, zb) = centre[k], centre[k - 1], centre[(k + 1) % n]
     d = math.hypot(xb - xa, zb - za)
     rx, rz = (zb - za) / d, -(xb - xa) / d           # to the right of the race direction
-    rows.append([vertex(x + rx * o, height(x + rx * o, z + rz * o), z + rz * o) for o in (-VERGE, -ROAD, ROAD, VERGE)])
+    left = left_side(arc[k])
+    rows.append([vertex(x + rx * o, height(x + rx * o, z + rz * o), z + rz * o) for o in (*(-v for v in left), ROAD, VERGE)])
 for k in range(n):
     a, b = rows[k], rows[(k + 1) % n]
-    face("grass", a[0], a[1], b[1], b[0])
-    face("road_dark" if (k // 4) % 2 else "road", a[1], a[2], b[2], b[1])
-    face("grass", a[2], a[3], b[3], b[2])
+    strip("grass", a[0], a[1], b[1], b[0])
+    strip("road", a[1], a[2], b[2], b[1])             # the pit lane, or the road where it joins the lane
+    strip("pit_wall", a[2], a[3], b[3], b[2])         # the pit wall: a part of the picture only
+    strip("grass", a[3], a[4], b[4], b[3])            # the grass of the road beside the pit wall
+    face("road_dark" if (k // 4) % 2 else "road", a[4], a[5], b[5], b[4])
+    face("grass", a[5], a[6], b[6], b[5])
 # the start line: a white band across the road, a little over it
 a, b = rows[0], rows[1]
-(x0, y0, z0), (x1, y1, z1) = vertices[a[1] - 1], vertices[a[2] - 1]
-(x2, y2, z2), (x3, y3, z3) = vertices[b[2] - 1], vertices[b[1] - 1]
+(x0, y0, z0), (x1, y1, z1) = vertices[a[4] - 1], vertices[a[5] - 1]
+(x2, y2, z2), (x3, y3, z3) = vertices[b[5] - 1], vertices[b[4] - 1]
 lift = 0.05
 band = [vertex(x0, y0 + lift, -z0), vertex(x1, y1 + lift, -z1),
         vertex(x1 + (x2 - x1) * 0.25, y1 + (y2 - y1) * 0.25 + lift, -(z1 + (z2 - z1) * 0.25)),
@@ -112,10 +156,14 @@ for k in range(0, n, 5):
     d = math.hypot(xb - x, zb - z)
     rx, rz = (zb - z) / d, -(xb - x) / d
     side = 1 if (k // 5) % 2 else -1
+    if side < 0 and left_side(arc[k])[0] > VERGE:      # (no tree on the pit lane)
+        continue
     tree(x + rx * side * (VERGE + 6), z + rz * side * (VERGE + 6), 8.0 + (k % 3))
 box("building", -45, 30, 10, 22, 9)
 box("building_red", -45, 85, 8, 12, 14)
 box("building", 45, 60, 6, 10, 6)
+if with_pit:                                          # the pit building, behind the lane
+    box("building", -42, 140, 6, 28, 7)
 # a ring of mountains far from the course
 cx, cz, reach = (x_lo + x_hi) / 2, (z_lo + z_hi) / 2, max(x_hi - x_lo, z_hi - z_lo) * 0.62
 for k in range(14):
@@ -126,7 +174,7 @@ for k in range(14):
     tip = vertex(cx + reach * 1.08 * math.cos(am), 70.0 + 25.0 * (k % 3), cz + reach * 1.08 * math.sin(am))
     face("mountain" if k % 2 else "mountain_dark", p0, p1, tip)
 
-COLOURS = {"road": (0.38, 0.38, 0.40), "road_dark": (0.33, 0.33, 0.35), "grass": (0.25, 0.55, 0.22), "paint_white": (0.95, 0.95, 0.95),
+COLOURS = {"road": (0.38, 0.38, 0.40), "pit_wall": (0.80, 0.80, 0.78), "road_dark": (0.33, 0.33, 0.35), "grass": (0.25, 0.55, 0.22), "paint_white": (0.95, 0.95, 0.95),
            "land": (0.30, 0.48, 0.24), "land_light": (0.36, 0.54, 0.28), "tree": (0.08, 0.36, 0.14), "building": (0.72, 0.70, 0.62),
            "building_roof": (0.45, 0.20, 0.16), "building_red": (0.70, 0.25, 0.20), "building_red_roof": (0.30, 0.30, 0.34),
            "mountain": (0.52, 0.47, 0.42), "mountain_dark": (0.42, 0.38, 0.35)}
@@ -147,6 +195,6 @@ with open(out / "line.txt", "w") as f:
         f.write(f"{x:.2f} {-z:.2f}\n")
 with open(out / "track.ini", "w") as f:
     f.write(f"# The settings of a custom track (docs/CUSTOM-TRACKS.md)\nname = {name}\nhost = bay bridge\nlevel = medium\nlaps = 5\n"
-            "# checkpoints = 0.5\n")
+            "# checkpoints = 0.5\n" + (f"pit = {PIT[0] / lap:.3f} {PIT[3] / lap:.3f} left\n" if with_pit else ""))
 triangles = sum(len(ids) - 2 for group in faces.values() for ids in group)
 print(f"{out}: {len(vertices)} points, {triangles} triangles, {len(COLOURS)} materials, a line of {len(centre[::3])} points")

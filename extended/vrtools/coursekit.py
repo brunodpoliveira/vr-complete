@@ -83,7 +83,8 @@ def ground_walls(tris: np.ndarray, index) -> np.ndarray:
 
 
 def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, ground: np.ndarray, tarmac: np.ndarray,
-                line: np.ndarray, gates: list, start_height: float | None = None, sky=((70, 120, 200), (220, 230, 250))):
+                line: np.ndarray, gates: list, start_height: float | None = None, sky=((70, 120, 200), (220, 230, 250)),
+                pit=None):
     """The course `name`.
     - `scenery`: the triangles that the player sees (N, 3, 3). `colour_of`: for each one its entry of `colours`, a list
       of at most 256 (r, g, b).
@@ -95,6 +96,9 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
       each one.
     - `start_height`: the height of the ground at the first line point, when two grounds are one over the other there.
     - `sky`: the colours of the sky at the horizon and at the top.
+    - `pit` (report 12 of docs/ROADMAP.md): (the points (x, z) of the middle of the pit lane, in the race direction, the place
+      (x, z) of the pit box), or None. The lane is road of `ground` beside the road, apart from it (`custom.pit_lane`). The PS2
+      course path makes the pit stop from them (`convert.ps2course.pit_lane`: the paths PIT01 and PIT00).
     The report of the course is its `source_report`."""
     from vrtools.convert.ps2course import _TriIndex
     from vrtools.ps2 import model, picture, vcp
@@ -125,6 +129,11 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
     wall_tris = ground_walls(ground, index)
     walls = vcp.CollisionSet((0, 0, 0, 0), 6.0, (-(wall_tris - origin)).astype(np.float32), np.zeros(len(wall_tris), np.uint32), 0)
     path = -(np.stack([line[:, 0], np.array(heights), line[:, 1]], 1) - origin)
+    paths = {"NORMAL": path}
+    if pit is not None:                                  # (the PS2 path reads x and z of these two paths)
+        lane, box = np.asarray(pit[0], dtype=float), np.asarray([pit[1]], dtype=float)
+        paths["PIT01"] = -(np.stack([lane[:, 0], np.zeros(len(lane)), lane[:, 1]], 1) - origin)
+        paths["PIT00"] = -(np.stack([box[:, 0], np.zeros(1), box[:, 1]], 1) - origin)
     q = -(scenery - origin)                              # the picture, in the PS2 frame's sense
     # the picture: one mesh, each triangle with the texture place of its colour in a 16 by 16 atlas
     colour_of = np.asarray(colour_of)
@@ -153,6 +162,8 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
         def prefix(self) -> str:
             return course_name[:3]
 
+        plain_pit = True                                 # (convert.ps2course: the rules for a pit lane of this module)
+
         def arcade_frame(self, frame):
             """The frame for this course: the host's height, and the middle of the course's picture at the middle of the
             arcade's map. A course can be larger than the room around the host's start (the map is 2048 units wide)."""
@@ -166,7 +177,7 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
     gate_array = np.array(gate_points, dtype=np.float32)
     gate_mesh = model.Mesh(0, 0, gate_array, np.zeros((len(gate_array), 3), np.float32), np.zeros((len(gate_array), 2), np.float32),
                            np.full((len(gate_array), 4), 128, np.uint8), 0, "cous00")
-    course = PlainCourse(index=0, road=[road], walls=[walls], paths={"NORMAL": path}, checkpoints=gate_mesh, sections=[mesh], props=[],
+    course = PlainCourse(index=0, road=[road], walls=[walls], paths=paths, checkpoints=gate_mesh, sections=[mesh], props=[],
                          tunnels=[], shadows=[], split_sections=[mesh], split_props=[], atlases={"cous00": atlas},
                          skies={"sky0a": sky_picture, "sky0b": sky_picture})
     course.source_report = {"triangles": len(scenery), "ground_triangles": len(ground), "tarmac_triangles": int(tarmac.sum()),
