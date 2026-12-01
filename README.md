@@ -78,6 +78,14 @@ A script makes three real circuits as custom tracks: Interlagos, Monaco and Suzu
 The line of each circuit comes from OpenStreetMap, and the heights come from the SRTM elevation model.
 No game data is in them.
 
+> **Warning: these tracks are a test of the custom track function, not finished courses.**
+>
+> - They are very hard to race.
+> - The other drivers cannot race them correctly. On Monaco and Suzuka they stop in many corners.
+> - Each track has picture faults.
+>
+> They will become better with time, but custom tracks have a low priority. The first priority is that the game runs correctly. Use them at your own risk.
+
 <p align="center">
   <img src="docs/media/real-maps.png" alt="The three circuits from above, at one scale: Interlagos, Monaco and Suzuka" width="900">
 </p>
