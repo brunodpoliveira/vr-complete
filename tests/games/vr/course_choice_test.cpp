@@ -226,6 +226,20 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				ok = false;
 			}
 		}
+		if (getenv("VR_LOG_GRID") && m.work_ram()[0x1138] == 0x14 && racing == 1) {
+			// VR_LOG_GRID=1 (a study, report 14 of docs/ROADMAP.md): each car on the grid, along and across the player's heading
+			auto number = [&](uint32_t a) { return std::bit_cast<float>(m.read32(a)); };
+			const uint32_t player = m.read32(0x501320);
+			const float yaw = -float(int16_t(m.read8(player + 0x36) | m.read8(player + 0x37) << 8)) * (3.14159265f / 32768.0f);
+			const float fx = std::sin(yaw), fz = std::cos(yaw), px = number(player + 0x1e), pz = number(player + 0x26);
+			fprintf(stderr, "grid of %s:", names[size_t(course)].c_str());
+			for (uint32_t k = 0; k < 16; k++) {
+				const uint32_t car = 0x400d00 + 0x280 * k;
+				const float dx = number(car + 0x1e) - px, dz = number(car + 0x26) - pz;
+				fprintf(stderr, " %u(%.1f,%.1f)", k, dx * fx + dz * fz, dx * fz - dz * fx);
+			}
+			fprintf(stderr, "\n");
+		}
 		if (const char *at = getenv("VR_LOG_BOARDS"); at && m.work_ram()[0x1138] == 0x14 && racing == atoi(at)) {
 			// VR_LOG_BOARDS=N (a study, D7 of docs/ROADMAP.md): on race frame N, each scenery record of a breakable board
 			// (handler FFCC7D), which the extended draw distance draws from its saved pose: its cell and its position.

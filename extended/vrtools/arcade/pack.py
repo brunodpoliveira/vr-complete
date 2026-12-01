@@ -109,6 +109,7 @@ class Pack:
     cars: bool = False                  # (M7) the four other PS2 cars as models for the player's car (`cars.install_ps2_cars`)
     link_vote: bool = False             # (M10) the course vote of a linked race counts the set's menu entries (`linkvote.py`)
     music_by_level: bool = False        # (report 13.1) each new entry's start jingle is that of the arcade course of its level
+    two_row_grid: bool = False          # (report 14) the cars of a new entry start in pairs, side by side (TWO_ROW_GRID)
 
     @property
     def entries(self) -> int:
@@ -210,10 +211,10 @@ UNIFIED_COURSES = (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(M
                    replace(BELTWAY_TOP, bank=4, tgp_slot=12))
 UNIFIED = check(Pack("unified", (*UNIFIED_COURSES, Hidden(9), Hidden(9)),
                      menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                     blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True))
+                     blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True))
 UNIFIED_DELUXE = check(Pack("unified", (*UNIFIED_COURSES, replace(HIGHLAND, bank=5, tgp_slot=13), replace(SAND_PARK, bank=7, tgp_slot=14)),
                             menu=15, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                            blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True))
+                            blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True))
 PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
 
 
@@ -259,7 +260,7 @@ def custom_pack(folder) -> Pack:
     # at the first name that comes two times, `course_pack_names` in src/games/vr/romset.cpp)
     slots += [Hidden(len(tracks) - 1)] * max(0, NEW_COURSES - len(slots))
     return check(Pack("custom", tuple(slots), menu=3 + len(tracks), magic=CUSTOM_MAGIC, reserve_weather=True,
-                      room=("polygons", "copro", "program", "data"), blocks_base=0x300000, link_vote=True, music_by_level=True))
+                      room=("polygons", "copro", "program", "data"), blocks_base=0x300000, link_vote=True, music_by_level=True, two_row_grid=True))
 
 
 def _hidden(c, of: int):
@@ -357,6 +358,38 @@ def pack_tunes(pack: Pack, tunes=None):
     return replace(tunes, lightning=replace(tunes.lightning, aim_by_entry=()))
 
 
+# vr-complete (report 14 of docs/ROADMAP.md): the start point of each car of a new course's normal race, in pairs. On a
+# converted course the lines of the game's car table are the one line moved to the side (car k's line: GAME_CAR_LINES), and
+# car k started on road point k: one car each 10 units, in a snake across the road. Here two cars of lines on the two sides
+# share a road point: (car 1, car 7) on -8 and +8 at point 2, (3, 5) on -3 and +3 at point 6, (13, 9) on -5 and +5 at
+# point 10, and so on. No two cars of one line share a point, and the lines of the race do not change.
+TWO_ROW_GRID = (0,                       # the player
+                2, 4, 6, 8,              # cars 1-4 (lines 1, 1, 2, 2: the left side)
+                6, 8, 2, 4,              # cars 5-8 (lines 3, 3, 4, 4: the right side)
+                10, 12, 14, 16,          # cars 9-12 (lines 5, 5, 6, 6)
+                10, 12, 14)              # cars 13-15 (line 7)
+
+
+def two_row_grid(rs, converted) -> None:
+    """The start points of TWO_ROW_GRID in the normal race table of each entry of `converted` that has its own race table
+    with the game's car lines (another table stays as it is)."""
+    import struct
+    from vrtools.arcade.patch import V60_PROGRAM
+    from vrtools.arcade.race import CAR_SIZE, CARS, race_blob_layout
+    from vrtools.arcade.tencourse import GAME_CAR_LINES
+    program = bytearray(rs.program)
+    for c in converted:
+        if not c.entry.race:
+            continue
+        at = race_blob_layout(c.entry.race)["cars"] - V60_PROGRAM
+        lines = tuple(struct.unpack_from("<I", program, at + k * CAR_SIZE + 20)[0] for k in range(CARS))
+        if lines != GAME_CAR_LINES:
+            continue
+        for k in range(CARS):
+            struct.pack_into("<I", program, at + k * CAR_SIZE + 24, TWO_ROW_GRID[k])
+    object.__setattr__(rs, "program", bytes(program))
+
+
 def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None):
     """`tencourse.ten_course_set` with the pack's wheel, battery RAM magic and the storm's blocks reserved as the pack says."""
     from vrtools.arcade import tencourse as T
@@ -365,6 +398,8 @@ def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None):
         # entry's level (BEGINNER Big Forest, MEDIUM Bay Bridge, EXPERT Acropolis), not of its host course
         music = {o.label: o.music for o in T.ORIGINALS}
         converted = [replace(c, entry=replace(c.entry, music=music[c.entry.label])) for c in converted]
+    if pack.two_row_grid:
+        two_row_grid(rs, converted)
     return T.ten_course_set(rs, converted, weather=weather, weather_tunes=pack_tunes(pack, tunes), menu=pack.menu,
                             magic=pack.magic, reserve_weather=pack.reserve_weather)
 
