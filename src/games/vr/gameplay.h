@@ -39,6 +39,9 @@ struct gameplay_state : game::gameplay_state
 };
 
 gameplay_callbacks create_gameplay(model1 &machine);
+object_effects video_effects(model1 &machine, uint32_t owner, uint32_t polygon, const float *data);
+bool water_surface(uint32_t object, uint16_t pen, const std::array<float, 3> &normal);
+bool car_paint(uint16_t pen, uint16_t body_paint);
 void set_extended_draw_distance(model1 &machine, bool extended);
 void set_lod(model1 &machine, bool enabled);
 // The cars a course pack adds for the player (docs/ROADMAP.md, M7; extended/vrtools/arcade/cars.py):
