@@ -108,6 +108,7 @@ class Pack:
     blocks_base: int | None = None
     cars: bool = False                  # (M7) the four other PS2 cars as models for the player's car (`cars.install_ps2_cars`)
     link_vote: bool = False             # (M10) the course vote of a linked race counts the set's menu entries (`linkvote.py`)
+    music_by_level: bool = False        # (report 13.1) each new entry's start jingle is that of the arcade course of its level
 
     @property
     def entries(self) -> int:
@@ -209,10 +210,10 @@ UNIFIED_COURSES = (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(M
                    replace(BELTWAY_TOP, bank=4, tgp_slot=12))
 UNIFIED = check(Pack("unified", (*UNIFIED_COURSES, Hidden(9), Hidden(9)),
                      menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                     blocks_base=0x300000, cars=True, link_vote=True))
+                     blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True))
 UNIFIED_DELUXE = check(Pack("unified", (*UNIFIED_COURSES, replace(HIGHLAND, bank=5, tgp_slot=13), replace(SAND_PARK, bank=7, tgp_slot=14)),
                             menu=15, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                            blocks_base=0x300000, cars=True, link_vote=True))
+                            blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True))
 PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
 
 
@@ -258,7 +259,7 @@ def custom_pack(folder) -> Pack:
     # at the first name that comes two times, `course_pack_names` in src/games/vr/romset.cpp)
     slots += [Hidden(len(tracks) - 1)] * max(0, NEW_COURSES - len(slots))
     return check(Pack("custom", tuple(slots), menu=3 + len(tracks), magic=CUSTOM_MAGIC, reserve_weather=True,
-                      room=("polygons", "copro", "program", "data"), blocks_base=0x300000, link_vote=True))
+                      room=("polygons", "copro", "program", "data"), blocks_base=0x300000, link_vote=True, music_by_level=True))
 
 
 def _hidden(c, of: int):
@@ -359,6 +360,11 @@ def pack_tunes(pack: Pack, tunes=None):
 def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None):
     """`tencourse.ten_course_set` with the pack's wheel, battery RAM magic and the storm's blocks reserved as the pack says."""
     from vrtools.arcade import tencourse as T
+    if pack.music_by_level:
+        # vr-complete (report 13.1 of docs/ROADMAP.md): the jingle at the start of a race is the one of the arcade course of the
+        # entry's level (BEGINNER Big Forest, MEDIUM Bay Bridge, EXPERT Acropolis), not of its host course
+        music = {o.label: o.music for o in T.ORIGINALS}
+        converted = [replace(c, entry=replace(c.entry, music=music[c.entry.label])) for c in converted]
     return T.ten_course_set(rs, converted, weather=weather, weather_tunes=pack_tunes(pack, tunes), menu=pack.menu,
                             magic=pack.magic, reserve_weather=pack.reserve_weather)
 
