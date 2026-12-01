@@ -19,6 +19,8 @@ T=x86_64-w64-mingw32
 # once and used all the memory (2026-11-29).
 JOBS=${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 2)}
 case "$JOBS" in ''|*[!0-9]*) JOBS=2 ;; esac
+JOBS=${JOBS#"${JOBS%%[!0]*}"}   # (no leading zeros: "0" and "00" give 2, and "08" is 8; the review of svera/model1-recomps#60)
+[ -n "$JOBS" ] || JOBS=2
 D=$PWD/build/win
 mkdir -p "$D"
 

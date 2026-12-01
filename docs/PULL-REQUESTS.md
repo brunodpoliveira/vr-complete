@@ -12,10 +12,10 @@ The project owner approved each text before it went out.
 | Item | Where | State |
 | --- | --- | --- |
 | E1: `assign_colours` keeps the nearest palette entry of each colour | [ppeltriaux/virtua-racing-extended, pull request 9](https://github.com/ppeltriaux/virtua-racing-extended/pull/9) | Open |
-| R1: the job count of the Windows package script on Linux | [svera/model1-recomps, pull request 60](https://github.com/svera/model1-recomps/pull/60) | Open |
+| R1: the job count of the Windows package script on Linux | [svera/model1-recomps, pull request 60](https://github.com/svera/model1-recomps/pull/60) | Open. His review of 2026-12-01 asked that `JOBS=00` gives the fallback too: corrected in a second commit, with an answer in the pull request |
 | A hello message to the author of the runtime, with the question for R2 | [A comment in issue 44 of svera/model1-recomps](https://github.com/svera/model1-recomps/issues/44#issuecomment-7298764555) | Posted |
 | A hello message to the author of the builder | [A comment in issue 2 of ppeltriaux/virtua-racing-extended](https://github.com/ppeltriaux/virtua-racing-extended/issues/2#issuecomment-7298765005) | Posted |
-| R2: the course cursor for an Extended wheel | Not sent | It waits for the answer of the author of the runtime |
+| R2: the course cursor for an Extended wheel | [svera/model1-recomps, pull request 64](https://github.com/svera/model1-recomps/pull/64), on the branch `vr-extended` | Open. Sent 2026-12-01 after his answer in issue 44: "feel free to open PRs to mine" |
 
 - The two branches are in two forks of the project owner: `brunodpoliveira/virtua-racing-extended` and `brunodpoliveira/model1-recomps`.
 - Each commit has the noreply address of his GitHub account, and a `Co-Authored-By` line for the AI coding assistant.
