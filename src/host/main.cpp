@@ -5,6 +5,7 @@
 #include "game_host.h"
 #include "../games/script.h"
 #include <filesystem>
+#include <zlib.h>           // crc32, for the 32X ROM check
 #include "png.h"
 #include "menu.h"
 #include "crt_colours.h"
@@ -927,6 +928,7 @@ void keep_disc(const std::string &data, const std::string &name, const std::stri
 
 // The 32X ROM of Virtua Racing Deluxe in the player's ROM folder (docs/ROADMAP.md, M13): the builder takes the Stock car
 // from it for the unified pack. Empty: the folder has none.
+constexpr unsigned long DELUXE_ROM_CRC = 0x0908E888;
 std::string deluxe_rom(const std::string &roms)
 {
 	namespace fs = std::filesystem;
@@ -935,7 +937,16 @@ std::string deluxe_rom(const std::string &roms)
 	for (const fs::directory_entry &e : fs::directory_iterator(roms, ec)) {
 		std::string ext = e.path().extension().string();
 		for (char &c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
-		if (ext == ".32x" && e.is_regular_file(ec) && e.file_size(ec) == 0x300000) return e.path().string();
+		if (ext != ".32x" || !e.is_regular_file(ec) || e.file_size(ec) != 0x300000) continue;
+		// Only the ROM that the builder's reader knows (extended/vrtools/deluxe32x.py, ROM_CRC: the Japan ROM). The USA
+		// ROM has its data at other addresses: the builder refuses it, and a pack with no 32X course comes out. With
+		// the two ROMs in one folder the first file must not decide.
+		std::ifstream in(e.path(), std::ios::binary);
+		std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		if (bytes.size() == 0x300000 && crc32(0L, bytes.data(), uInt(bytes.size())) == DELUXE_ROM_CRC) return e.path().string();
+		static bool told = false;
+		if (!told) fprintf(stderr, "the 32X ROM %s is not the known version (Japan): not used\n", e.path().string().c_str());
+		told = true;
 	}
 	return "";
 }

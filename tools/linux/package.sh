@@ -22,4 +22,5 @@ IMG=registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
 M1_VERSION=${M1_VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}   # (M1_VERSION=v1.1.11 for a release)
 M1_DATE=$(git log -1 --format=%cd --date=format:'%b %-d %Y' 2>/dev/null)
 M1_COMMIT=$(git rev-parse --short HEAD 2>/dev/null)
-docker run --rm --platform linux/amd64 -e M1_VERSION="$M1_VERSION" -e M1_DATE="$M1_DATE" -e M1_COMMIT="$M1_COMMIT" -e LINUX_FAST="$LINUX_FAST" -e GAMES="$GAMES" -v "$PWD":/src -w /src "$IMG" bash tools/linux/container.sh
+# LINUX_DOCKER_ARGS: limits for the build, for example "--cpuset-cpus 0-1 --memory 6g" (the build uses each processor that it sees)
+docker run --rm $LINUX_DOCKER_ARGS --platform linux/amd64 -e M1_VERSION="$M1_VERSION" -e M1_DATE="$M1_DATE" -e M1_COMMIT="$M1_COMMIT" -e LINUX_FAST="$LINUX_FAST" -e GAMES="$GAMES" -v "$PWD":/src -w /src "$IMG" bash tools/linux/container.sh

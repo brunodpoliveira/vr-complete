@@ -54,8 +54,10 @@ for G in $GAMES; do
 	cp $W/bin/$PROG "$P/$BINARY"
 	# VR's course builder with its own Python inside (docs/ROADMAP.md, M4), when it was made
 	# (tools/vr/builder/package.sh: build/bin/vrtools-builder)
-	[ "$G" != vr ] || [ ! -f build/bin/vrtools-builder ] || cp build/bin/vrtools-builder "$P/"
-	[ "$G" != vr ] || [ ! -f build/bin/vrtools-builder-LICENSES.txt ] || cp build/bin/vrtools-builder-LICENSES.txt "$P/"
+	# (VR_BUILDER_DIR: the folder of a builder that was packed on an old system, so that it runs where this package runs)
+	B=${VR_BUILDER_DIR:-build/bin}
+	[ "$G" != vr ] || [ ! -f $B/vrtools-builder ] || cp $B/vrtools-builder "$P/"
+	[ "$G" != vr ] || [ ! -f $B/vrtools-builder-LICENSES.txt ] || cp $B/vrtools-builder-LICENSES.txt "$P/"
 	strip "$P/$BINARY"
 	cp -L $D/sdl/lib/libSDL3.so.0 "$P/lib/"
 	release_assets $G "$P/assets"
