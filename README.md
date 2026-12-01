@@ -3,7 +3,7 @@
 **Virtua Racing: all the courses and all the cars in one program.**
 
 <p align="center">
-  <img src="assets/games/vr/screenshots/bay-bridge.png" alt="A race on Bay Bridge in widescreen" width="720">
+  <img src="docs/media/clip-sand-park-gtp.webp" alt="The GTP car passes two cars on Sand Park, a course of the 32X version" width="640">
 </p>
 
 vr-complete runs the 1992 arcade game Virtua Racing on your computer.
@@ -27,7 +27,7 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 | Highland and Sand Park from the 32X version | First version | The first drive found five faults. A second version uses the road data of the 32X game. Its drive is open. |
 | 10 new cars beside the arcade F-1 | First version | 4 from the PS2 disc, 4 from the Saturn disc, 2 from the 32X ROM. Each handling value is an estimate. The cockpit view has picture faults. |
 | Championship: cups with points | First version | The next race starts by itself. A cup can have random weather. A race that you do not finish gives no points. The car stays the same in a cup. |
-| RELODY: the other drivers like or dislike you | First version | Level 1 changes their pace and their line. The effect is small today. Level 2 is not started. |
+| RELODY: the other drivers like or dislike you | First version | Level 1 changes their pace and their line, and a note in the race shows each change. Level 2 is not started. |
 | Linked play on the new courses | First version | The tests pass with two cabinets on one computer. No person raced a full linked race. Play on a LAN is not tested there. |
 | Custom tracks from an OBJ model | First version | The tests pass with two sample tracks. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
 | Windows package | First version | It compiles. It ran under Wine only, with an earlier state of the code. |
@@ -43,6 +43,35 @@ Known faults: the frame rate falls in two parts of Beltway in rain, and the car 
 The features of the runtime stay: widescreen, up to 120 frames a second, split screen, LAN rooms and a free camera.
 The [README of model1-recomps](https://github.com/svera/model1-recomps#readme) describes them.
 
+### Pictures
+
+Each picture comes from the program. A test driver of the project drives the car.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/clip-highland-start.webp" alt="The Stock car starts a race on Highland"><br>Highland, a course of the 32X version: a race start with the Stock car.</td>
+    <td width="50%"><img src="docs/media/clip-metropolis-rain.webp" alt="The Saturn Coupe in rain on Metropolis"><br>Metropolis, a Saturn course, in rain. The car is the Saturn Coupe.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/clip-amazon-falls-go-kart.webp" alt="The Go Kart on Amazon Falls"><br>Amazon Falls, a Saturn course, with the Go Kart of the Saturn disc.</td>
+    <td><img src="docs/media/island-rain.png" alt="The Prototype in rain on Island"><br>Island, a PS2 course, in rain. The car is the Prototype of the PS2 disc.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/mountain-classic.png" alt="The Classic car on Mountain"><br>Mountain, a PS2 course, with the Classic car of the PS2 disc.</td>
+    <td><img src="docs/media/diablo-canyon-f160.png" alt="The F-160 on Diablo Canyon"><br>Diablo Canyon, a Saturn course, with the F-160 of the Saturn disc.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/acropolis-reverse.png" alt="The arcade F-1 on Acropolis in reverse"><br>Acropolis, an arcade course, in the reverse direction.</td>
+    <td><img src="docs/media/custom-track.png" alt="A race on the sample custom track LONG RING 2"><br>A sample custom track. The program built it from an OBJ model.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/course-wheel.png" alt="The course wheel with Beltway, Highland and Sand Park"><br>The course wheel of the game with three of the new courses.</td>
+    <td><img src="docs/media/menu-game.png" alt="The Game page of the menu"><br><b>Menu &gt; Game</b>: the car, the weather, the championship and RELODY.</td>
+  </tr>
+</table>
+
+The clip at the top of this page shows the GTP of the Saturn disc on Sand Park, a course of the 32X version.
+
 ## What you need
 
 | Your file | Necessary | What it gives |
@@ -50,7 +79,7 @@ The [README of model1-recomps](https://github.com/svera/model1-recomps#readme) d
 | `vr.zip` and `model1io.zip`, the arcade set of MAME 0.289, in one folder | Yes | The game and its 3 courses |
 | The Saturn disc *Virtua Racing* (Europe), as a `.cue` file | No | 7 courses and 4 cars |
 | The PS2 disc *Sega Ages 2500 Vol. 8: Virtua Racing FlatOut* (Japan, SLPM-62443) | No | 3 courses and 4 cars |
-| The 32X ROM *Virtua Racing Deluxe* (Japan), a `.32x` file in your ROM folder | No | 2 courses and 2 cars |
+| The 32X ROM *Virtua Racing Deluxe* (Japan), a `.32x` file in your ROM folder. The program does not read the USA ROM yet. | No | 2 courses and 2 cars |
 
 Leave the two arcade archives zipped.
 
@@ -155,18 +184,12 @@ No file of the two 32X projects is in this repository.
 - [extended/LICENSE](extended/LICENSE) is the MIT license of the builder. Its copyright line names Pascal Peltriaux.
 - Each component in `third_party/` keeps its own license. `tools/release/licenses.sh` collects these notices for a package.
 - sega-vr-disasm states the MIT license. VirtuaRacingDeluxeEnhanced states its own terms: non-commercial use only, the same terms as PicoDrive.
-
-Open license questions:
-
-- No file states the license or the copyright line of the code that this project adds.
-- No file states how the two MIT licenses go together in one package.
-- `tools/release/licenses.sh` does not collect the notice of the builder, or the notices of the Python parts in the packed builder.
-- This project read the code of VirtuaRacingDeluxeEnhanced to find facts about the 32X ROM. No person decided if its terms have an effect on that use.
-
-The project owner must decide these questions before a release.
+- [NOTICE.md](NOTICE.md) states the license of the changes and the new files of this project: MIT, as the two parts above. It also lists each part of the tree with its license and its copyright line.
+- A package has `LICENSES.txt` with all these notices, and `vrtools-builder-LICENSES.txt` with the notices of Python and numpy in the packed builder.
+- This repository has no code of sega-vr-disasm and no code of VirtuaRacingDeluxeEnhanced. This project read them to find where the data is in the 32X ROM, and its reader is new code.
 
 ## State of the project
 
-vr-complete is a private work in progress. It has no release.
+vr-complete is a work in progress. It has no release.
 Most features are first versions that wait for a drive of the project owner.
 [docs/ROADMAP.md](docs/ROADMAP.md) has the plan, the state of each milestone and the open faults.
