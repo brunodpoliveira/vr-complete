@@ -53,14 +53,16 @@ A track can have a pit stop, as Big Forest and Acropolis have. In the pit stop t
 
 The builder finds the lane in that stretch. The pit box is at the middle of the part of the lane that is apart from the road. When the car drives onto the start of that part, the pit stop starts. The builder stops with a message when the stretch has no such lane.
 
-`tools/vr/custom/sample_track.py OUT_FOLDER "PIT RING" 1.6 --pit` writes a sample track with a pit lane on the left of the start straight.
+`tools/vr/custom/sample_track.py OUT_FOLDER "PIT LONG" 2.4 --pit` writes a sample track with a pit lane on the left of the start straight, and a lap of 3,358 metres. A test race on it made a pit stop.
 
 Do not put grass between the road and the lane in the place of the gap. The builder gives the road of the race a verge out to the end of the ground beside it. Over the lane, that verge takes the car, and the pit stop does not start.
 
 Limits of this version:
 
 - The ground beside the lane, on its other side, is not a part of the collision of the course. A car that leaves the lane there goes off the course, and the game puts it back on the road.
-- The reverse race of the track has a pit stop only when the builder finds a second pair of lane pieces for it. If not, the reverse race has no pit stop.
+- The reverse race of the track has a pit stop only when the builder finds a second pair of lane pieces for it. If not, the reverse race has no pit stop. No test race made a pit stop in a reverse race.
+- A lane that starts near the start line is in the way of the cars that start on the grid. In a test, the test driver passed other cars on the left at the start, drove into the lane and got a pit stop.
+- On a sample with a lap of 2,243 metres and a lane, one other driver stood still before the start line after its first lap. On the same sample with a lap of 3,358 metres, no driver stood. The cause is not known. Make a track with a lane 3,000 metres long or longer.
 - The game puts the crew round a car that points in the direction of the start line. On a lane in another direction, the crew stands turned about the car. A lane beside the start straight is correct.
 
 ## The line

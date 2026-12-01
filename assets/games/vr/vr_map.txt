@@ -337,6 +337,9 @@ entry ff254f
 entry ff2569
 entry ff25c6
 entry ff26c4
+entry ff276c
+entry ff2782
+entry ff2793
 entry ff27d8
 entry ff2b51
 entry ff2c1e
@@ -377,6 +380,16 @@ entry ff60d4
 entry ff60fc
 entry ff610f
 entry ff6133
+entry ff6353
+entry ff636a
+entry ff63ae
+entry ff63c5
+entry ff6424
+entry ff6455
+entry ff646c
+entry ff64b0
+entry ff64c7
+entry ff6526
 entry ff6705
 entry ff6756
 entry ff6776
