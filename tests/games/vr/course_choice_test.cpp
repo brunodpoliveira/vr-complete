@@ -207,6 +207,12 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 					memcpy(&y, &bits, sizeof y);
 					if (racing == 5) start_height = lowest_height = highest_height = y;
 					if (racing > 5) { lowest_height = std::min(lowest_height, y); highest_height = std::max(highest_height, y); }
+					if (getenv("VR_LOG_LOW") && racing > 5 && y < start_height - 5.0f) {   // a study: where the car goes under the grid's height
+						uint32_t bx = m.read32(player + 0x1e), bz = m.read32(player + 0x26);
+						float fx, fz;
+						memcpy(&fx, &bx, sizeof fx), memcpy(&fz, &bz, sizeof fz);
+						fprintf(stderr, "low: race frame %d at (%.1f, %.1f) height %.1f speed %d\n", racing, fx, fz, y, m.read8(player + 0x14) | m.read8(player + 0x15) << 8);
+					}
 					if (racing > 400 && (m.read8(player + 0x14) | m.read8(player + 0x15) << 8) < 5) stopped_frames++;
 					// the other drivers: a driver that stands, and a driver that turns fast about its own axis (a spin)
 					for (int k = 0; k < 16; k++) {

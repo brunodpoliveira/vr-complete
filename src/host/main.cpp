@@ -930,27 +930,31 @@ void keep_disc(const std::string &data, const std::string &name, const std::stri
 
 // The 32X ROM of Virtua Racing Deluxe in the player's ROM folder (docs/ROADMAP.md, M13): the builder takes the Stock car
 // from it for the unified pack. Empty: the folder has none.
-constexpr unsigned long DELUXE_ROM_CRC = 0x0908E888;
+constexpr unsigned long DELUXE_ROM_CRC = 0x0908E888;       // Japan
+constexpr unsigned long DELUXE_ROM_CRC_USA = 0x7896B62E;
 std::string deluxe_rom(const std::string &roms)
 {
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	if (roms.empty()) return "";
+	std::string usa;
 	for (const fs::directory_entry &e : fs::directory_iterator(roms, ec)) {
 		std::string ext = e.path().extension().string();
 		for (char &c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
 		if (ext != ".32x" || !e.is_regular_file(ec) || e.file_size(ec) != 0x300000) continue;
-		// Only the ROM that the builder's reader knows (extended/vrtools/deluxe32x.py, ROM_CRC: the Japan ROM). The USA
-		// ROM has its data at other addresses: the builder refuses it, and a pack with no 32X course comes out. With
-		// the two ROMs in one folder the first file must not decide.
+		// Only the ROMs that the builder's reader knows (extended/vrtools/deluxe32x.py, ROM_CRCS: Japan and USA). With
+		// the two ROMs in one folder the order of the files must not decide: the Japan ROM goes first, because the 32X
+		// courses were tuned on it.
 		std::ifstream in(e.path(), std::ios::binary);
 		std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		if (bytes.size() == 0x300000 && crc32(0L, bytes.data(), uInt(bytes.size())) == DELUXE_ROM_CRC) return e.path().string();
+		const unsigned long crc = bytes.size() == 0x300000 ? crc32(0L, bytes.data(), uInt(bytes.size())) : 0;
+		if (crc == DELUXE_ROM_CRC) return e.path().string();
+		if (crc == DELUXE_ROM_CRC_USA) { usa = e.path().string(); continue; }
 		static bool told = false;
-		if (!told) fprintf(stderr, "the 32X ROM %s is not the known version (Japan): not used\n", e.path().string().c_str());
+		if (!told) fprintf(stderr, "the 32X ROM %s is not a known version (Japan or USA): not used\n", e.path().string().c_str());
 		told = true;
 	}
-	return "";
+	return usa;
 }
 
 // True when the unified pack can be built now and is missing, older than one of the two packs, from an older version of

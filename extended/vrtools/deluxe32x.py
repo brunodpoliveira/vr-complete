@@ -16,8 +16,9 @@ The courses (read on 2026-11-30, not converted yet): the ROM has a grid of 32 by
 COURSE_GRIDS. A cell that is not EMPTY_CELL points at one model in the same format, with its points in world coordinates:
 the ground and the road of that cell. All cells of a grid together are the whole course.
 
-The offsets are those of the known Japanese ROM (3 MB, CRC32 0908E888). Another ROM is refused unless each car model reads
-to its end word."""
+The offsets are those of the Japanese ROM (3 MB, CRC32 0908E888). The USA ROM (CRC32 7896B62E) has most tables at the same
+places: SHIFTS has the tables that are at other places in it (found 2026-12-01 by a search of the Japan tables in it).
+Another ROM is refused unless each car model reads to its end word."""
 from __future__ import annotations
 
 import struct
@@ -28,6 +29,12 @@ from vrtools.convert.geometry import WorldQuad
 
 ROM_BYTES = 0x300000
 ROM_CRC = 0x0908E888
+ROM_CRCS = {0x0908E888: "JAPAN", 0x7896B62E: "USA"}
+SERIALS = {b"GM GX5001": "JAPAN", b"GM MK-84601": "USA"}   # the serial at 0x180 of the header
+# For each version that is not the Japan one: the change of the ROM offset of each table that is at another place.
+# The course grids, their palettes, the road grids and the road cells are at the same places in the USA ROM.
+# The data in them is not all the same: the USA ROM has its own road and start places on some courses.
+SHIFTS = {"USA": {"CARS": 4, "LINE_TABLES": -0x1000, "START_GRIDS": -0x8000}}
 CARS = {"FORMULA": 0x2BDAE2, "STOCK": 0x2BEA72, "PROTOTYPE": 0x2BF70C}
 PALETTE = 0x3A020                   # the first palette table: the cars' red and white colours
 EDGE = {4: (3, 2), 2: (0, 3), 6: (2, 1)}   # the corners of the face before that a linked face starts from
@@ -71,14 +78,27 @@ def load(path) -> bytes:
     data = open(path, "rb").read()
     if len(data) != ROM_BYTES or data[0x100:0x108] != b"SEGA 32X" or b"V.R.DX" not in data[0x120:0x160]:
         raise DeluxeError(f"{path} is not a 32X ROM of Virtua Racing Deluxe (3 MB, with the name V.R.DX in its header)")
-    if zlib.crc32(data) & 0xFFFFFFFF != ROM_CRC:
-        for name, base in CARS.items():                 # another version: its models must read to their end words
+    if zlib.crc32(data) & 0xFFFFFFFF not in ROM_CRCS:
+        for name in CARS:                 # another version: its models must read to their end words
             try:
-                _records(data, base)
+                _records(data, _car_at(data, name))
             except DeluxeError as e:
                 raise DeluxeError(f"{path} is another version of Virtua Racing Deluxe than the known one, and its {name} model "
                                   f"is not where this reader expects it: {e}") from None
     return data
+
+
+def version(data: bytes) -> str:
+    """JAPAN or USA, from the serial in the header. Another version is read with the addresses of the Japan ROM."""
+    return next((v for serial, v in SERIALS.items() if data[0x180:0x180 + len(serial)] == serial), "JAPAN")
+
+
+def _shift(data: bytes, table: str) -> int:
+    return SHIFTS.get(version(data), {}).get(table, 0)
+
+
+def _car_at(data: bytes, name: str) -> int:
+    return CARS[name] + _shift(data, "CARS")
 
 
 def _records(data: bytes, base: int):
@@ -144,7 +164,7 @@ def course_ground(data: bytes, name: str) -> list[tuple[tuple, tuple[int, int, i
 
 def car(data: bytes, name: str) -> Car:
     """The car `name` (a key of CARS) in the arcade car's frame: x and z change their signs (the 32X front is at -z)."""
-    points, records = _records(data, CARS[name])
+    points, records = _records(data, _car_at(data, name))
     faces = _faces(records)
     colours = palette(data)
     at = [(-x * UNIT, y * UNIT, -z * UNIT) for x, y, z in points]
@@ -214,7 +234,8 @@ def car(data: bytes, name: str) -> Car:
 # grid of 64 by 64 words and a block of cells. A cell is 512 world units, and it holds convex polygons of 28 bytes. The
 # program finds the polygon under a point with four edge tests, takes the height from a plane, and reads the surface type,
 # the timing line, the road direction and the road section from the polygon. Where no polygon is, the car cannot go.
-# The tables are the same in the USA ROM and the Japan ROM: the pointer table is at 0x7692 here. Found with the public
+# The road tables are at the same places in the USA ROM and the Japan ROM: the pointer table is at 0x7692 here (0x742C in the
+# USA ROM). Found with the public
 # disassembly of the USA ROM (its routines at 0x73E8, 0x748C and 0x75C8), and read from the ROM itself.
 ROAD_GRIDS = ((0x14C000, 0x170000), (0x14E000, 0x188000), (0x150000, 0x1A0000), (0x154000, 0x1B8000), (0x158000, 0x1D0000))
 ROAD_LAYER_TWO = {3: (0x156000, 0x1C4110)}      # Highland: the road over its bridge
@@ -319,7 +340,7 @@ def course_sections(data: bytes, name: str) -> tuple[list[tuple[float, float]], 
     each one the section of the main route that it belongs to. A section of a pit lane or of the other route of a fork
     has the number of a main section there, and a main section has its own number."""
     course = next(k for k, c in enumerate(COURSES) if c[0] == name)
-    centres, owner = (_rom(struct.unpack_from(">L", data, LINE_TABLES + 20 * course + 4 * k)[0]) for k in range(2))
+    centres, owner = (_rom(struct.unpack_from(">L", data, LINE_TABLES + _shift(data, "LINE_TABLES") + 20 * course + 4 * k)[0]) for k in range(2))
     count = max(p.section for p in road_polygons(data, name)) + 1
     return ([tuple(float(v) for v in struct.unpack_from(">hh", data, centres + 4 * k)) for k in range(count)],
             list(data[owner:owner + count]))
@@ -329,7 +350,7 @@ def start_grid(data: bytes, name: str) -> list[tuple[int, int, int, int]]:
     """The start places of the course `name` for the first car type: 16 records (x, height, z, heading) in the units of
     the game logic. The first record is the player, at the back. A heading of 0 is along +z."""
     course = next(k for k, c in enumerate(COURSES) if c[0] == name)
-    table = _rom(struct.unpack_from(">L", data, START_GRIDS)[0])
+    table = _rom(struct.unpack_from(">L", data, START_GRIDS + _shift(data, "START_GRIDS"))[0])
     at = _rom(struct.unpack_from(">L", data, table + 4 * course)[0])
     return [struct.unpack_from(">hhhH", data, at + 8 * k) for k in range(16)]
 
@@ -339,7 +360,7 @@ def racing_line(data: bytes, name: str) -> list[tuple[int, int, int]]:
     (x, z, speed) for each main section, from the start and finish line. A speed of 0 is full speed, and a negative
     number is a corner. The ROM has more lines after it (on Sand Park one of them takes the other route of the fork)."""
     course = next(k for k, c in enumerate(COURSES) if c[0] == name)
-    block = _rom(struct.unpack_from(">L", data, LINE_TABLES + 20 * course + 16)[0])
+    block = _rom(struct.unpack_from(">L", data, LINE_TABLES + _shift(data, "LINE_TABLES") + 20 * course + 16)[0])
     centres, owner = course_sections(data, name)
     return [struct.unpack_from(">hhh", data, block + 6 * k) for k in range(sum(1 for k in range(len(centres)) if owner[k] == k))]
 

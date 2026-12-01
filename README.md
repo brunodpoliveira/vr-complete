@@ -133,7 +133,7 @@ The map data is © OpenStreetMap contributors, under the [Open Database License]
 | `vr.zip` and `model1io.zip`, the arcade set of MAME 0.289, in one folder | Yes | The game and its 3 courses |
 | The Saturn disc *Virtua Racing* (Europe), as a `.cue` file | No | 7 courses and 4 cars |
 | The PS2 disc *Sega Ages 2500 Vol. 8: Virtua Racing FlatOut* (Japan, SLPM-62443) | No | 3 courses and 4 cars |
-| The 32X ROM *Virtua Racing Deluxe* (Japan), a `.32x` file in your ROM folder. The program does not read the USA ROM yet. | No | 2 courses and 2 cars |
+| The 32X ROM *Virtua Racing Deluxe* (Japan or USA), a `.32x` file in your ROM folder. The two versions have small differences on the courses. With the two ROMs in the folder, the program uses the Japan ROM. | No | 2 courses and 2 cars |
 
 Leave the two arcade archives zipped.
 

@@ -14,7 +14,7 @@ vr.zip and model1io.zip (the arcade set of MAME)    Necessary. The game and its 
 The Saturn disc "Virtua Racing" (Europe), a .cue    7 courses and 4 cars.
 The PS2 disc "Sega Ages 2500 Vol. 8: Virtua Racing
   FlatOut" (Japan, SLPM-62443)                      3 courses and 4 cars.
-The 32X ROM "Virtua Racing Deluxe" (Japan), a .32x
+The 32X ROM "Virtua Racing Deluxe" (Japan or USA), a .32x
   file in the folder of your vr.zip                 2 courses and 2 cars.
 
 HOW TO START
