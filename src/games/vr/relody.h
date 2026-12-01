@@ -88,6 +88,7 @@ public:
 	void reset() { *this = relody_pacer{}; }
 	void frame(model1 &machine, const relody_opinions &opinions);
 	bool lines = true;       // false: the pace only
+	float extra = 1.0f;      // one more factor of each driver's pace (batch 9: the speed share of the player's car)
 	int line_changes = 0;    // how many times a driver got another line, for a test
 	// The drivers that left their own line in this frame, for a note to the player: (driver, 1 it blocks or -1 it gives room)
 	std::vector<std::pair<int, int>> changed;

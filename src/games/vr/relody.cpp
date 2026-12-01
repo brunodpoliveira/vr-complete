@@ -213,7 +213,7 @@ void relody_pacer::frame(model1 &machine, const relody_opinions &opinions)
 		if (now != m_written[r] || !m_base[r]) m_base[r] = now;
 		if (!m_base[r]) continue;
 		const float dx = read_float(machine, car + CAR_X) - x, dz = read_float(machine, car + CAR_Z) - z;
-		const float factor = relody_pace(opinions.value[size_t(driver)], dx * fx + dz * fz, dx * fz - dz * fx);
+		const float factor = relody_pace(opinions.value[size_t(driver)], dx * fx + dz * fz, dx * fz - dz * fx) * extra;
 		float value;
 		std::memcpy(&value, &m_base[r], 4);
 		value *= factor;

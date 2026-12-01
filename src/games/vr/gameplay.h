@@ -16,7 +16,9 @@ struct gameplay_state : game::gameplay_state
 	int car = 0;   // the player's car: 0 the arcade's own, else an entry (from 1) of the pack's car directory
 	int cars = 0;  // how many cars the pack's directory has (0: none, and the wheel cell is never written)
 	int car_entry_bytes = 72;   // the size of an entry of that directory (its header says; an older pack: 72)
-	bool mixed_rivals = false;   // the other drivers' cars: the directory's cars that have a model for them, in turn
+	// The other drivers' cars: 0 the arcade's own, 1 mixed (the directory's cars that have a model for them, in turn),
+	// 2 the player's car (batch 9 of docs/ROADMAP.md: when it has a model for another driver).
+	int rival_cars = 0;
 	// The race clock of the player's own race (reports 5 and 9 of docs/ROADMAP.md). 0: for the car, the clock is slower
 	// by the share that the top speed of the car is below the arcade car's. 1: the arcade's clock for each car. 2: no time
 	// limit, the clock stands still.
@@ -43,8 +45,11 @@ std::vector<std::string> pack_cars(const std::vector<uint8_t> &maincpu);
 int pack_car_entry_bytes(const std::vector<uint8_t> &maincpu);
 // The player's car for the next frames: 0 the arcade's own, else a car of pack_cars (from 1).
 void set_car(model1 &machine, int car);
-// The other drivers' cars: false the arcade's own, true the pack's cars that have a model for another driver, in turn.
-void set_mixed_rivals(model1 &machine, bool mixed);
+// The other drivers' cars (gameplay_state::rival_cars): 0 the arcade's own, 1 mixed, 2 the player's car.
+void set_rival_cars(model1 &machine, int mode);
+// The top speed of the player's car as a share of the arcade car's (from the top gear of the gear tables), 1 for the
+// arcade car. With rival_cars 2 the other drivers race at this share of their speed (batch 9).
+float player_car_speed_share(model1 &machine);
 // The race clock (gameplay_state::race_clock) and the laps (gameplay_state::race_laps) of the player's own race.
 void set_race_rules(model1 &machine, int clock, int laps);
 float lod_distance(bool enabled, uint32_t caller, float distance);

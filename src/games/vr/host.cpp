@@ -171,7 +171,7 @@ public:
 			course_weather = it->second == "dry" ? 0 : it->second == "rain" ? 1 : -1;
 		if (const auto it = settings.find("course_autostart"); it != settings.end()) autostart_pending = it->second == "1";
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
-		if (const auto it = settings.find("other_cars"); it != settings.end()) mixed_rivals = it->second == "mixed";
+		if (const auto it = settings.find("other_cars"); it != settings.end()) rival_cars = it->second == "mixed" ? 1 : it->second == "yours" ? 2 : 0;
 		if (const auto it = settings.find("transmission"); it != settings.end()) manual_gears = it->second == "manual";
 		if (const auto it = settings.find("race_clock"); it != settings.end())
 			race_clock = it->second == "arcade" ? 1 : it->second == "off" ? 2 : 0;
@@ -221,7 +221,7 @@ public:
 		fprintf(f, "course_weather = %s\n", course_weather == 0 ? "dry" : course_weather == 1 ? "rain" : "ask");
 		if (autostart) fprintf(f, "course_autostart = 1\n");
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
-		if (mixed_rivals) fprintf(f, "other_cars = mixed\n");
+		if (rival_cars) fprintf(f, "other_cars = %s\n", rival_cars == 1 ? "mixed" : "yours");
 		if (manual_gears) fprintf(f, "transmission = manual\n");
 		if (race_clock) fprintf(f, "race_clock = %s\n", race_clock == 1 ? "arcade" : "off");
 		if (race_laps != 5) fprintf(f, "race_laps = %d\n", race_laps);
@@ -364,11 +364,11 @@ private:
 					} });
 			if (!cars.empty())
 				items.push_back({ "Other cars",
-					"The cars of the other drivers. F-1: the arcade cars. Mixed: the PS2 cars, the Saturn cars and the arcade car in turn. "
-					"For now this changes their look only.",
-					[this] { return std::string(mixed_rivals ? "Mixed" : "F-1"); },
-					[this](int) {
-						mixed_rivals = !mixed_rivals;
+					"The cars of the other drivers. F-1: the arcade cars. Mixed: the PS2 cars, the Saturn cars and the arcade car in turn, "
+					"with the speed of the arcade cars. Your car: each driver has your car, and drives at the top speed of your car.",
+					[this] { return std::string(rival_cars == 1 ? "Mixed" : rival_cars == 2 ? "Your car" : "F-1"); },
+					[this](int d) {
+						rival_cars = ((rival_cars + (d < 0 ? -1 : 1)) % 3 + 3) % 3;
 						apply_car(true);
 						ctx->settings_changed();
 					} });
@@ -687,7 +687,7 @@ private:
 		const auto it = std::find(cars.begin(), cars.end(), car_name);
 		return it == cars.end() ? 0 : int(it - cars.begin()) + 1;
 	}
-	bool mixed_rivals = false;       // the menu's Other cars row
+	int rival_cars = 0;              // the menu's Other cars row: 0 F-1, 1 mixed, 2 the player's car (gameplay_state::rival_cars)
 	// The menu's Transmission row (report 2.1 of the project owner, docs/ROADMAP.md). The arcade game takes the manual
 	// transmission when Start is held at the press of the accelerator on the course screen. When the program answers that
 	// screen (a course from the menu, a race of a cup), the player has no time for it: the program holds Start for them.
@@ -715,7 +715,7 @@ private:
 		}
 		car_pending = false;
 		set_car(ctx->machine, car_index());
-		set_mixed_rivals(ctx->machine, mixed_rivals);
+		set_rival_cars(ctx->machine, rival_cars);
 	}
 	course_chooser chooser;
 	// One course list for every built pack (docs/ROADMAP.md, M6a). A course of another pack makes
@@ -928,12 +928,25 @@ private:
 	relody_observer relody_watch;
 	relody_pacer relody_pace_now;
 	bool relody_race = false;   // the last frame was a frame of a race with RELODY
+	bool rival_share_told = false;   // (the log line of batch 9, one time in a race)
 	int relody_frames = 0, relody_note_frame = -100000;                     // for the notes to the player
 	std::array<int, RELODY_DRIVERS> relody_line_note = [] { std::array<int, RELODY_DRIVERS> a; a.fill(-100000); return a; }();
 	void relody_frame(uint8_t phase)
 	{
 		const bool race = relody_on && phase == 0x14 && current_pack == "unified" && ctx->machine.read8(0x40dc8c) == 0;
 		if (phase == 0x12) { relody_watch.reset(); relody_pace_now.reset(); }
+		// Batch 9: with Other cars "Your car", each driver races at the top speed share of the player's car, through the
+		// pace code of RELODY (one writer of the performance numbers). With RELODY off: neutral opinions, no line changes.
+		const float share = rival_cars == 2 ? player_car_speed_share(ctx->machine) : 1.0f;
+		relody_pace_now.extra = share;
+		relody_pace_now.lines = relody_on;
+		if (!race && share != 1.0f && phase == 0x14 && current_pack == "unified" && ctx->machine.read8(0x40dc8c) == 0) {
+			static const relody_opinions neutral{};
+			relody_pace_now.frame(ctx->machine, neutral);
+			if (!rival_share_told) fprintf(stderr, "Other cars: your car, at %.2f of the arcade speed\n", share);
+			rival_share_told = true;
+		}
+		if (phase == 0x12) rival_share_told = false;
 		if (race) {
 			// The notes to the player (report 3 of the project owner, docs/ROADMAP.md): what a driver thinks now, at each
 			// event that changes its opinion much, and when a driver blocks the player or gives room. One note for each

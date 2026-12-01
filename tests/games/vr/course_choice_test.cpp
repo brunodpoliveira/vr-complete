@@ -65,11 +65,14 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	if (car) {   // (as the game's host does at its start: the car's pointers go with the standalone car colour's hook)
 		game::vr::enable_standalone_car_color(m);
 		game::vr::set_car(m, car > 0 ? car : 0);
-		game::vr::set_mixed_rivals(m, true);          // (the other drivers' cars from the directory too)
+		// (the other drivers' cars from the directory too; VR_TEST_RIVAL_CARS=2: the player's car for each, batch 9)
+		const int rival_mode = getenv("VR_TEST_RIVAL_CARS") ? atoi(getenv("VR_TEST_RIVAL_CARS")) : 1;
+		game::vr::set_rival_cars(m, rival_mode);
+		fprintf(stderr, "car %d: its top speed is %.3f of the arcade car's\n", car, game::vr::player_car_speed_share(m));
 		if (reference) {
 			game::vr::enable_standalone_car_color(*reference);
 			game::vr::set_car(*reference, car > 0 ? car : 0);
-			game::vr::set_mixed_rivals(*reference, true);
+			game::vr::set_rival_cars(*reference, rival_mode);
 		}
 	}
 	// VR_TEST_RULES=CLOCK,LAPS (reports 5, 9 and 11 of docs/ROADMAP.md): the race clock (0 for the car, 1 the arcade's,

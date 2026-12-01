@@ -55,6 +55,16 @@ uint32_t rival_pointers(model1 &machine, const gameplay_state &state, uint32_t k
 	const uint32_t turn = k % (count + 1);
 	return turn ? with_model[turn - 1] : 0;
 }
+// The five model pointers that the other driver k takes (batch 9): mixed, the directory's cars in turn; the player's car,
+// that car's pointers when it has a model for another driver. 0: the arcade's own car.
+uint32_t rival_table(model1 &machine, const gameplay_state &state, uint32_t k)
+{
+	if (!state.cars) return 0;
+	if (state.rival_cars == 1) return rival_pointers(machine, state, k);
+	if (state.rival_cars != 2 || state.car <= 0 || state.car > state.cars) return 0;
+	const uint32_t table = CAR_DIRECTORY + 16 + uint32_t(state.car_entry_bytes) * uint32_t(state.car - 1) + CAR_RIVAL_POINTERS;
+	return machine.read32(table) ? table : 0;
+}
 constexpr uint32_t SCENERY_READY_PC = 0xff7dc5;
 // Car 0's rank index (record 0x400d00 + 0x123). The boot code clears battery RAM and the first
 // attract race (the medium course) leaves it alone; the next attract race sets it to 15 and every
@@ -384,11 +394,11 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		if (!own_race) return;
 		// The other drivers' cars (M7 step 4): each one takes, by its record's number, the next
 		// car of the directory that has a model for another driver, or stays the arcade's.
-		if (state->mixed_rivals && state->cars) {
+		if (state->rival_cars && state->cars) {
 			const uint32_t own = machine.read32(0x501320);
 			for (uint32_t k = 0; k < 16; k++) {
 				const uint32_t record = 0x400d00 + 0x280 * k;
-				const uint32_t table = rival_pointers(machine, *state, k);
+				const uint32_t table = rival_table(machine, *state, k);
 				if (record == own || !table) continue;
 				for (const auto &[field, entry] : std::array<std::pair<uint32_t, uint32_t>, 5>{ {
 					{ 0x18, 4 }, { 0xac, 0 }, { 0xa2, 8 }, { 0xa8, 12 }, { 0xb0, 16 }
@@ -506,8 +516,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		if (owner != machine.read32(0x501320)) {
 			// Another driver's car from the directory has its wheels in its own model: the
 			// arcade's wheel objects for the other cars are not drawn for it.
-			if (state->mixed_rivals && owner >= 0x400d00 && owner < 0x400d00 + 16 * 0x280 && !((owner - 0x400d00) % 0x280) &&
-				rival_pointers(machine, *state, (owner - 0x400d00) / 0x280))
+			if (state->rival_cars && owner >= 0x400d00 && owner < 0x400d00 + 16 * 0x280 && !((owner - 0x400d00) % 0x280) &&
+				rival_table(machine, *state, (owner - 0x400d00) / 0x280))
 				for (const uint32_t wheel : { 0x129583u, 0x129ad5u, 0x12a027u, 0x12a579u, 0x12a822u })
 					if (polygon == wheel) effect.hidden = true;
 			return effect;
@@ -636,9 +646,24 @@ std::vector<std::string> pack_cars(const std::vector<uint8_t> &maincpu)
 	return names;
 }
 
-void set_mixed_rivals(model1 &machine, bool mixed)
+void set_rival_cars(model1 &machine, int mode)
 {
-	std::static_pointer_cast<gameplay_state>(machine.game_state())->mixed_rivals = mixed;
+	std::static_pointer_cast<gameplay_state>(machine.game_state())->rival_cars = mode;
+}
+
+float player_car_speed_share(model1 &machine)
+{
+	const auto state = std::static_pointer_cast<gameplay_state>(machine.game_state());
+	if (!state || !state->cars || state->car <= 0 || state->car > state->cars) return 1.0f;
+	const uint32_t entry = CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(state->car - 1);
+	const uint32_t handling = machine.read32(entry + CAR_HANDLING);
+	if (!handling) return 1.0f;
+	const uint32_t own_bits = machine.read32(handling + HANDLING_OFFSETS[2] + 24), arcade_bits = machine.read32(ARCADE_HANDLING[2] + 24);
+	float own_gear, arcade_gear;
+	memcpy(&own_gear, &own_bits, sizeof own_gear);
+	memcpy(&arcade_gear, &arcade_bits, sizeof arcade_gear);
+	const float share = own_gear > 0 ? arcade_gear / own_gear : 1.0f;
+	return std::isfinite(share) ? std::clamp(share, 0.3f, 1.5f) : 1.0f;
 }
 
 void set_race_rules(model1 &machine, int clock, int laps)
