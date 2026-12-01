@@ -25,12 +25,12 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 | The program builds the courses from your files | Works | The game runs while the build runs. A notice tells you when the courses are ready. |
 | Course, direction, weather and transmission in the menu | Works | **Menu > Game**. The wheel screens of the game stay as a choice. |
 | Highland and Sand Park from the 32X version | First version | The first drive found five faults. A second version uses the road data of the 32X game. Its drive is open. |
-| 10 new cars beside the arcade F-1 | First version | 4 from the PS2 disc, 4 from the Saturn disc, 2 from the 32X ROM. Each handling value is an estimate. The cockpit view has picture faults. |
+| 10 new cars beside the arcade F-1 | First version | 4 from the PS2 disc, 4 from the Saturn disc, 2 from the 32X ROM. Each handling value is an estimate. The cockpit view has picture faults. **Menu > Game > Other cars: Your car** gives each other driver your car, at the top speed of your car. |
 | Championship: cups with points | First version | The next race starts by itself. A cup can have random weather. A race that you do not finish gives no points. The car stays the same in a cup. |
 | RELODY: the other drivers like or dislike you | First version | Level 1 changes their pace and their line, and a note in the race shows each change. Level 2 is not started. |
 | Linked play on the new courses | First version | The tests pass with two cabinets on one computer. No person raced a full linked race. Play on a LAN is not tested there. |
-| Custom tracks from an OBJ model | First version | The tests pass with two sample tracks and three real circuits. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
-| Windows package | First version | It compiles. It ran under Wine only, with an earlier state of the code. |
+| Custom tracks from an OBJ model | First version, low priority | The tests pass with two sample tracks and three real circuits. With the two discs, the custom pack also has the cars, a Custom Cup and RELODY. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
+| Packages for Windows and Linux | First version | In the [releases](https://github.com/brunodpoliveira/vr-complete/releases). The Windows package is tested under Wine only. |
 | Builder package for the Mac | Not done | No Mac was available. |
 | Race clock and race length in the menu | First version | The clock can follow your car or stand still. A race has 3 to 20 laps. |
 | Driver names, gaps on the screen, standings screens | Not done | These are reports from the first play of the owner. |
@@ -139,7 +139,9 @@ Leave the two arcade archives zipped.
 
 ## How to start
 
-No package exists yet. Build the program from this repository.
+The easy way: download the package for your system from the [releases](https://github.com/brunodpoliveira/vr-complete/releases), extract it, and start `VirtuaRacing.exe` (Windows) or `VirtuaRacing.sh` (Linux). Then do the steps 5 to 8 below.
+
+The other way: build the program from this repository.
 
 1. Install a C++20 compiler, zlib, SDL 3 and FreeType. On macOS: `brew install sdl3 freetype`.
 2. Install Python 3.12 or later with numpy. The builder needs them in a development build.
@@ -244,6 +246,6 @@ No file of the two 32X projects is in this repository.
 
 ## State of the project
 
-vr-complete is a work in progress. It has no release.
+vr-complete is a work in progress. Its releases are test releases.
 Most features are first versions that wait for a drive of the project owner.
 [docs/ROADMAP.md](docs/ROADMAP.md) has the plan, the state of each milestone and the open faults.

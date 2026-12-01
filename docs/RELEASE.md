@@ -1,0 +1,39 @@
+# How to make a release
+
+A release of vr-complete has two packages: one for Windows and one for Linux. Each package has the program, the packed course builder and the license notices. A package has no game data.
+
+The release workflow of the runtime (`.github/workflows/release.yml`) builds the packages of the upstream project. Its jobs run only in `svera/model1-recomps`, so a release of this repository gets only the packages that this procedure makes.
+
+## The steps
+
+1. Make sure that the branch `vr-complete` is pushed and that its tests pass.
+2. Pack the three course builders and the two packages:
+
+   ```sh
+   M1_VERSION=vr-complete-vX.Y.Z /home/pc/vr-sets/tools/rel-repack.sh
+   ```
+
+   The Linux builder is packed in a Debian 11 container, so that it runs on older systems. The Linux package needs Docker and the Steam Runtime image.
+3. Test each package from an empty folder:
+   - Linux: `/home/pc/vr-sets/tools/rel-linux-run.sh` builds all packs from the discs with the packaged builder (about 70 minutes).
+   - Windows: start the program under Proton's Wine, and build a pack with the packaged builder.
+4. Scan each package for game data: no `.zip` of a game, no disc image, no ROM file.
+5. Copy the two packages with the names `vr-complete-X.Y.Z-windows.zip` and `vr-complete-X.Y.Z-linux.tar.gz`.
+6. Make the release with the tag `vr-complete-vX.Y.Z` and mark it as a pre-release while the project is a work in progress:
+
+   ```sh
+   gh release create vr-complete-vX.Y.Z --repo brunodpoliveira/vr-complete --target vr-complete --prerelease \
+     --title "vr-complete X.Y.Z" --notes-file NOTES.md vr-complete-X.Y.Z-windows.zip vr-complete-X.Y.Z-linux.tar.gz
+   ```
+
+The tag name starts with `vr-complete-`, because the tags of the runtime (`v0.9.3`, `v0.10.0`) are in this repository too.
+
+## The notes of a release
+
+The notes say:
+
+- what the package is, and what the player needs (their own game files),
+- how to start,
+- the state of each part, and the known faults,
+- the credits and the licenses,
+- that the work was made with an AI coding assistant.
