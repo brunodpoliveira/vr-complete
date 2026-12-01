@@ -160,12 +160,13 @@ I read each repository through the GitHub API on 2026-11-30, with read access on
 - **To separate.** The rows for the car, the transmission, the championship and RELODY are in the same menu code.
 - **Open point.** It is a menu design of this project. The author must want it.
 
-### R7. A fault report, not a patch: the program ends with a fault at its close
+### R7. The program crashes when player 2 leaves split screen, or at its close (a patch exists)
 
 - With two cabinets in a hidden run, the program ends with a segmentation fault in the display code at its close.
 - The unchanged runtime at `557d632` does the same with the arcade set. The saves are complete before that point.
 - A hidden run is a test path, so a player does not see this.
 - **Not verified.** The same run on the `main` branch of today. A report needs the exact command and the stack trace.
+- **Update 2026-12-01: a patch exists now** (commit `f594d8c` of this repository, roadmap report 21). A player sees the fault: the project owner had the crash two times when player 2 left a split screen session. The cause is in the join path of `src/host/main.cpp`, which is the same in the runtime: a joining cabinet does not call `setup_composition`, so its 3D takes a GPU device of its own. The patch is one call. It is a candidate for a pull request to the runtime, class (a). Nothing is sent: it needs the word of the project owner.
 
 ### Class (c) in the runtime tree
 
