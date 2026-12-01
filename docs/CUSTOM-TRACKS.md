@@ -39,7 +39,29 @@ The name of a material says what a face is for the cars:
 
 A wall goes at each edge of the ground by itself. So a car cannot leave the road and its verges, and a hole in the road is a wall around the hole.
 
-The arcade game has one road. Do not make a pit lane or a second route in this version.
+The arcade game has one road. Do not make a second route. A pit lane is possible: see the next section.
+
+## A pit lane
+
+A track can have a pit stop, as Big Forest and Acropolis have. In the pit stop the game drives the car to the pit box, the crew changes the tyres or repairs the car, and then the player drives on. A race gives two pit stops.
+
+1. Make the lane in the model: faces of road material beside the road of the race.
+2. Keep the lane apart from the road for 120 metres or more, with a pit wall between them. The pit wall is a gap with no ground: the builder puts a wall at the edge of the ground, as at each other edge. To see a wall there, fill the gap with faces of a material that is a part of the picture only, for example `pit_wall`.
+3. Put the near edge of the lane 13 metres or more from the line. Make the lane 4 metres wide or more.
+4. Join the lane to the road at its two ends with road faces, so a car can drive in and out.
+5. Add the setting `pit` to `track.ini`: the start and the end of the stretch that holds the lane, as parts of the lap, and the side of the lane. For example `pit = 0.92 0.05 left` for a lane from 92 % of the lap, through the start line, to 5 % of the lap.
+
+The builder finds the lane in that stretch. The pit box is at the middle of the part of the lane that is apart from the road. When the car drives onto the start of that part, the pit stop starts. The builder stops with a message when the stretch has no such lane.
+
+`tools/vr/custom/sample_track.py OUT_FOLDER "PIT RING" 1.6 --pit` writes a sample track with a pit lane on the left of the start straight.
+
+Do not put grass between the road and the lane in the place of the gap. The builder gives the road of the race a verge out to the end of the ground beside it. Over the lane, that verge takes the car, and the pit stop does not start.
+
+Limits of this version:
+
+- The ground beside the lane, on its other side, is not a part of the collision of the course. A car that leaves the lane there goes off the course, and the game puts it back on the road.
+- The reverse race of the track has a pit stop only when the builder finds a second pair of lane pieces for it. If not, the reverse race has no pit stop.
+- The game puts the crew round a car that points in the direction of the start line. On a lane in another direction, the crew stands turned about the car. A lane beside the start straight is correct.
 
 ## The line
 
@@ -67,6 +89,7 @@ The line says where the course goes. The builder puts the start and finish line 
 | `round` | `26` | The length of line, in metres, that makes one point of the rounded line. 0 keeps the line as it is. |
 | `reverse line` | `no` | `yes` when the points of the line go against the race direction. |
 | `sky` | `70 120 200 220 230 250` | The colour of the sky at the horizon and at the top: six numbers, red, green and blue two times. |
+| `pit` | `none` | The pit lane: the start and the end of its stretch as parts of the lap, and its side (`left` or `right`), for example `0.92 0.05 left`. See "A pit lane". |
 
 ## Build the pack with the builder
 

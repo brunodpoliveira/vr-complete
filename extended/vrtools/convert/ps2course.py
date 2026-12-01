@@ -378,7 +378,27 @@ def _quad(corners, d) -> Quad16:
     return Quad16(tuple(tuple(float(v) for v in p) for p in c), centre, direction_attr(d[0], d[1]))
 
 
-def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | None = None) -> tuple[Collision, dict[int, int]]:
+def _apart(a: Quad16, b: Quad16, margin: float) -> bool:
+    """The XZ footprints of two convex quads do not overlap by more than `margin` (separating-axis test)."""
+    pa, pb = [(c[0], c[2]) for c in a.corners], [(c[0], c[2]) for c in b.corners]
+    for poly in (pa, pb):
+        for k in range(len(poly)):
+            ex, ez = poly[(k + 1) % len(poly)][0] - poly[k][0], poly[(k + 1) % len(poly)][1] - poly[k][1]
+            n = math.hypot(ex, ez)
+            if n < 1e-9:
+                continue
+            ax, az = -ez / n, ex / n
+            ra, rb = [ax * x + az * z for x, z in pa], [ax * x + az * z for x, z in pb]
+            if max(ra) <= min(rb) + margin or max(rb) <= min(ra) + margin:
+                return True
+    return False
+
+
+LANE_CLEAR_MARGIN = 1.5             # vr-complete (report 12): a verge or a wall may overlap a lane's road piece by this much (the pit wall: 1 unit)
+
+
+def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | None = None,
+              clear_lane: bool = False) -> tuple[Collision, dict[int, int]]:
     """The course's collision: per section pair a tarmac quad (the band out to the PS2's kerb strips: a kerb is driven as the
     road, and separate kerb quads made Mountain's collision 41 % larger than its slot holds), a verge each side out to the
     drawn ground or the wall
@@ -388,7 +408,10 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
     band is two tarmac quads, one each side of a wall quad over the divider's footprint (the TGP gives tarmac the exact ties,
     so a wall over whole tarmac would never be read). Where the divider begins or ends between two sections (`divider_end`) the
     pair is cut there too: the divided part as above, the rest one band. Such a slice is not merged, and its other pieces follow
-    its first in the tarmac list in lap order (credited their own road points, as the Saturn path's side strips)."""
+    its first in the tarmac list in lap order (credited their own road points, as the Saturn path's side strips).
+    vr-complete (report 12): with `clear_lane`, no verge or wall lies over a piece of `extra_tarmac` (the pit lane of a custom
+    track). Where the pit wall starts, the road's verge and wall run from the outer edge of the mouth to the pit wall, across
+    the lane: measured on the sample, the car hit that wall and the pit stop did not start."""
     slices, walls = [], []
     seconds: dict[int, list[Quad16]] = {}           # slice -> its other tarmac pieces, in lap order
 
@@ -436,6 +459,9 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
                 walls.append(_quad([b.at(ob, yb), b.at(ob + sg * WALL_STRIP, yb), a.at(oa + sg * WALL_STRIP, ya), a.at(oa, ya)], d))
         slices.append((tar, tuple(vs)))
     tarmac, verges, merged = merge_straights(slices, keep=set(seconds))
+    if clear_lane and extra_tarmac:
+        verges = [v for v in verges if all(_apart(v, t, LANE_CLEAR_MARGIN) for t in extra_tarmac)]
+        walls = [w for w in walls if all(_apart(w, t, LANE_CLEAR_MARGIN) for t in extra_tarmac)]
     for k, rest in seconds.items():                 # a divided slice's other pieces right after its first (an unmerged single)
         i = next(i for i, t in enumerate(tarmac) if t is slices[k][0])
         tarmac[i + 1:i + 1] = rest
@@ -665,6 +691,9 @@ def pit_lane(course: Ps2Course, frame: Frame, ground: Ground, secs: list[Section
     end = next((i for i in range(1, len(path)) if dist[i] < PIT_JOIN), len(path) - 1)
     line = resample_open(path[:end + 1], PIT_SPACING)
     href = float(np.median([s.height for s in secs[:5] + secs[-5:]]))
+    if getattr(course, "plain_pit", False):                 # vr-complete (report 12): a lane that is not beside the start: the
+        cs = np.array([s.centre for s in secs])             # height of the road beside its first point
+        href = float(secs[int(np.argmin(((cs - line[0]) ** 2).sum(1)))].height)
     lane_secs = []
     for p, d in zip(line, tangents_open(line)):
         sec = scan(ground, None, p, d, href)
@@ -1368,7 +1397,8 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
     lap, secs = build_lap(ground, walls, frame.pts(course.paths["NORMAL"])[:, [0, 2]])
     pts = centreline(lap)
     lane = pit_lane(course, frame, ground, secs, pts) if pit else None
-    col, cells = collision(secs, lane.quads if lane else (), lane.entry if lane else None)
+    col, cells = collision(secs, lane.quads if lane else (), lane.entry if lane else None,
+                           clear_lane=getattr(course, "plain_pit", False))
     pit_quad = col.n_tarmac - (len(lane.quads) + 1) + lane.entry if lane else None
     cs, hs = np.array([s.centre for s in secs]), np.array([s.height for s in secs])
     heights = [hs[int(np.argmin(((cs - p) ** 2).sum(1)))] for p in pts]
