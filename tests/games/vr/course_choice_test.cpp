@@ -14,6 +14,7 @@
 #include "../../../src/games/vr/gameplay.h"
 #include "../../../src/games/vr/relody.h"
 #include "../../../src/games/vr/romset.h"
+#include "../../../src/host/regions.h"
 #include "../../../src/machine/model1_romset.h"
 #include "../../../src/rt/native.h"
 #include <algorithm>
@@ -51,6 +52,11 @@ static int rivals_stopped = 0, rivals_spinning = 0;   // --autopilot: frames of 
 static int16_t rival_yaw[16] = {};
 static int stopped_frames = 0;       // --autopilot: race frames after the start with the player's car at less than 5 km/h
 static float lowest_height = 0, highest_height = 0, start_height = 0;   // --autopilot: the range of the height word of the player's car
+// VR_TEST_RACE_TYPE=N (report 12.1 of docs/ROADMAP.md): the machine setting Race type before the start (0 Normal, 1 Grand Prix).
+// VR_LOG_TYRES=N: each N race frames, the tyre wear of the player's car (docs/OPTION-B.md, "Tyre wear"), and a summary line.
+static bool arcade_set = false;   // (the folder holds the regions of the arcade set itself: maincpu.bin and the others)
+static int tyre_log = 0, tyre_granted = -1, tyre_worn_frames = 0;
+static float tyre_highest = 0, tyre_lowest = 0;
 
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
 {
@@ -90,6 +96,19 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	if (!rec::build_native(m.program_rom(), map, &stats)) { fprintf(stderr, "cannot build native code\n"); return false; }
 	m.run_cpu = [](int cycles) { rec::run(cycles); };
 	m.reset();
+	if (const char *e = getenv("VR_TEST_RACE_TYPE")) {   // (the first start writes the settings memory; the game reads it at a start)
+		for (int frame = 0; frame < 900; frame++) m.run_frame();
+		game::vr::set_machine_setting(m, game::vr::machine_setting::race_type, atoi(e));   // (false also when the value is the same)
+		if (game::vr::machine_setting_value(m, game::vr::machine_setting::race_type) != atoi(e)) { fprintf(stderr, "cannot set the race type\n"); return false; }
+		rec::attach(m.cpu(), "vr-course-choice-test");
+		m.reset();
+		rec::reset_fallbacks();
+	}
+	tyre_log = getenv("VR_LOG_TYRES") ? std::max(1, atoi(getenv("VR_LOG_TYRES"))) : 0;
+	tyre_granted = -1;
+	tyre_worn_frames = 0;
+	tyre_highest = 0;
+	tyre_lowest = 2;
 	game::vr::course_chooser chooser;
 	chooser.set({ course, reverse, rain }, int(names.size()));
 	int racing = 0, selecting = 0;
@@ -147,6 +166,27 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		if (!m.set_analog_input(0, uint8_t(wheel)) || !m.set_analog_input(1, uint8_t(gas)) ||
 			!m.set_analog_input(2, uint8_t(brake))) { fprintf(stderr, "missing I/O board\n"); return false; }
 		m.run_frame();
+		if (tyre_log && (m.work_ram()[0x1138] == 0x12 || m.work_ram()[0x1138] == 0x14)) {
+			// the race type (501105), the course's data index (501934), and of the player's car: the pit stops left (+1BF), the
+			// wear count (+1C0), the wear factor (+1C2, a float: 1 is new tyres) and the grip (+164)
+			const uint32_t player = m.read32(0x501320);
+			if (player >= 0x400d00 && player < 0x400d00 + 16 * 0x280) {
+				const bool grid = m.work_ram()[0x1138] == 0x12;
+				const float factor = std::bit_cast<float>(m.read32(player + 0x1c2));
+				if (!grid) {
+					if (tyre_granted < 0) tyre_granted = m.read8(player + 0x1bf);
+					tyre_highest = std::max(tyre_highest, factor);
+					tyre_lowest = std::min(tyre_lowest, factor);
+					if (factor != 1.0f) tyre_worn_frames++;
+				}
+				if ((grid && phase != 0x12) || (!grid && racing % tyre_log == 0))
+					fprintf(stderr, "tyres: %s frame %d: race type %u, data index %u, stops left %u, wear count %d, wear factor %.5f, grip %d, speed %d\n",
+						grid ? "grid" : "race", racing, m.read8(0x501105), m.read8(0x501934), m.read8(player + 0x1bf),
+						int(int16_t(m.read8(player + 0x1c0) | m.read8(player + 0x1c1) << 8)), factor,
+						int(int16_t(m.read8(player + 0x164) | m.read8(player + 0x165) << 8)),
+						m.read8(player + 0x14) | m.read8(player + 0x15) << 8);
+			}
+		}
 		if (m.work_ram()[0x1138] == 0x14) {
 			const uint32_t player = m.read32(0x501320);
 			if (player >= 0x400d00 && player < 0x400d00 + 16 * 0x280) {
@@ -351,7 +391,10 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		}
 		if (m.work_ram()[0x1138] == 0x10) selecting++;
 		if (m.work_ram()[0x1138] == 0x14) {
-			const int got_course = m.read8(0x501940), got_reverse = m.read8(0x502294), got_rain = m.read8(0x502296);
+			// (the arcade set has no directory: its race is the data index of the course, Bay Bridge 0, Acropolis 1, Big Forest 2)
+			constexpr int ARCADE_DATA_INDEX[3] = { 2, 0, 1 };
+			const int got_course = arcade_set ? (m.read8(0x501934) == ARCADE_DATA_INDEX[course] ? course : -1) : m.read8(0x501940);
+			const int got_reverse = arcade_set ? 0 : m.read8(0x502294), got_rain = arcade_set ? 0 : m.read8(0x502296);
 			if (got_course != course || got_reverse != reverse || got_rain != rain) {
 				fprintf(stderr, "%s %s %s: the race is course %d, reverse %d, rain %d\n", names[size_t(course)].c_str(),
 					reverse ? "reverse" : "normal", rain ? "rain" : "dry", got_course, got_reverse, got_rain);
@@ -361,6 +404,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		}
 	}
 	if (ok && racing < drive && !(autopilot && racing > 600)) { fprintf(stderr, "%s: the race did not start\n", names[size_t(course)].c_str()); ok = false; }
+	if (ok && tyre_log)
+		printf("%-14s %-7s %-4s: tyres after %d race frames: pit stops at the start %d, wear factor from %.5f to %.5f, frames with a factor other than 1: %d\n",
+			names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", racing, tyre_granted, tyre_lowest, tyre_highest, tyre_worn_frames);
 	if (ok && strict && rec::fallback_count()) {
 		fprintf(stderr, "%s %s %s: %zu calls fell back to the interpreter, the first at %06x\n", names[size_t(course)].c_str(),
 			reverse ? "reverse" : "normal", rain ? "rain" : "dry", rec::fallback_count(), rec::first_fallback_address());
@@ -430,19 +476,24 @@ int main(int argc, char **argv)
 	}
 	if (argc < 2 || argc > 3) { fprintf(stderr, "usage: %s <pack folder> [course] [--strict] [--lockstep] [--drive N] [--car N] [--view N] [--autopilot]\n", argv[0]); return 2; }
 	const std::filesystem::path pack = argv[1];
-	const auto loaded = romset::load(game::vr::COURSE_PACK, { (pack / "vr.zip").string(), (pack / "model1io.zip").string() });
+	// A folder with maincpu.bin: the regions of the arcade set itself (tools/romset.py), with its three courses in the order of the
+	// arcade's wheel. It races the normal direction on a dry road only (the arcade set has no screens for the two).
+	arcade_set = std::filesystem::exists(pack / "maincpu.bin");
+	romset::result loaded;
+	if (arcade_set) { loaded.ok = true; loaded.regions = load_regions(pack.string(), game::id{ "vr" }); }
+	else loaded = romset::load(game::vr::COURSE_PACK, { (pack / "vr.zip").string(), (pack / "model1io.zip").string() });
 	if (!loaded.ok) { fprintf(stderr, "course pack: %s\n", loaded.error.c_str()); return 1; }
-	const auto names = game::vr::course_pack_names(loaded.regions);
-	if (names.size() < 4) { fprintf(stderr, "course pack: no course directory\n"); return 1; }
+	const auto names = arcade_set ? std::vector<std::string>{ "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" } : game::vr::course_pack_names(loaded.regions);
+	if (names.size() < (arcade_set ? 3u : 4u)) { fprintf(stderr, "course pack: no course directory\n"); return 1; }
 	const int first = argc == 3 ? std::atoi(argv[2]) : 0, last = argc == 3 ? first + 1 : int(names.size());
 	if (first < 0 || last > int(names.size())) return 2;
 	bool ok = true;
 	for (int course = first; course < last; course++) {
 		ok &= race(loaded.regions, names, course, 0, 0);
-		if (!autopilot) ok &= race(loaded.regions, names, course, 1, 1);   // (the autopilot measures the dry lap only)
+		if (!autopilot && !arcade_set) ok &= race(loaded.regions, names, course, 1, 1);   // (the autopilot measures the dry lap only)
 	}
 	// the two mixed answers, on the first course the pack adds
-	if (argc == 2 && !autopilot) {
+	if (argc == 2 && !autopilot && !arcade_set) {
 		ok &= race(loaded.regions, names, 3, 0, 1);
 		ok &= race(loaded.regions, names, 3, 1, 0);
 	}

@@ -16,6 +16,7 @@
 #include "../../../src/rt/native.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -196,6 +197,12 @@ int main(int argc, char **argv)
 		for (auto &machine : machines) machine->run_frame();
 	for (int p = 0; p < 2; p++) {
 		if (!game::vr::set_coin_setting(*machines[p], game::vr::FREE_PLAY) || !game::vr::set_link_player(*machines[p], p + 1)) return 1;
+		// VR_TEST_RACE_TYPE=N (report 12.1 of docs/ROADMAP.md): the menu row Race type, which the program shares between the
+		// cabinets of a link (0 Normal, 1 Grand Prix)
+		if (const char *e = getenv("VR_TEST_RACE_TYPE")) {
+			game::vr::set_machine_setting(*machines[p], game::vr::machine_setting::race_type, atoi(e));   // (false also when the value is the same)
+			if (game::vr::machine_setting_value(*machines[p], game::vr::machine_setting::race_type) != atoi(e)) return 1;
+		}
 		machines[p]->reset();
 		runtimes[p].attach(machines[p]->cpu(), "vr-pack-link");
 		rec::reset_fallbacks();
@@ -205,6 +212,8 @@ int main(int argc, char **argv)
 	std::array<std::deque<std::array<uint32_t, 3>>, 2> sent;   // the last places that each cabinet sent
 	std::array<course_cells, 2> got{};
 	std::array<bool, 2> have{};
+	std::array<int, 2> stops_at_start{ -1, -1 };
+	std::array<float, 2> highest_factor{};
 	constexpr int START_AT = 1500;
 	bool ok = true;
 	for (int frame = 0; frame < START_AT + 6000 + race_frames && (racing[0] < race_frames || racing[1] < race_frames); frame++) {
@@ -251,6 +260,20 @@ int main(int argc, char **argv)
 			}
 			if (phase != 0x14) continue;
 			racing[p]++;
+			// VR_LOG_TYRES=N: each N race frames, the tyre wear of this cabinet's car (docs/OPTION-B.md, "Tyre wear"): the race
+			// type (501105), the pit stops left (+1BF), the wear count (+1C0) and the wear factor (+1C2, 1 is new tyres)
+			if (const char *e = getenv("VR_LOG_TYRES")) {
+				const uint32_t own = m.read32(0x501320);
+				if (own >= 0x400d00 && own < 0x400d00 + 16 * 0x280) {
+					const float factor = std::bit_cast<float>(m.read32(own + 0x1c2));
+					if (racing[p] == 1) stops_at_start[size_t(p)] = m.read8(own + 0x1bf);
+					highest_factor[size_t(p)] = std::max(highest_factor[size_t(p)], factor);
+					if (racing[p] % std::max(1, atoi(e)) == 0)
+						printf("cabinet %d: tyres at race frame %d: race type %u, data index %u, stops left %u, wear count %d, wear factor %.5f\n", p + 1,
+							racing[p], m.read8(0x501105), m.read8(0x501934), m.read8(own + 0x1bf),
+							int(int16_t(m.read8(own + 0x1c0) | m.read8(own + 0x1c1) << 8)), factor);
+				}
+			}
 			if (racing[p] == 60) { got[size_t(p)] = cells_of(m); have[size_t(p)] = true; }
 			// the car of the other player, as this cabinet has it, against the place that the other cabinet sent
 			const uint32_t car = m.read32(0x501324);
@@ -270,6 +293,8 @@ int main(int argc, char **argv)
 		runtimes[size_t(p)].activate();
 		printf("%s: %d race frames, the other car at a place that the other cabinet sent in %d frames, %zu interpreter calls\n", who, racing[p], replicated[p],
 			rec::fallback_count());
+		if (getenv("VR_LOG_TYRES"))
+			printf("%s: tyres: pit stops at the start %d, highest wear factor %.5f\n", who, stops_at_start[size_t(p)], highest_factor[size_t(p)]);
 		if (!(got[size_t(p)] == wanted)) { printf("%s: NOT the course that must win the vote\n", who); ok = false; }
 		if (rec::fallback_count() && strict) ok = false;
 		if (replicated[p] * 2 < racing[p]) { printf("%s: the other car is at a sent place in less than half of the race frames\n", who); ok = false; }

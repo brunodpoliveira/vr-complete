@@ -25,6 +25,9 @@ struct gameplay_state : game::gameplay_state
 	int race_clock = 0;
 	int race_laps = 0;           // the laps of the player's own race (report 11). 0: the arcade's 5. Another count: no time limit
 	uint32_t clock_held = 0;     // with no time limit: the clock value that the race started with
+	// Report 12.1: the race started with no pit stop for the player (a course with no pit entry), so its tyres do not wear
+	bool no_tyre_wear = false;
+	bool tyre_wear_checked = false;   // the count was read in this race
 	std::array<bool, 256> scenery_selected{};
 	std::array<uint32_t, 8> nearby_scenery{};   // camera's 5x5 cells, without directional culling
 	struct observed_car {
