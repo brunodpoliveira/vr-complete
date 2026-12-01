@@ -378,7 +378,9 @@ def course_source(data: bytes, name: str):
         for p in polygons:
             c = np.array(p.corners) * scale
             for k in range(1, len(c) - 1):
-                if abs(float(np.cross((c[k] - c[0])[[0, 2]], (c[k + 1] - c[0])[[0, 2]]))) > 1e-6:
+                # (the area in the ground plane, by hand: numpy 2.5 has no cross product of 2-dimensional vectors)
+                u, v = c[k] - c[0], c[k + 1] - c[0]
+                if abs(float(u[0] * v[2] - u[2] * v[0])) > 1e-6:
                     out.append((c[0], c[k], c[k + 1]))
                     road.append(p.surface in SURFACE_ROAD)
                     section.append(p.section)
