@@ -86,3 +86,41 @@ The custom pack does not need the Saturn disc or the PS2 disc. It has the arcade
 ## A sample
 
 `tools/vr/custom/sample_track.py OUT_FOLDER` writes a complete sample track: a road over low hills, with trees, three buildings and a ring of mountains. Its first corner is a right-hand corner, which shows that a model keeps its left and right in the game.
+
+## Real circuits
+
+`tools/vr/custom/real_track.py` makes three real circuits as custom tracks: Interlagos, Monaco and Suzuka. The line of each circuit comes from OpenStreetMap, and the heights come from the SRTM elevation model.
+
+1. Download the data (about 1 minute for each circuit):
+
+   ```
+   python3 tools/vr/custom/real_track.py fetch interlagos SOURCE_FOLDER
+   ```
+
+   Do this for `monaco` and `suzuka` too.
+
+2. Make the three track folders in your tracks folder:
+
+   ```
+   python3 tools/vr/custom/real_track.py all TRACKS_FOLDER SOURCE_FOLDER
+   ```
+
+Each track has the road of the real width, kerbs in the corners, verges, a barrier at the edge, stands, a pit building, buildings and trees. Monaco has walls at the edge of the road, a tunnel and the harbour. Suzuka crosses itself on a bridge.
+
+Two tracks have a scale in their `track.ini`:
+
+- Suzuka is larger than 1,900 metres. Its scale of 1.086 makes the lap 5,340 metres in the game.
+- Monaco is 1.6 times larger than the real circuit (scale 0.625). At its real size, the other drivers stopped in its hairpins for half of the race.
+
+| Track | Real lap | Lap in the game | Size in the game | Triangles |
+| --- | --- | --- | --- | --- |
+| INTERLAGOS | 4,301 m | 4,301 m | 1,466 by 1,850 m | 9,830 |
+| MONACO | 3,294 m | 5,271 m | 1,880 by 1,880 m | 8,005 |
+| SUZUKA | 5,798 m | 5,340 m | 1,880 by 1,702 m | 12,868 |
+
+Known limits:
+
+- The laps are longer than the laps of the arcade courses, and the race clock of the arcade game is too short for them. The race ends in the first or second lap. Set the row **Race clock** to **No time limit** to drive the full race.
+- Monaco and Suzuka have the host `acropolis`. In a test, four large tracks with this host fitted in one pack, and five did not. When the builder stops with "no free run of N bytes in bank 5", give some tracks another host.
+
+The tracks contain map data from OpenStreetMap: © OpenStreetMap contributors, under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright. The heights are SRTM GL1 data of NASA and USGS, in the public domain. When you share a track folder, keep the attribution line in its files. `NOTICE.md` has the details.

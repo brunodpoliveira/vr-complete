@@ -17,6 +17,19 @@ A package has the file `LICENSES.txt` with all these notices. `tools/release/lic
 
 This repository and its packages have no game program, no ROM data and no disc data. The player gives their own copies. This project has no connection to Sega.
 
+## Map data of the real circuits
+
+The script `tools/vr/custom/real_track.py` makes custom tracks of real circuits (Interlagos, Monaco and Suzuka) from open data. The repository has the script only, not the data. The script downloads the data, and a track folder that it makes contains data from these sources:
+
+| Data | Source | License | Attribution |
+| --- | --- | --- | --- |
+| The line, the width and the bridges and tunnels of each circuit | [OpenStreetMap](https://www.openstreetmap.org), through the Overpass API | [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | Map data © OpenStreetMap contributors, https://www.openstreetmap.org/copyright |
+| The heights of the road and of the land | SRTM GL1 (NASA and USGS), through the [OpenTopoData](https://www.opentopodata.org) API | Public domain | None necessary. The track files name it. |
+
+A track folder is a produced work of the OpenStreetMap database. When you share a track folder, keep the attribution line in its files (`track.ini`, `track.obj`, `track.mtl` and `line.txt` have it). The file `line.txt` holds the line of the circuit as points. If you share it apart from the model, share it under the ODbL 1.0.
+
+The names of the tracks are the names of the places: a district of São Paulo, a country and a city. They do not use the name of a race or of a company.
+
 ## The license of the changes and the new files of this project
 
 MIT License
