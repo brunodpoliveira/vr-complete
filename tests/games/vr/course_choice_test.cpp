@@ -223,6 +223,17 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				ok = false;
 			}
 		}
+		if (const char *at = getenv("VR_LOG_BOARDS"); at && m.work_ram()[0x1138] == 0x14 && racing == atoi(at)) {
+			// VR_LOG_BOARDS=N (a study, D7 of docs/ROADMAP.md): on race frame N, each scenery record of a breakable board
+			// (handler FFCC7D), which the extended draw distance draws from its saved pose: its cell and its position.
+			auto number = [&](uint32_t a) { return std::bit_cast<float>(m.read32(a)); };
+			const uint32_t end = m.read32(0x501368);
+			for (uint32_t record = 0x407900; record < end && record < 0x410000; record += 0x80)
+				if (m.read32(record + 0xa) == 0xffcc7d)
+					fprintf(stderr, "board %06x: cell %u, x %.1f y %.1f z %.1f, height %.1f, local height %.1f\n", record, m.read16(record + 0x34),
+						number(record + 0x1e), number(record + 0x22), number(record + 0x26), number(record + 0x5e), number(record + 0x67)),
+					[&] { if (!getenv("VR_LOG_BOARD_BYTES")) return; fprintf(stderr, "  bytes"); for (uint32_t i = 0; i < 0x80; i += 4) fprintf(stderr, " %08x", m.read32(record + i)); fprintf(stderr, "\n"); }();
+		}
 		if (ram_dump && m.work_ram()[0x1138] == 0x14 && racing % 20 == 0 && racing >= 200 && racing < 1000) {
 			// VR_RAM_DUMP=folder (a study): the work RAM and the battery RAM on each 20th race frame from 200 to 980
 			const std::string path = std::string(ram_dump) + "/ram-" + std::to_string(racing) + ".bin";

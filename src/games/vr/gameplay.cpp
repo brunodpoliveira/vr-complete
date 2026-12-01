@@ -226,6 +226,10 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	}
 	for (uint32_t record = 0x407900; record < end; record += 0x80) {
 		if (machine.read32(record + 0xa) != 0xffcc7d) continue;
+		// vr-complete (docs/ROADMAP.md, D7 and report 19): only an active record (bit 31 of its first word, as the far
+		// cars below). A course of a pack has the host course's board records, not active: drawn from their saved
+		// poses, the host's arrow boards floated in the air over Highland.
+		if (!(machine.read32(record) & 0x80000000)) continue;
 		const uint32_t cell = machine.read16(record + 0x34);
 		if (cell >= 256) {
 			fprintf(stderr, "VR draw distance: invalid breakable board cell %u\n", cell);
