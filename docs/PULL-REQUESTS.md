@@ -3,7 +3,23 @@
 Read "The short list" at the end first. Then decide the open point of each candidate.
 
 This is a research note of 2026-11-30 for the project owner. It answers his report 8 in `docs/ROADMAP.md`.
-Nothing was sent: no pull request, no issue, no comment. Each step to another project needs his word first.
+When this note was made, nothing was sent. The section "What went out" lists what went out after it. Each step to another project needs his word first.
+
+## What went out (2026-11-30)
+
+The project owner approved each text before it went out.
+
+| Item | Where | State |
+| --- | --- | --- |
+| E1: `assign_colours` keeps the nearest palette entry of each colour | [ppeltriaux/virtua-racing-extended, pull request 9](https://github.com/ppeltriaux/virtua-racing-extended/pull/9) | Open |
+| R1: the job count of the Windows package script on Linux | [svera/model1-recomps, pull request 60](https://github.com/svera/model1-recomps/pull/60) | Open |
+| A hello message to the author of the runtime, with the question for R2 | [A comment in issue 44 of svera/model1-recomps](https://github.com/svera/model1-recomps/issues/44#issuecomment-7298764555) | Posted |
+| A hello message to the author of the builder | [A comment in issue 2 of ppeltriaux/virtua-racing-extended](https://github.com/ppeltriaux/virtua-racing-extended/issues/2#issuecomment-7298765005) | Posted |
+| R2: the course cursor for an Extended wheel | Not sent | It waits for the answer of the author of the runtime |
+
+- The two branches are in two forks of the project owner: `brunodpoliveira/virtua-racing-extended` and `brunodpoliveira/model1-recomps`.
+- Each commit has the noreply address of his GitHub account, and a `Co-Authored-By` line for the AI coding assistant.
+- Each text says that the work was made with an AI coding assistant.
 
 ## Words
 
