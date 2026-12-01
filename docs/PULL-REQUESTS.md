@@ -17,6 +17,7 @@ The project owner approved each text before it went out.
 | A hello message to the author of the builder | [A comment in issue 2 of ppeltriaux/virtua-racing-extended](https://github.com/ppeltriaux/virtua-racing-extended/issues/2#issuecomment-7298765005) | Posted |
 | R2: the course cursor for an Extended wheel | [svera/model1-recomps, pull request 64](https://github.com/svera/model1-recomps/pull/64), on the branch `vr-extended` | Merged 2026-12-01 into `vr-extended` |
 | R3: the game RAM stays the same with Full draw distance (`vr_gameplay_test` failed in `rom_draw_distance` on every PC) | [svera/model1-recomps, pull request 67](https://github.com/svera/model1-recomps/pull/67), on the branch `vr-draw-distance-ram` | Open. Sent 2026-12-01 with his word ("Write the PR"). It reverses the design of 94a8e0f: far props are drawn from saved state and do not move |
+| R4 (held): the RAM code check compares work RAM in place | Branch `vr-extended-rain-speed` (e134ceb) in the local clone of the runtime, not pushed | Held 2026-12-01. On upstream it gives no gain today: its VR map has no RAM code range. It goes out with a later pull request that loads the Extended sets with rain (v0.4 and later) |
 
 - The two branches are in two forks of the project owner: `brunodpoliveira/virtua-racing-extended` and `brunodpoliveira/model1-recomps`.
 - Each commit has the noreply address of his GitHub account, and a `Co-Authored-By` line for the AI coding assistant.
