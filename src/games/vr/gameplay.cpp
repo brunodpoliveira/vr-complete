@@ -66,6 +66,7 @@ uint32_t rival_table(model1 &machine, const gameplay_state &state, uint32_t k)
 	return machine.read32(table) ? table : 0;
 }
 constexpr uint32_t SCENERY_READY_PC = 0xff7dc5;
+constexpr uint32_t TYRE_WEAR_PRODUCT = 0xfe907c;   // FE901E's `in.w [R23], R0`: the wear count times its rate, a float
 // Car 0's rank index (record 0x400d00 + 0x123). The boot code clears battery RAM and the first
 // attract race (the medium course) leaves it alone; the next attract race sets it to 15 and every
 // later medium-course race starts from that. SEGA AGES Virtua Racing shows that race from the start.
@@ -341,6 +342,17 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		}
 		const uint8_t phase = machine.work_ram()[0x1138];
 		const bool own_race = state->standalone_car_color && (phase == 0x12 || phase == 0x14) && machine.read8(0x40dc8c) == 0;
+		// OPTION-B: the tyre wear of the Grand Prix mode (report 12.1; docs/OPTION-B.md, "Tyre wear"). The race start (FE8BD8, or
+		// the pack's `pitstops` routine at that address) gives the player's car its pit stops (+1BF). In a Grand Prix that count
+		// is 0 only when the course has no pit entry (the arcade's Bay Bridge, an entry of a pack with no pit quad). The count is
+		// read on the grid, before a stop can use one. A C++ FE901E could read the pit quad of the course itself.
+		if (phase == 0x12 || (phase == 0x14 && !state->tyre_wear_checked)) {
+			const uint32_t player = machine.read32(0x501320);
+			if (player >= 0x400d00 && player <= 0x403280 && !((player - 0x400d00) % 0x280)) {
+				state->no_tyre_wear = machine.read8(player + 0x1bf) == 0;
+				state->tyre_wear_checked = true;
+			}
+		} else if (phase != 0x14) state->no_tyre_wear = state->tyre_wear_checked = false;
 		// The rules of the player's own race (reports 9 and 11): the laps, and a clock that stands still. A race with
 		// another count of laps than the arcade's 5 has no time limit: the time tables of the game are for 5 laps.
 		{
@@ -445,6 +457,12 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			machine.cpu().pc() == 0xff8500 && machine.read32(machine.cpu().reg(31)) == 0xfefb46;
 	};
 	callbacks.copro_result = [&machine, state](uint32_t pc, uint32_t value) {
+		// OPTION-B: FE901E, the tyre wear of the player's car in a Grand Prix (report 12.1). FE907C reads the TGP's product of the
+		// wear count (+1C0) and its rate. The game adds 1 to it (at most 0.4) and stores the wear factor +1C2, which multiplies a
+		// load term of the grip (FEB42D). On a course with no pit stop the product is 0, so the factor stays 1 (new tyres).
+		// VR_TYRE_WEAR_ARCADE=1 (a study): the arcade's wear on each course.
+		static const bool arcade_wear = getenv("VR_TYRE_WEAR_ARCADE") != nullptr;
+		if (pc == TYRE_WEAR_PRODUCT && state->no_tyre_wear && !arcade_wear) return 0u;   // (0.0f)
 		// Full-distance props must retain the arcade's collision visibility.
 		if ((state->extended_draw_distance || machine.rear_view()) &&
 			(pc == 0xffb19d || pc == 0xffb1bd || pc == 0xffb797 || pc == 0xffaaed ||
