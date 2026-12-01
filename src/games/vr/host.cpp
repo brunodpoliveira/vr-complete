@@ -408,13 +408,14 @@ private:
 					apply_course_choice();
 					ctx->settings_changed();
 				} });
-			// The championship (docs/ROADMAP.md, M8). The lock rule: only the pack with all courses has it.
-			if (current_pack == "unified" && !cups(courses).empty())
+			// The championship (docs/ROADMAP.md, M8). The lock rule: only the pack with all courses has it, and the custom
+			// pack when it has the cars (batch 8: its build had both discs).
+			if (modes_open() && !cups(courses).empty())
 				items.push_back({ "Championship", "A cup is a list of courses. Each race gives points to the 16 drivers by their places. "
 					"The cup continues when you start the program again.",
 					[this] { return cup_summary(); }, {}, [this] { ctx->push_page(championship_page()); } });
 			// RELODY (docs/ROADMAP.md, M9), under the same lock rule.
-			if (current_pack == "unified")
+			if (modes_open())
 				items.push_back({ "RELODY", "Racers Like Or Dislike You. The other drivers get an opinion of you from how you race them: a clean "
 					"pass and a fair fight make friends, a hit makes enemies. A hostile driver defends and attacks harder. A friendly driver lets you pass.",
 					[this] { return std::string(relody_on ? "On" : "Off"); }, {}, [this] { ctx->push_page(relody_page()); } });
@@ -721,6 +722,9 @@ private:
 	// One course list for every built pack (docs/ROADMAP.md, M6a). A course of another pack makes
 	// the program start again with that pack when the menu closes, and then start the race itself.
 	std::string current_pack;                                                    // "arcade", or this run's pack
+	// The lock rule (docs/ROADMAP.md): the championship and RELODY in the pack with all courses, and in the custom pack when
+	// it has the cars (batch 8: its build had both discs).
+	bool modes_open() const { return current_pack == "unified" || (current_pack == "custom" && !cars.empty()); }
 	std::vector<std::pair<std::string, std::vector<std::string>>> catalog;       // every built pack and its courses
 	std::string pending_pack;              // the pack the chosen course needs (empty: this run's)
 	bool autostart = false;                // saved for the next start: press Start once the game shows its demo
@@ -740,7 +744,8 @@ private:
 	}
 	static const char *pack_words(const std::string &pack)
 	{
-		return pack == "unified" ? "all courses" : pack == "saturn" ? "the Saturn courses" : pack == "ps2" ? "the PS2 courses" : "the arcade courses";
+		return pack == "unified" ? "all courses" : pack == "saturn" ? "the Saturn courses" : pack == "ps2" ? "the PS2 courses" :
+			pack == "custom" ? "the custom tracks" : "the arcade courses";
 	}
 	void apply_course_choice()
 	{
@@ -772,7 +777,7 @@ private:
 	// The course of the cup's next race; none when no cup runs here or the cup is complete.
 	std::optional<std::string> cup_race_next() const
 	{
-		if (current_pack != "unified") return std::nullopt;
+		if (!modes_open()) return std::nullopt;
 		const auto c = running_cup();
 		if (!c || cup_state.race >= int(c->courses.size())) return std::nullopt;
 		return c->courses[size_t(cup_state.race)];
@@ -933,14 +938,14 @@ private:
 	std::array<int, RELODY_DRIVERS> relody_line_note = [] { std::array<int, RELODY_DRIVERS> a; a.fill(-100000); return a; }();
 	void relody_frame(uint8_t phase)
 	{
-		const bool race = relody_on && phase == 0x14 && current_pack == "unified" && ctx->machine.read8(0x40dc8c) == 0;
+		const bool race = relody_on && phase == 0x14 && modes_open() && ctx->machine.read8(0x40dc8c) == 0;
 		if (phase == 0x12) { relody_watch.reset(); relody_pace_now.reset(); }
 		// Batch 9: with Other cars "Your car", each driver races at the top speed share of the player's car, through the
 		// pace code of RELODY (one writer of the performance numbers). With RELODY off: neutral opinions, no line changes.
 		const float share = rival_cars == 2 ? player_car_speed_share(ctx->machine) : 1.0f;
 		relody_pace_now.extra = share;
 		relody_pace_now.lines = relody_on;
-		if (!race && share != 1.0f && phase == 0x14 && current_pack == "unified" && ctx->machine.read8(0x40dc8c) == 0) {
+		if (!race && share != 1.0f && phase == 0x14 && modes_open() && ctx->machine.read8(0x40dc8c) == 0) {
 			static const relody_opinions neutral{};
 			relody_pace_now.frame(ctx->machine, neutral);
 			if (!rival_share_told) fprintf(stderr, "Other cars: your car, at %.2f of the arcade speed\n", share);

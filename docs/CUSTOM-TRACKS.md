@@ -81,7 +81,7 @@ This is the way without the program, for a test.
 
 3. The builder stops with a message when a track cannot be a course. The message names the file and says what to change.
 
-The custom pack does not need the Saturn disc or the PS2 disc. It has the arcade car only in this version.
+The custom pack does not need the Saturn disc or the PS2 disc. With `--ps2` and `--saturn` (and `--deluxe` for the 32X ROM), it also gets the cars of the pack with all courses. The program gives the discs by itself when it has both disc packs. Then the custom pack also has the championship, with a Custom Cup of its tracks, and RELODY.
 
 ## A sample
 

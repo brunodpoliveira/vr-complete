@@ -31,6 +31,14 @@ std::vector<cup> cups(const std::vector<std::string> &pack_courses)
 				return std::find(pack_courses.begin(), pack_courses.end(), name) != pack_courses.end();
 			}))
 			out.push_back(c);
+	// batch 8 of docs/ROADMAP.md: the courses of the pack that are in no cup above (the custom tracks of the custom pack)
+	std::vector<std::string> others;
+	for (const std::string &name : pack_courses)
+		if (std::none_of(ALL_CUPS.begin(), ALL_CUPS.end(), [&](const cup &c) {
+				return std::find(c.courses.begin(), c.courses.end(), name) != c.courses.end();
+			}))
+			others.push_back(name);
+	if (others.size() >= 2) out.push_back({ "Custom Cup", others });
 	if (pack_courses.size() >= GRAND_COURSES) out.push_back({ "Grand Championship", pack_courses });
 	return out;
 }

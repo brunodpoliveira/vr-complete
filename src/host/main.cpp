@@ -852,6 +852,8 @@ inline constexpr const char *UNIFIED = "unified";
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
 inline constexpr int UNIFIED_VERSION = 5;
+// The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack)
+inline constexpr int CUSTOM_VERSION = 2;
 inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // the packs there are, in the order the game tries them
 // The custom pack (docs/ROADMAP.md, M11): the arcade courses and the player's own tracks, built from the folders in
@@ -980,7 +982,14 @@ bool custom_wanted(const std::string &data)
 	fs::file_time_type newest = fs::file_time_type::min();   // (an empty file time is not the earliest one)
 	if (!custom_tracks(data, &newest)) return false;
 	const fs::path pack = fs::path(data) / "packs" / CUSTOM / "vr.zip";
-	return !fs::is_regular_file(pack, ec) || newest > fs::last_write_time(pack, ec);
+	if (!fs::is_regular_file(pack, ec) || newest > fs::last_write_time(pack, ec)) return true;
+	// batch 8: a pack from before the cars, or without cars while the discs are there now
+	std::ifstream in(fs::path(data) / "packs" / CUSTOM / VERSION_FILE);
+	int version = 1;
+	std::string with;
+	if (!(in >> version) || version < CUSTOM_VERSION) return true;
+	in >> with;
+	return with != "cars" && all_built(data) && !disc_of(data, "saturn").empty() && !disc_of(data, "ps2").empty();
 }
 
 bool unified_wanted(const std::string &data, const std::string &roms = "")
@@ -1049,6 +1058,7 @@ struct job
 	std::filesystem::path pack, work, log;
 	uint64_t started = 0;                    // SDL_GetTicks
 	bool deluxe = false;                     // the unified pack: the build has the 32X ROM
+	bool cars = false;                       // the custom pack: the build has the discs, so the cars (batch 8)
 	bool running() const { return process != nullptr; }
 	int minutes() const { return int((SDL_GetTicks() - started) / 60000); }
 };
@@ -1171,7 +1181,18 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 		else SDL_unsetenv_unsafe("VR_DELUXE_ROM");
 		words.insert(words.end(), { "--pack", UNIFIED, "--saturn", disc, "--ps2", ps2_disc });
 	}
-	else if (custom) words.insert(words.end(), { "--pack", CUSTOM, "--custom", disc });
+	else if (custom) {
+		words.insert(words.end(), { "--pack", CUSTOM, "--custom", disc });
+		// batch 8: the cars, when both disc packs are there (the lock rule) and the discs are where they were
+		const std::string saturn_disc = disc_of(data, "saturn"), ps2_cars_disc = disc_of(data, "ps2");
+		j.cars = all_built(data) && !saturn_disc.empty() && !ps2_cars_disc.empty();
+		if (j.cars) {
+			words.insert(words.end(), { "--saturn", saturn_disc, "--ps2", ps2_cars_disc });
+			const std::string deluxe = deluxe_rom(roms);
+			if (!deluxe.empty()) SDL_setenv_unsafe("VR_DELUXE_ROM", deluxe.c_str(), 1);
+			else SDL_unsetenv_unsafe("VR_DELUXE_ROM");
+		}
+	}
 	else if (ps2) words.insert(words.end(), { "--pack", "ps2", "--ps2", disc });
 	else words.insert(words.end(), { "--saturn", disc });
 	words.insert(words.end(), { "--roms", roms, "--out", j.work.string() });
@@ -1236,6 +1257,10 @@ int poll(job &j, bool wait, std::string &error)
 	if (j.name == UNIFIED) {
 		std::ofstream out(j.pack / VERSION_FILE);
 		out << UNIFIED_VERSION << (j.deluxe ? " 32x" : "") << "\n";
+	}
+	if (j.name == CUSTOM) {
+		std::ofstream out(j.pack / VERSION_FILE);
+		out << CUSTOM_VERSION << (j.cars ? " cars" : "") << "\n";
 	}
 	fprintf(stderr, "course pack %s: built in %s (%d minutes)\n", j.name.c_str(), j.pack.string().c_str(), j.minutes());
 	return 0;

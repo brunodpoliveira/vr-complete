@@ -298,7 +298,7 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                         deluxe = deluxe32x.load(os.environ["VR_DELUXE_ROM"])
                     except (OSError, deluxe32x.DeluxeError) as e:
                         print(f"note: the 32X ROM is not used: {e}")
-                patched, car_lines = cars.install_cars(patched, Ps2Disc(ps2), _disc(saturn) if saturn is not None else None, deluxe)
+                patched, car_lines = cars.install_cars(patched, Ps2Disc(ps2) if ps2 else None, _disc(saturn) if saturn is not None else None, deluxe)
             if plan.link_vote:                                       # vr-complete (M10): a linked race votes for the set's entries
                 from vrtools.arcade import linkvote
                 patched, vote_line = linkvote.install_link_vote(patched)
@@ -365,6 +365,8 @@ def _paths(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple[P
                if v is None]
     if missing:
         parser.error("missing " + ", ".join(missing))
+    if getattr(args, "pack", "saturn") == "custom" and args.saturn:   # vr-complete (batch 8): the Saturn disc for the cars only
+        return Path(roms).resolve(), Path(args.saturn).resolve(), Path(out).resolve()
     return (Path(roms).resolve(), Path(saturn).resolve() if saturn is not None and not ps2 else None,
             Path(out).resolve())   # MAME runs in a work directory: a relative rompath would not resolve
 
@@ -417,6 +419,10 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--pack custom needs --custom FOLDER, the folder with the custom tracks")
         try:
             packs.PACKS["custom"] = packs.custom_pack(args.custom)
+            # vr-complete (batch 8): with a disc or the 32X ROM, the custom pack gets the cars of the pack with all courses
+            if getattr(args, "ps2", None) or getattr(args, "saturn", None) or os.environ.get("VR_DELUXE_ROM"):
+                from dataclasses import replace
+                packs.PACKS["custom"] = replace(packs.PACKS["custom"], cars=True)
         except packs.PackError as e:
             print(f"build failed: {e}")                         # (as each other reason of a build that cannot start)
             return 2

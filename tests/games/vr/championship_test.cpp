@@ -24,6 +24,14 @@ int main()
 	fifteen.push_back("SAND PARK");
 	CHECK(cups(fifteen).size() == 5 && cups(fifteen)[3].name == "32X Cup" && cups(fifteen)[4].courses.size() == 15);
 	CHECK(cups({}).empty());
+	// batch 8: the custom pack's tracks make the Custom Cup; one custom track is not a cup
+	std::vector<std::string> custom = arcade;
+	custom.push_back("INTERLAGOS"); custom.push_back("MONACO"); custom.push_back("SUZUKA");
+	CHECK(cups(custom).size() == 2 && cups(custom)[1].name == "Custom Cup" && cups(custom)[1].courses.size() == 3 &&
+		cups(custom)[1].courses[0] == "INTERLAGOS");
+	std::vector<std::string> one = arcade;
+	one.push_back("LONG RING");
+	CHECK(cups(one).size() == 1);
 
 	championship c;
 	CHECK(!c.running() && c.text().empty());
