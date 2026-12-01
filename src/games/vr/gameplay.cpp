@@ -526,9 +526,25 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			// A car of the pack's directory with no table of wheel places has its wheels in its
 			// own model: the arcade's wheel objects, which the game's code puts where the arcade
 			// car has them, are not drawn.
-			if (!machine.read32(CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(state->car - 1) + 40))
+			const uint32_t entry = CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(state->car - 1);
+			if (!machine.read32(entry + 40))
 				for (const uint32_t wheel : { 0x128794u, 0x128975u, 0x128b56u, 0x128d37u, 0x12a822u })
 					if (polygon == wheel) effect.hidden = true;
+			// The cockpit view (camera 1; report 16 of docs/ROADMAP.md): its camera stands where the arcade F-1 has it. With a
+			// car of the directory, the arcade's wheel objects (at the car's own wheel places) and the cockpit object that
+			// the builder makes from the car's body stood large and dark in front of the driver. Both are not drawn there:
+			// the view shows the road and the arcade's dashboard. VR_COCKPIT_HIDE (a study) gives other parts to hide: 1 the
+			// wheel objects, 2 the body, 4 the cockpit object, 0 none (the view of before).
+			static const int cockpit_hide = getenv("VR_COCKPIT_HIDE") ? atoi(getenv("VR_COCKPIT_HIDE")) : 5;
+			if (cockpit_hide && (machine.read8(0x501d02) & 3) == 1) {
+				if (cockpit_hide & 1)
+					for (const uint32_t wheel : { 0x128794u, 0x128975u, 0x128b56u, 0x128d37u, 0x12a822u })
+						if (polygon == wheel) effect.hidden = true;
+				if ((cockpit_hide & 2) && polygon == machine.read32(machine.read32(entry + 16)))
+					effect.hidden = true;
+				if ((cockpit_hide & 4) && polygon == machine.read32(machine.read32(entry + 16 + 8)))
+					effect.hidden = true;
+			}
 			return effect;
 		}
 		const uint32_t color = machine.read8(0x40dca2);
