@@ -72,6 +72,8 @@ public:
 	uint8_t *flags_ptr() { return &m_flags.CY; }
 	const uint8_t *irq_line_ptr() const { return &m_irq_line; }
 	uint8_t data_read8(uint32_t a) { return m_program->read_byte(a); }
+	// The program space's plain RAM at [a, a + len), or nullptr (v60_bus::direct)
+	const uint8_t *data_direct(uint32_t a, uint32_t len) { return m_program->io ? nullptr : m_program->bus.direct(a & 0xffffff, len); }
 	// Takes a pending interrupt if the line is up and PSW.IE allows; true if one was entered.
 	bool service_irq() { m_irq_taken = false; if (m_irq_line != CLEAR_LINE) v60_try_irq(); return m_irq_taken; }
 	bool irq_line_up() const { return m_irq_line != CLEAR_LINE; }

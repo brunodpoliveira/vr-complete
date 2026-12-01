@@ -449,6 +449,12 @@ public:
 	void write16(uint32_t a, uint16_t v) override;
 	uint32_t read32(uint32_t a) override;
 	void write32(uint32_t a, uint32_t v) override;
+	// The work RAM (500000-53ffff, little-endian bytes as the bus reads them): the raw bytes, which the RAM code
+	// check of the recompiler compares (the gameplay read hooks change data reads of some PCs, not code)
+	const uint8_t *direct(uint32_t a, uint32_t len) override
+	{
+		return a >= 0x500000 && len <= 0x40000 && a - 0x500000 <= 0x40000 - len ? &m_ram_b[a - 0x500000] : nullptr;
+	}
 	uint8_t io_read8(uint32_t a) override { return uint8_t(io_read16(a & ~1) >> ((a & 1) * 8)); }
 	void io_write8(uint32_t a, uint8_t v) override { io_write16(a & ~1, v); }
 	uint16_t io_read16(uint32_t a) override;

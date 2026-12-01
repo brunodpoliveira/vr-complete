@@ -2,6 +2,7 @@
 #include "../../third_party/sljit/sljitLir.h"
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <regex>
 #include <unordered_map>
 
@@ -27,8 +28,16 @@ struct native_fn
 		if (bytes.empty()) return true;
 		const auto it = lengths.find(address);
 		if (it == lengths.end()) return false;
-		for (uint32_t i = 0; i < it->second; i++)
-			if (cpu->data_read8(address + i) != bytes[address + i - range.first]) return false;
+		return same(address, it->second);
+	}
+	// The instruction at `address` (`len` bytes) is still the compiled one. Plain RAM is compared in place
+	// (vr-complete: each instruction of RAM code runs this check, so a read through the bus for each byte cost much)
+	bool same(uint32_t address, uint32_t len) const
+	{
+		const uint8_t *want = &bytes[address - range.first];
+		if (const uint8_t *live = cpu->data_direct(address, len)) return std::memcmp(live, want, len) == 0;
+		for (uint32_t i = 0; i < len; i++)
+			if (cpu->data_read8(address + i) != want[i]) return false;
 		return true;
 	}
 };
@@ -72,10 +81,11 @@ sljit_uw SLJIT_FUNC rt_dispatch(sljit_uw fn)
 	return it == m.end() ? 0 : it->second;
 }
 
-sljit_u32 SLJIT_FUNC rt_current(sljit_uw fn, sljit_uw address)
+// `at`: the instruction's address in bits 0-23 and its length above them (gen::build)
+sljit_u32 SLJIT_FUNC rt_current(sljit_uw fn, sljit_uw at)
 {
 	const auto &f = *reinterpret_cast<const native_fn *>(fn);
-	if (f.current(uint32_t(address))) return 1;
+	if (f.same(uint32_t(at & 0xffffff), uint32_t(at >> 24))) return 1;
 	f.overlays->stale_instructions++;
 	return 0;
 }
@@ -249,7 +259,7 @@ struct gen
 					return false;
 				}
 				out.lengths[a] = in.len;
-				call2((void *)rt_current, SLJIT_ARGS2(32, W, W), sljit_sw(&out), a);
+				call2((void *)rt_current, SLJIT_ARGS2(32, W, W), sljit_sw(&out), sljit_sw(a | (in.len << 24)));
 				to_dispatch.push_back(sljit_emit_cmp(c, SLJIT_EQUAL | SLJIT_32, SLJIT_R0, 0, SLJIT_IMM, 0));
 			}
 			if (in.kind == insn_kind::bad) {
@@ -335,14 +345,25 @@ bool native_program::resolve(uint32_t address)
 		return address >= r.first && address < r.last;
 	});
 	if (range == ram.end()) return false;
-	std::vector<uint8_t> bytes(range->last - range->first);
-	for (uint32_t a = range->first; a < range->last; a++) bytes[a - range->first] = cpu->data_read8(a);
+	// Each call into RAM code compares the whole range with each compiled copy. Plain RAM is compared in place
+	// (vr-complete: a 32 KB range read byte by byte through the bus took most of a frame's time on the courses of
+	// a pack in rain, which call RAM code about 18 times a frame); other memory is read through the bus as before.
+	const uint32_t size = range->last - range->first;
+	std::vector<uint8_t> read;
+	const uint8_t *live = cpu->data_direct(range->first, size);
+	if (!live) {
+		read.resize(size);
+		for (uint32_t a = range->first; a < range->last; a++) read[a - range->first] = cpu->data_read8(a);
+		live = read.data();
+	}
 	for (const auto &f : functions)
-		if (f->entry == address && f->range.first == range->first && f->bytes == bytes) {
+		if (f->entry == address && f->range.first == range->first && f->bytes.size() == size &&
+			std::equal(f->bytes.begin(), f->bytes.end(), live)) {
 			overlays->cache_hits++;
 			reinterpret_cast<void (*)(v60_device &)>(f->code)(*cpu);
 			return true;
 		}
+	std::vector<uint8_t> bytes(live, live + size);
 	std::copy(bytes.begin(), bytes.end(), mem.begin() + range->first);
 	hints h;
 	h.entries.insert(address);

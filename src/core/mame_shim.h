@@ -63,6 +63,9 @@ struct v60_bus
 	virtual void io_write16(uint32_t a, uint16_t v) {}
 	virtual uint32_t io_read32(uint32_t a) { return 0xffffffff; }
 	virtual void io_write32(uint32_t a, uint32_t v) {}
+	// The bytes of [a, a + len) when they are plain RAM in the bus's byte order (read8(a + i) == p[i], with no
+	// read side effects), else nullptr. The recompiler compares RAM code with it (rec::native_program::resolve).
+	virtual const uint8_t *direct(uint32_t a, uint32_t len) { return nullptr; }
 };
 
 // MAME's address_space calls, forwarded to the bus.
