@@ -261,7 +261,7 @@ The result with the correction (pack `mc-e`):
 | The length of the grid of 40 cars | 320 to 600 m (the arcade's 16 cars: 120 to 250 m) |
 | Cars slow at frame 200 | 0, except 1 on Bay Bridge in reverse |
 
-The two exceptions are a rule of the arcade: on Big Forest and on Alpine in the normal direction, the game puts the other cars behind the start line, by their numbers (FE8C63: the road point E3 - (count - car number) x 3), and the player near the front. With 16 cars the player starts 8th on Big Forest. With 40 cars the player is about 10th at frame 200. This study keeps the rule of the arcade. To start the player last on these two courses too is a question for the project owner.
+The two exceptions are a rule of the arcade: on Big Forest and on Alpine in the normal direction, the game puts the other cars behind the start line, by their numbers (FE8C63: the road point E3 - (count - car number) x 3), and the player near the front. With 16 cars the player starts 8th on Big Forest. With 40 cars the player is about 10th at frame 200. This study keeps the rule of the arcade. His answer of 2026-12-02: "Keep arcade rule".
 
 ## Step 5: the drive of the project owner (a guide)
 
