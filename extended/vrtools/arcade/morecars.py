@@ -16,6 +16,12 @@ Step 2: the count cells 501114 and 501118 decide how many cars the phases turn o
 writes 16 and 15 there (FE110F, FE1118). This patch calls a routine in their place, which takes the count from COUNT_CELL
 (the program writes the Cars setting there, 16 to 40) and writes it and the count less one. A linked race starts on
 another path (FE115F, FE118D) and keeps 16 cars.
+
+Step 3: the tables of 16 cars. A car's number (its id byte, +4) indexes them. Cars 16 to 39 keep the numbers of the object
+table: the start order loop (FE45D1) gives numbers to 16 cars only. The car setup (FE8AB0) takes the record of car
+1 + (n - 16) mod 15 of the course's car table for car n (its models, line and pace), and (FE8ADB) moves its start point
+16 road points ahead (32 for the cars from 31). The pass sound (FEA57C, FEA6A5) reads a table of 40 entries. The five
+tests of the bit of a car that a person drives (40D833, a 32-bit word) give "no" for the numbers 32 to 39.
 """
 from __future__ import annotations
 
@@ -46,7 +52,69 @@ COUNT_SITE = 0xFE110F                   # mov.b #10, 501114 and mov.b #F, 501118
 COUNT_SITE_BYTES = bytes.fromhex("0980f410f314115000" "0980eff318115000")   # 9 + 8 bytes, to FE1120
 COUNT_CELL = 0x411F80                   # the runtime's battery RAM: the Cars setting (a byte), from src/games/vr/gameplay.cpp.
                                         # Free: the link vote ends at 0x411f7c, the cars' cells start at 0x411fbc
-COUNT_CODE, COUNT_CODE_BYTES = 0x32A000, 0x100      # the routine: program ROM, after the table's block
+COUNT_CODE, COUNT_CODE_BYTES = 0x32A000, 0x400      # the routines and the sound table: program ROM, after the table's block
+ORDER_SITE, ORDER_SITE_BYTES = 0xFE45D1, bytes.fromhex("2d2af243cb51ff")              # mov.w 501114[PC], R10
+RECORD_SITE, RECORD_SITE_BYTES = 0xFE8AB0, bytes.fromhex("0d2019048520f420000000844a60")   # movz.bw 4[R25], R0; mul.w #20, R0; add.w R10, R0
+START_SITE, START_SITE_BYTES = 0xFE8ADB, bytes.fromhex("2d2100181b0139a600")        # mov.w 18[R0], R1; mov.h R1, A6[R25]
+SOUND_TABLE = 0xFEA7F0                                  # a pass sound for each car number: 16 halfwords
+SOUND_SITES = (0xFEA57C, 0xFEA6A5)                      # mov.h FEA7F0[PC](R0), R0: 1b60c0f2 and a 32-bit displacement
+DRIVER_BITS = 0x40D833                                  # a bit for each car that a person drives
+DRIVER_SITES = (0xFE19EC, 0xFE8D48, 0xFEA949, 0xFEADE7, 0xFEAF31)     # test1 R0, 40D833[PC]
+EXTRA_SHIFT = 16                                        # the start points of cars 16 to 39: this many road points ahead
+
+
+def record_routine(base: int) -> bytes:
+    """R0 = the car table record of the car in R25 (R10 = the table): car n, or car 1 + (n - 16) mod 15 from car 16."""
+    b = Block(base)
+    b.emit("movz.bw disp[reg],reg", 4, "r25", "r0")
+    b.emit("cmp.w imm,reg", ARCADE_CARS, "r0")
+    b.branch("blt", "own")
+    b.emit("sub.w imm,reg", ARCADE_CARS, "r0")
+    b.label("mod")
+    b.emit("cmp.w imm,reg", ARCADE_CARS - 1, "r0")
+    b.branch("blt", "one")
+    b.emit("sub.w imm,reg", ARCADE_CARS - 1, "r0")
+    b.branch("br", "mod")
+    b.label("one")
+    b.emit("add.w imm,reg", 1, "r0")
+    b.label("own")
+    b.emit("shl.w imm,reg", 5, "r0")
+    b.emit("add.w reg,reg", "r10", "r0")
+    b.emit("rsr")
+    return b.bytes()
+
+
+def start_routine(base: int) -> bytes:
+    """The start point (A6) of the car in R25 from its record in R0, in R1 as the arcade's code leaves it: 16 road points
+    ahead for cars 16 to 30, 32 for cars 31 to 39."""
+    b = Block(base)
+    b.emit("mov.w disp[reg],reg", 0x18, "r0", "r1")
+    b.emit("push reg", "r2")
+    b.emit("movz.bw disp[reg],reg", 4, "r25", "r2")
+    b.emit("cmp.w imm,reg", ARCADE_CARS, "r2")
+    b.branch("blt", "done")
+    b.emit("add.w imm,reg", EXTRA_SHIFT, "r1")
+    b.emit("cmp.w imm,reg", 2 * ARCADE_CARS - 1, "r2")
+    b.branch("blt", "done")
+    b.emit("add.w imm,reg", EXTRA_SHIFT, "r1")
+    b.label("done")
+    b.emit("pop reg", "r2")
+    b.emit("mov.h reg,disp[reg]", "r1", 0xA6, "r25")
+    b.emit("rsr")
+    return b.bytes()
+
+
+def driver_routine(base: int) -> bytes:
+    """test1 R0, DRIVER_BITS for the car number in R0, with Z set (no person) for 32 and up: the word has 32 bits."""
+    b = Block(base)
+    b.emit("cmp.w imm,reg", 32, "r0")
+    b.branch("bge", "none")
+    b.raw(bytes.fromhex("8700f3") + struct.pack("<I", DRIVER_BITS))      # test1 R0, 40D833
+    b.emit("rsr")
+    b.label("none")
+    b.emit("cmp.w reg,reg", "r0", "r0")                    # Z = 1, CY = 0: as test1 of a clear bit
+    b.emit("rsr")
+    return b.bytes()
 
 
 def count_routine(base: int = COUNT_CODE) -> bytes:
@@ -133,15 +201,39 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
     patch_span(out, SITE, bytes.fromhex("2d33f4") + struct.pack("<I", BLOCK), len(SITE_BYTES))   # mov.w #BLOCK, R19
     if out.boot[COUNT_SITE - V60_BOOT:COUNT_SITE - V60_BOOT + len(COUNT_SITE_BYTES)] != COUNT_SITE_BYTES:
         raise PatchError(f"the car count's site at {COUNT_SITE:#x} is not the arcade's code")
-    code, off = count_routine(), COUNT_CODE - V60_PROGRAM
-    if any(x != 0xFF for x in out.program[off:off + COUNT_CODE_BYTES]) or len(code) > COUNT_CODE_BYTES:
-        raise PatchError(f"the car count's block at {COUNT_CODE:#x} is not erased, or the routine does not fit it")
+    for at, was, name in [(ORDER_SITE, ORDER_SITE_BYTES, "start order"), (RECORD_SITE, RECORD_SITE_BYTES, "car record"),
+                          (START_SITE, START_SITE_BYTES, "start point")] + [(a, None, "pass sound") for a in SOUND_SITES] + \
+                         [(a, None, "driver bit") for a in DRIVER_SITES]:
+        have = out.boot[at - V60_BOOT:at - V60_BOOT + max(8, len(was or b""))]
+        if was is not None and have[:len(was)] != was:
+            raise PatchError(f"the {name} site at {at:#x} is not the arcade's code")
+        if name == "pass sound" and (have[:4] != bytes.fromhex("1b60c0f2") or at + struct.unpack_from("<i", have, 4)[0] != SOUND_TABLE):
+            raise PatchError(f"the pass sound site at {at:#x} is not the arcade's code")
+        if name == "driver bit" and (have[:3] != bytes.fromhex("8700f2") or at + struct.unpack_from("<i", have, 3)[0] != DRIVER_BITS):
+            raise PatchError(f"the driver bit site at {at:#x} is not the arcade's code")
+    sounds = out.boot[SOUND_TABLE - V60_BOOT:SOUND_TABLE - V60_BOOT + 2 * ARCADE_CARS]
+    at_of, image = {}, b""
+    for name, make in (("count", count_routine), ("record", record_routine), ("start", start_routine), ("driver", driver_routine)):
+        at_of[name] = COUNT_CODE + len(image)
+        image += make(at_of[name])
+    image += bytes(-len(image) % 4)
+    at_of["sounds"] = COUNT_CODE + len(image)
+    image += b"".join(sounds[2 * (k % ARCADE_CARS):2 * (k % ARCADE_CARS) + 2] for k in range(MAX_CARS))
+    off = COUNT_CODE - V60_PROGRAM
+    if any(x != 0xFF for x in out.program[off:off + COUNT_CODE_BYTES]) or len(image) > COUNT_CODE_BYTES:
+        raise PatchError(f"the car count's block at {COUNT_CODE:#x} is not erased, or the routines do not fit it")
     program = bytearray(out.program)
-    program[off:off + len(code)] = code
+    program[off:off + len(image)] = image
     object.__setattr__(out, "program", bytes(program))
-    call = Block(COUNT_SITE)
-    call.emit("jsr abs", COUNT_CODE)
-    patch_span(out, COUNT_SITE, call.bytes(), len(COUNT_SITE_BYTES))
+    for site, was, name in ((COUNT_SITE, COUNT_SITE_BYTES, "count"), (RECORD_SITE, RECORD_SITE_BYTES, "record"),
+                            (START_SITE, START_SITE_BYTES, "start")) + tuple((a, b"\0" * 7, "driver") for a in DRIVER_SITES):
+        call = Block(site)
+        call.emit("jsr abs", at_of[name])
+        patch_span(out, site, call.bytes(), len(was))
+    patch_span(out, ORDER_SITE, bytes.fromhex("2d2af4") + struct.pack("<I", ARCADE_CARS), len(ORDER_SITE_BYTES))   # mov.w #10, R10
+    for site in SOUND_SITES:
+        patch_span(out, site, bytes.fromhex("1b60c0f2") + struct.pack("<i", at_of["sounds"] - site), 8)
     return out, (f"more cars: room for {MAX_CARS} cars from {CARS_RAM:#x}, the {ENTRIES - FIRST_CAR - ARCADE_CARS} objects "
                  f"after them at {MOVED_TO:#x}, {len(table)} objects (table at {BLOCK:#x}); the count of a race of one cabinet from "
-                 f"{COUNT_CELL:#x}, 16 to {MAX_CARS} (routine at {COUNT_CODE:#x})")
+                 f"{COUNT_CELL:#x}, 16 to {MAX_CARS}; cars 16 to 39 take the records of cars 1 to 15, {EXTRA_SHIFT} road points "
+                 f"ahead (routines at {COUNT_CODE:#x})")

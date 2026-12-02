@@ -407,16 +407,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return uint16_t(snapshot.race[offset] | uint16_t(snapshot.race[offset + 1]) << 8);
 	};
 	callbacks.frame_end = [&machine, state] {
-		// STUDY (docs/STUDY-MORE-CARS.md): VR_STUDY_CARS=N (2 to 15, or 17 to 40 with a pack that has room for 40 cars)
-		// races N cars in place of 16. The game start writes 16 to 501114 and 15 to 501118 (FE110F), and the grid phase
-		// activates that many records (FE1DD0).
-		static const int study_cars = getenv("VR_STUDY_CARS") ? atoi(getenv("VR_STUDY_CARS")) : 0;
-		if (study_cars >= 2 && study_cars <= (machine.read32(0xfd26e0) == 221 ? 40 : 15) && study_cars != 16 && machine.read8(0x501114) == 0x10) {
-			machine.write8(0x501114, uint8_t(study_cars));
-			machine.write8(0x501118, uint8_t(study_cars - 1));
-			fprintf(stderr, "study: car count 16 -> %d\n", study_cars);
-		}
-		// STUDY: VR_STUDY_CANARY=1 fills 503100-51FFFF (the room for the moved car records) with A5 after the boot
+		// STUDY: VR_STUDY_CANARY=1 fills 503100-51FFFF (free in the arcade layout, docs/STUDY-MORE-CARS.md) with A5 after the boot
 		// clear (FE1469), and reports each 600 frames how many bytes the game changed there.
 		static const bool study_canary = getenv("VR_STUDY_CANARY") != nullptr;
 		if (study_canary) {
@@ -432,19 +423,22 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				fprintf(stderr, "study: canary frame %u phase %02x changed %u first %06x\n", frames, machine.read8(0x501138), changed, first);
 			}
 		}
-		if (study_cars) {
-			static uint32_t frames = 0;
-			if (++frames % 600 == 0) {
-				int active = 0;
-				for (uint32_t k = 0; k < uint32_t(std::max(study_cars, 16)); k++) active += machine.read32(0x400d00 + 0x280 * k) >> 31;
-				fprintf(stderr, "study: frame %u phase %02x count %u active records %d\n", frames,
-					machine.read8(0x501138), machine.read8(0x501114), active);
+		// The Cars setting (docs/STUDY-MORE-CARS.md, step 2): the pack's routine in the boot's setup (FE110F) takes the count
+		// from this cell. The boot runs once, so a new setting goes into the count cells here too: in a set of one cabinet
+		// (40DC8C 0, as the laps), and only when no other car record is on. The game turns cars on and off by the count, so a
+		// count that changes while cars are on can leave a car on. A linked race keeps 16.
+		if (has_room_for_cars(machine)) {
+			const uint8_t want = uint8_t(state->car_count);
+			if (machine.read8(CAR_COUNT_CELL) != want) machine.write8(CAR_COUNT_CELL, want);
+			if (machine.read8(0x40dc8c) == 0 && machine.past_boot() && machine.read8(0x501114) != want) {
+				bool idle = true;
+				for (uint32_t k = 1; k < uint32_t(MOST_CARS) && idle; k++) idle = !(machine.read32(0x400d00 + 0x280 * k) >> 31);
+				if (idle) {
+					machine.write8(0x501114, want);
+					machine.write8(0x501118, uint8_t(want - 1));
+				}
 			}
 		}
-		// The Cars setting (docs/STUDY-MORE-CARS.md, step 2): the pack's routine at the game start of a race of one cabinet
-		// (FE110F) takes the count from this cell. A linked race keeps 16.
-		if (has_room_for_cars(machine) && machine.read8(CAR_COUNT_CELL) != uint8_t(state->car_count))
-			machine.write8(CAR_COUNT_CELL, uint8_t(state->car_count));
 		if (const uint8_t count = machine.read8(0x501114); count != state->race_car_count) {
 			if (count) fprintf(stderr, "VR cars: the game races %u cars\n", count);
 			state->race_car_count = count;

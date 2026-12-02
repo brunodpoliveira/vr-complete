@@ -190,6 +190,31 @@ Tests (`/home/pc/vr-sets/tools/cars-step2.sh`):
 | The lockstep test | 32 of 32 races equal to the interpreter. |
 | The gameplay test | Passed. |
 
+## Step 3: the tables of 16 cars (done 2026-12-02)
+
+The project owner's word: "push, start step 3".
+
+- `morecars.py` adds three routines and a table in the block at 32A000:
+  - The car record (FE8AB0): car n takes the record of the course's car table for n below 16. From 16 it takes the record of car 1 + (n - 16) mod 15: its five models, its line and its pace.
+  - The start point (FE8ADB): cars 16 to 30 start 16 road points ahead of the car whose record they take, and cars 31 to 39 start 32 points ahead. The arcade tables put car n at point n (1 to 15), the grid in pairs (report 14) at 2 to 16. So no two cars of one line share a point. The player still starts last.
+  - The start order (FE45D1): the loop gives the numbers of its row to 16 cars only. Cars 16 to 39 keep the numbers of the object table.
+  - The pass sound (FEA57C, FEA6A5): a table of 40 halfwords, the 16 sounds of the arcade again and again.
+  - The bit of a car that a person drives (FE19EC, FE8D48, FEA949, FEADE7, FEAF31): a routine gives Z = 1 (no person) for the numbers 32 to 39, else it does the arcade's `test1`.
+- The program (`gameplay.cpp`): the boot writes the count one time (FE104E calls the code at FE110F), and the program reads `settings.ini` after the boot. So the program also writes the count of the Cars row into the count cells in a set of one cabinet, when no car record from 1 to 39 is on. The game turns the cars on and off by the count, so a count that changes while cars are on can leave a car on. The old study switch `VR_STUDY_CARS` is gone: `VR_TEST_CARS` takes its place.
+
+Tests (`/home/pc/vr-sets/tools/cars-step3.sh`):
+
+| Test | Result |
+| --- | --- |
+| The drive test with the default (32 races) | The car hashes are equal to the pack without the patch in all 32 races. |
+| The lockstep test | 32 of 32 races equal to the interpreter. |
+| 16 cars on each of the 15 entries, 4000 frames with the autopilot | No crash. The other drivers: 0 frames stopped on each entry. |
+| 40 cars on each of the 15 entries, the same test | No crash. The other drivers: 0 frames stopped, except 6 frames on Pacific Coast. The test driver stops behind the traffic on Alpine (24 frames), Pacific Coast (98) and Surfers Oval (48). With 16 cars it stops on none. |
+| The program (`vr-native`) with `cars_in_race = 40`, Bay Bridge, the autopilot | The game races 40 cars. The HUD shows "37TH/40". Picture: `docs/media/more-cars-40-bay-bridge.png`. |
+| The gameplay test | Passed. |
+
+Open for step 4: the standings list of the race (report 7) does not show with more than 16 cars, and the cars 16 to 39 have the colours of the car whose record they take.
+
 ## Questions for the project owner
 
 1. Do you want linked play with more than 16 cars, or only a race of one cabinet?
