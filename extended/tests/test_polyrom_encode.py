@@ -59,6 +59,21 @@ def test_quads_sort_at_their_farthest_depth():
     assert flags[2] & ~Z_MODE_MAX == 0x1 | 0x1000                                        # tex advance on the second quad's first record
 
 
+def test_car_quads_sort_at_their_nearest_depth():
+    """A car of the directory sorts as the arcade's cars (z mode 1). With mode 2 a large wheel cover sorted at its far
+    end, and the wheel objects painted over it (report 4 of docs/ROADMAP.md)."""
+    from vrtools.arcade.polyrom import Z_MODE_MAX, Z_MODE_NEAR
+    src = [q(0, 0, 5), q(20, 0, 6)]
+    far, _ = encode_object(src, tex_start=5, no_cull=True)
+    near, _ = encode_object(src, tex_start=5, no_cull=True, z_mode=Z_MODE_NEAR)
+    far_flags = [r.flags for r in decode_object(far, 0, 0).records]
+    near_flags = [r.flags for r in decode_object(near, 0, 0).records]
+    assert Z_MODE_NEAR == 0x400
+    assert all((f >> 10) & 3 == 1 for f in near_flags)
+    assert [f & ~Z_MODE_NEAR for f in near_flags] == [f & ~Z_MODE_MAX for f in far_flags]   # only the z mode changes
+    assert [o.p for o in quads(decode_object(near, 0, 0), tex_adr=5)] == [o.p for o in quads(decode_object(far, 0, 0), tex_adr=5)]
+
+
 def _canon(p):
     """A polygon's corners rotated so the smallest comes first (cyclic order kept): equal for the same polygon."""
     k = min(range(4), key=lambda i: p[i])

@@ -11,6 +11,7 @@
 // must give the same hash: the cars go where the road, the walls and the other cars put them.
 // A pit stop (report 12 of docs/ROADMAP.md): with --autopilot, VR_PILOT_VIA (src/games/vr/autopilot.h) steers the car into
 // the pit, VR_LOG_PIT=1 prints the stop, and the last line gives the pit stops of the race.
+#include <bit>
 #include "../../../src/games/vr/autopilot.h"
 #include "../../../src/games/vr/championship.h"
 #include "../../../src/games/vr/gameplay.h"
@@ -220,6 +221,16 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		static int shot_racing = -1;   // (one picture for each race frame)
 		if (getenv("VR_DUMP_DIR") && ((after && racing > 600 && phase != 0x14 && frame % std::max(1, atoi(after)) == 0) ||
 			(at && phase == 0x14 && racing != shot_racing && shot_now() && (shot_racing = racing) >= 0))) {
+			// VR_LOG_CAR_PLACES=1 (report 4): with each picture, each car's model pointer and its distance from the player
+			if (getenv("VR_LOG_CAR_PLACES")) {
+				const uint32_t own = m.read32(0x501320);
+				const auto at_ = [&](uint32_t r, uint32_t o) { return std::bit_cast<float>(m.read32(r + o)); };
+				for (uint32_t k = 0; k < 16; k++) {
+					const uint32_t r = 0x400d00 + 0x280 * k;
+					fprintf(stderr, "places: frame %d car %2u%s model %06x dx %+8.2f dz %+8.2f\n", frame, k, r == own ? " (player)" : "",
+						m.read32(r + 0x18), at_(r, 0x1e) - at_(own, 0x1e), at_(r, 0x26) - at_(own, 0x26));
+				}
+			}
 			const bitmap_rgb32 &b = m.frame();
 			char name[64];
 			snprintf(name, sizeof name, "/shot-%05d-%02x.ppm", frame, phase);

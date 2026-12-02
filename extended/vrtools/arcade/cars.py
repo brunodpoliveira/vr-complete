@@ -37,7 +37,7 @@ import numpy as np
 from vrtools.arcade import colours as C
 from vrtools.arcade.codepatch import patch_span
 from vrtools.arcade.patch import Allocator, PatchError, poly_free_runs, write_colour_entries, write_polygons
-from vrtools.arcade.polyrom import encode_object
+from vrtools.arcade.polyrom import Z_MODE_NEAR, encode_object
 from vrtools.arcade.romset import V60_BOOT, V60_PROGRAM, RomSet
 from vrtools.arcade.v60asm import Block
 from vrtools.convert.geometry import WorldQuad, assign_colours
@@ -461,8 +461,14 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
             if not runs:
                 raise PatchError(f"car {name}: no free run of {need} colour table entries")
             tex = max(runs, key=lambda r: r[1])[0] + 4               # (the largest run that is left after the courses)
+            # Report 4 of docs/ROADMAP.md: the game sorts the faces of an object one by one, with one depth for each face.
+            # Each face of a car is drawn only from its outer side (the source's winding: the same for the PS2, the
+            # Saturn and the 32X cars), so a face on the inner side of the body does not paint over the outer faces.
+            # And each face sorts at its nearest corner, as the arcade's cars. Before, the wheels and the inner faces
+            # painted over large faces, such as the wheel covers of the Prototype.
+            quads = [dataclasses.replace(q, one_sided=True) for q in quads]
             coloured, words = assign_colours(quads, pal, tex_start=tex)
-            blob, layout = encode_object(coloured, tex_start=tex, no_cull=True, max_records=MAX_RECORDS)
+            blob, layout = encode_object(coloured, tex_start=tex, no_cull=True, max_records=MAX_RECORDS, z_mode=Z_MODE_NEAR)
             write_colour_entries(out, words)
             alloc = Allocator(poly_free_runs(out))
             word = write_polygons(out, blob, alloc.alloc(len(blob), align=4, unit="bytes"))
