@@ -1,46 +1,74 @@
-VR-COMPLETE (work in progress)
-==============================
+VIRTUA RACING: VR-COMPLETE - START HERE
+=======================================
 
-This package is vr-complete: the Virtua Racing Recomp program with a course builder inside.
-The program makes more courses and cars for the arcade game from your own copies of other
-versions of Virtua Racing. README.txt is the text of the runtime and is correct for this package too.
+This program plays the arcade game Virtua Racing (1992). It also builds more courses and more
+cars for it from your own copies of other versions of the game: the Saturn disc, the PS2 disc
+and the 32X cartridge. All of it is in one menu.
 
     https://github.com/brunodpoliveira/vr-complete
 
-An unofficial fan project, not made, approved or supported by SEGA. No game files are included.
+An unofficial fan project, not made, approved or supported by SEGA. This download has no game
+files. You need your own copies.
+
 
 WHAT YOU NEED
-vr.zip and model1io.zip (the arcade set of MAME)    Necessary. The game and its 3 courses.
-The Saturn disc "Virtua Racing" (Europe), a .cue    7 courses and 4 cars.
-The PS2 disc "Sega Ages 2500 Vol. 8: Virtua Racing
-  FlatOut" (Japan, SLPM-62443)                      3 courses and 4 cars.
-The 32X ROM "Virtua Racing Deluxe" (Japan or USA), a .32x
-  file in the folder of your vr.zip                 2 courses and 2 cars.
+-------------
+Necessary:
+  vr.zip and model1io.zip      The arcade game (the MAME 0.289 set). The 3 arcade courses.
 
-HOW TO START
-1. Start the program and select your vr.zip.
-2. Select the Saturn disc and the PS2 disc when the program asks. "Not now" is also an answer.
-3. Race on the arcade courses at once. The program builds the new courses while you play.
-   A build takes 10 to 25 minutes on a slow computer. A notice tells you when the courses are ready.
-4. Open the menu with Esc. "Courses" shows each build. "Game" has the course, the direction,
-   the weather, the car, the championship and RELODY.
+Each of these adds more (you can add them later, one at a time):
+  The Saturn disc "Virtua Racing" (Europe), a .cue file       7 courses and 4 cars
+  The PS2 disc "Sega Ages 2500 Vol. 8: Virtua Racing FlatOut"
+    (Japan, SLPM-62443), a .cue, .bin or .iso file             3 courses and 4 cars
+  The 32X ROM "Virtua Racing Deluxe" (Japan or USA), a .32x
+    file of 3 MB (not a .zip)                                  2 courses and 2 cars
+    (it needs the Saturn and the PS2 discs too)
 
-The cars, the championship and RELODY need the Saturn disc and the PS2 disc.
 
-CUSTOM TRACKS
-The program makes a course from a model of your own (an OBJ file). The row "Custom tracks" of
-the page "Courses" shows the folder for your tracks. The guide is docs/CUSTOM-TRACKS.md in the
-repository.
+HOW TO PLAY
+-----------
+1. Windows: start VirtuaRacing.exe. Linux: start VirtuaRacing.sh.
+2. The program asks for vr.zip and model1io.zip. Choose them. It copies them, so you do this
+   one time only.
+3. It asks for the Saturn disc, the PS2 disc and the 32X ROM. Choose the files that you have.
+   "Not now" is also an answer.
+4. Race on the arcade courses at once. The program builds the new courses while you play. A
+   bar at the bottom of the window shows the build ("Building the Saturn courses: ...").
+   A build takes 10 to 30 minutes. A notice tells you when the courses are ready.
+5. Press Esc for the menu:
+   - Courses: the course set, each build, and the 32X ROM.
+   - Game: the course, the direction, the weather, the car, the race length, the
+     championship, RELODY (the other drivers remember how you race) and the standings.
+   - Controls: the keyboard and your gamepad or wheel.
 
-THE STATE
-Most new parts are first versions: their tests pass, and they have known faults. The list of
-the faults is docs/ROADMAP.md in the repository. Tell us about a fault there:
+
+IF SOMETHING IS WRONG
+---------------------
+- The new courses do not come: open Menu > Courses. Each row says what is missing or what
+  failed.
+- The 32X courses do not come: Menu > Courses > "32X ROM" says what the program found in your
+  ROM folder. Press Enter there to choose the .32x file.
+- The program writes log.txt next to its settings. Send it with a report:
     https://github.com/brunodpoliveira/vr-complete/issues
 
+
+CUSTOM TRACKS
+-------------
+The program makes a course from a model of your own (an OBJ file). Menu > Courses > "Custom
+tracks" shows the folder for your tracks. The guide is docs/CUSTOM-TRACKS.md in the repository.
+
+
+THE STATE
+---------
+Many parts are new. Their tests pass, and some have known faults. The list is docs/ROADMAP.md
+in the repository.
+
+
 CREDITS
+-------
 - The runtime is model1-recomps by svera: https://github.com/svera/model1-recomps
 - The course builder is Virtua Racing Extended by Pascal Peltriaux:
   https://github.com/ppeltriaux/virtua-racing-extended
 This project exists only because of their work.
 LICENSES.txt has the licenses of the program. vrtools-builder-LICENSES.txt has the licenses of
-the software inside the course builder.
+the software inside the course builder. README.txt is the text of the runtime.

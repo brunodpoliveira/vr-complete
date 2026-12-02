@@ -64,7 +64,7 @@ for G in $GAMES; do
 	[ -z "$PNG" ] || cp $PNG "$P/icon.png"
 	cp $R/$DIR.sh "$P/"
 	cp $README_LINUX "$P/README.txt"
-	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/"   # (vr-complete: what this package adds)
+	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/START HERE.txt"   # (vr-complete: the guide for a new player, batch 7c)
 	[ -z "$ROMS_README" ] || cp $ROMS_README "$P/roms/README.txt"
 	cp build/LICENSES.txt "$P/"
 	chmod +x "$P/$BINARY" "$P/$DIR.sh"

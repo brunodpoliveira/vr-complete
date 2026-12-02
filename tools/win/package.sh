@@ -134,7 +134,7 @@ RC
 	[ "$G" != vr ] || [ ! -f $D/vrtools-builder-LICENSES.txt ] || cp $D/vrtools-builder-LICENSES.txt "$P/"
 	release_assets $G "$P/assets"
 	cp $README_WIN "$P/README.txt"
-	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/"   # (vr-complete: what this package adds)
+	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/START HERE.txt"   # (vr-complete: the guide for a new player, batch 7c)
 	cp build/LICENSES.txt "$P/"
 	rm -f "$W/$ZIP"
 	(cd "$W" && zip -qr "$ZIP" "$EXE")

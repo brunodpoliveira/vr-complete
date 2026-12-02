@@ -5077,6 +5077,21 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			if (on_demand && p == 0) {
 				std::string notice;
+				// A course build in the background (batch 7c, a release for everyone): its progress in the window, so a
+				// player sees it while the arcade courses play, not only on Menu > Courses. The report is read one time a
+				// second.
+				static std::string build_notice;
+				static uint64_t build_check = 0;
+				if (!pack_job.running()) build_notice.clear();
+				else if (SDL_GetTicks() >= build_check) {
+					build_check = SDL_GetTicks() + 1000;
+					const std::string step = course_packs::last_progress(pack_job.log);
+					const std::string &n = pack_job.name;
+					const std::string what = n == course_packs::UNIFIED ? "the list of all courses" : n == course_packs::CUSTOM ?
+						"your custom tracks" : n == "saturn" ? "the Saturn courses" : n == "ps2" ? "the PS2 courses" : "the courses";
+					build_notice = "Building " + what + (step.empty() ? std::string("...") : ": " + step);
+				}
+				notice = build_notice;
 				for (int view = 0; view < instance_count(); view++)
 					if (cabinets[view] && !cabinets[view]->gpu_notice.empty())
 						notice += (notice.empty() ? "" : "\n") +
