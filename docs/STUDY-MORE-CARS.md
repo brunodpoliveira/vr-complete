@@ -171,6 +171,25 @@ Tests (`/home/pc/vr-sets/tools/cars-pack.sh` and `cars-test.sh`):
 
 The cars 16 to 39 still read the car table and the other tables past their 16 entries (step 3). So their models, lines and start places are not correct yet.
 
+## Step 2: the Cars row (done 2026-12-02)
+
+The project owner's word: "Yes, start step 2".
+
+- `morecars.py` replaces the two count writes of the game start of a race of one cabinet (FE110F to FE111F, 17 bytes) with a call to a routine at 32A000 in the program ROM. The routine takes the count from the cell 411F80 (the runtime's battery RAM, free between the link vote's counters and the cars' cells). A value below 16 or above 40 gives 16. It writes the count to 501114 and the count less one to 501118. A linked race starts on another path (FE115F, FE118D) and keeps 16 cars.
+- The Game page has the row **Cars**: 16 to 40 in steps of 4, 16 by default, the settings key `cars_in_race`. The row shows only in a set with room for 40 cars (`has_room_for_cars`: 221 objects at FD26E0). In a cup the count does not change, as the car. A change in a race takes effect at the next race.
+- `gameplay.cpp` writes the setting to 411F80 on each frame, and the log gets the line "VR cars: the game races N cars" when the count changes.
+- Test switches: `VR_TEST_CARS=N` in `vr_course_choice_test` and `vr_pack_link_test`.
+
+Tests (`/home/pc/vr-sets/tools/cars-step2.sh`):
+
+| Test | Result |
+| --- | --- |
+| The drive test with the default (32 races) | 16 cars in each race. The car hashes are equal to the pack without the patch in all 32 races. |
+| A race with `VR_TEST_CARS=24`, then 40 (the first course, 4000 frames, the autopilot) | The game races 24, then 40 cars. 1 lap, no stop, no crash. |
+| A linked race of two cabinets with `VR_TEST_CARS=40` | Each cabinet races 16 cars. The two cabinets race the course that won the vote. |
+| The lockstep test | 32 of 32 races equal to the interpreter. |
+| The gameplay test | Passed. |
+
 ## Questions for the project owner
 
 1. Do you want linked play with more than 16 cars, or only a race of one cabinet?

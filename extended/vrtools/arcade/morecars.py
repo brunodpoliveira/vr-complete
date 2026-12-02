@@ -12,7 +12,10 @@ size jumps there. The game reaches each of them through its cell or the list, so
 (FE105C) before it builds the list (FE1071). The new table goes in the program ROM's second megabyte, and the one reader of
 the table's address (FE14C6) gets it as an immediate. The count at FD26E0 is data, and three places read it.
 
-The game still races 16 cars: the count cells 501114 and 501118 decide how many cars the phases turn on (step 2 sets them).
+Step 2: the count cells 501114 and 501118 decide how many cars the phases turn on. The game start of a race of one cabinet
+writes 16 and 15 there (FE110F, FE1118). This patch calls a routine in their place, which takes the count from COUNT_CELL
+(the program writes the Cars setting there, 16 to 40) and writes it and the count less one. A linked race starts on
+another path (FE115F, FE118D) and keeps 16 cars.
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ import struct
 from vrtools.arcade.codepatch import patch_span
 from vrtools.arcade.patch import PatchError
 from vrtools.arcade.romset import V60_BOOT, V60_PROGRAM, RomSet
+from vrtools.arcade.v60asm import Block
 
 MAX_CARS = 40
 ARCADE_CARS = 16
@@ -37,6 +41,32 @@ STORM_RAM = 0x520000
 BLOCK, BLOCK_BYTES = 0x329000, 0x1000   # the new table: program ROM, after the link vote's block (linkvote.BLOCK + 0x400)
 SITE, SITE_BYTES = 0xFE14C6, bytes.fromhex("4433f21e12ffff")    # movea.w FD26E4[PC], R19
 CAR_HANDLER = 0xFE89D2
+COUNT_CELLS = 0x501114, 0x501118        # the car count and the count less one
+COUNT_SITE = 0xFE110F                   # mov.b #10, 501114 and mov.b #F, 501118: the game start of a race of one cabinet
+COUNT_SITE_BYTES = bytes.fromhex("0980f410f314115000" "0980eff318115000")   # 9 + 8 bytes, to FE1120
+COUNT_CELL = 0x411F80                   # the runtime's battery RAM: the Cars setting (a byte), from src/games/vr/gameplay.cpp.
+                                        # Free: the link vote ends at 0x411f7c, the cars' cells start at 0x411fbc
+COUNT_CODE, COUNT_CODE_BYTES = 0x32A000, 0x100      # the routine: program ROM, after the table's block
+
+
+def count_routine(base: int = COUNT_CODE) -> bytes:
+    """The car count from COUNT_CELL into the two count cells: 16 when the cell is below 16 or above MAX_CARS."""
+    b = Block(base)
+    b.emit("push reg", "r0")
+    b.emit("movz.bw abs,reg", COUNT_CELL, "r0")
+    b.emit("cmp.w imm,reg", ARCADE_CARS, "r0")
+    b.branch("blt", "arcade")
+    b.emit("cmp.w imm,reg", MAX_CARS, "r0")
+    b.branch("ble", "store")
+    b.label("arcade")
+    b.emit("mov.w imm,reg", ARCADE_CARS, "r0")
+    b.label("store")
+    b.emit("mov.b reg,abs", "r0", COUNT_CELLS[0])
+    b.emit("sub.w imm,reg", 1, "r0")
+    b.emit("mov.b reg,abs", "r0", COUNT_CELLS[1])
+    b.emit("pop reg", "r0")
+    b.emit("rsr")
+    return b.bytes()
 
 
 def entries(rs: RomSet) -> list[tuple[int, int, int, int, int]]:
@@ -101,5 +131,17 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
     struct.pack_into("<I", boot, COUNT - V60_BOOT, len(table))
     object.__setattr__(out, "boot", bytes(boot))
     patch_span(out, SITE, bytes.fromhex("2d33f4") + struct.pack("<I", BLOCK), len(SITE_BYTES))   # mov.w #BLOCK, R19
+    if out.boot[COUNT_SITE - V60_BOOT:COUNT_SITE - V60_BOOT + len(COUNT_SITE_BYTES)] != COUNT_SITE_BYTES:
+        raise PatchError(f"the car count's site at {COUNT_SITE:#x} is not the arcade's code")
+    code, off = count_routine(), COUNT_CODE - V60_PROGRAM
+    if any(x != 0xFF for x in out.program[off:off + COUNT_CODE_BYTES]) or len(code) > COUNT_CODE_BYTES:
+        raise PatchError(f"the car count's block at {COUNT_CODE:#x} is not erased, or the routine does not fit it")
+    program = bytearray(out.program)
+    program[off:off + len(code)] = code
+    object.__setattr__(out, "program", bytes(program))
+    call = Block(COUNT_SITE)
+    call.emit("jsr abs", COUNT_CODE)
+    patch_span(out, COUNT_SITE, call.bytes(), len(COUNT_SITE_BYTES))
     return out, (f"more cars: room for {MAX_CARS} cars from {CARS_RAM:#x}, the {ENTRIES - FIRST_CAR - ARCADE_CARS} objects "
-                 f"after them at {MOVED_TO:#x}, {len(table)} objects (table at {BLOCK:#x})")
+                 f"after them at {MOVED_TO:#x}, {len(table)} objects (table at {BLOCK:#x}); the count of a race of one cabinet from "
+                 f"{COUNT_CELL:#x}, 16 to {MAX_CARS} (routine at {COUNT_CODE:#x})")

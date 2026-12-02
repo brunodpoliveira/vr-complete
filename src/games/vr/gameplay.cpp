@@ -34,6 +34,7 @@ constexpr uint32_t CAR_CLOCK_CELL = 0x411fec;  // that share for the pack's cloc
 constexpr uint32_t CAR_ENGINE = 72;            // in an entry of 76 bytes or more: the engine pitch's factor and shift (cars.py, ENGINE)
 constexpr uint32_t CAR_ENGINE_CELL = 0x411fc4; // that word for the pack's engine sound routine (0: the arcade's pitch)
 constexpr uint32_t CAR_BRAKE = 76;             // in an entry of 80 bytes or more: the brake force, a float (cars.py, BRAKE)
+constexpr uint32_t CAR_COUNT_CELL = 0x411f80;  // the Cars setting, a byte, for the pack's count routine (morecars.COUNT_CELL)
 constexpr uint32_t CAR_BRAKE_CELL = 0x411fc0;  // that float for the pack's brake code: it must hold one at each moment
 constexpr uint32_t ARCADE_BRAKE = 0x44e38000;  // 1820.0, the arcade's brake force
 constexpr uint32_t CAR_BRAKE_LIMIT_CELL = 0x411fbc;   // the same force with a minus sign: the limit of the net force
@@ -51,7 +52,7 @@ constexpr uint32_t POLYGON_PALETTE = 0x2ec980;
 // Then the cell 501358 gives the pool's first record.
 uint32_t board_first(model1 &machine)
 {
-	return (machine.read32(0xfd26e0) == 221 ? machine.read32(0x501358) : 0x407880) + 0x80;
+	return (has_room_for_cars(machine) ? machine.read32(0x501358) : 0x407880) + 0x80;
 }
 uint32_t board_limit(model1 &machine) { return board_first(machine) + 0x80 * 127; }
 
@@ -439,6 +440,14 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				fprintf(stderr, "study: frame %u phase %02x count %u active records %d\n", frames,
 					machine.read8(0x501138), machine.read8(0x501114), active);
 			}
+		}
+		// The Cars setting (docs/STUDY-MORE-CARS.md, step 2): the pack's routine at the game start of a race of one cabinet
+		// (FE110F) takes the count from this cell. A linked race keeps 16.
+		if (has_room_for_cars(machine) && machine.read8(CAR_COUNT_CELL) != uint8_t(state->car_count))
+			machine.write8(CAR_COUNT_CELL, uint8_t(state->car_count));
+		if (const uint8_t count = machine.read8(0x501114); count != state->race_car_count) {
+			if (count) fprintf(stderr, "VR cars: the game races %u cars\n", count);
+			state->race_car_count = count;
 		}
 		state->standings.frame(machine);   // (report 7: the list in place of the lap time box, before the screen is drawn)
 		state->cup.frame(machine);         // (report 2.4: the cup table on the RESULT screen)
@@ -932,6 +941,13 @@ void set_race_rules(model1 &machine, int clock, int laps)
 	state->race_clock = std::clamp(clock, 0, 2);
 	state->race_laps = laps >= 1 && laps <= 99 ? laps : 0;
 }
+
+void set_car_count(model1 &machine, int count)
+{
+	std::static_pointer_cast<gameplay_state>(machine.game_state())->car_count = std::clamp(count, ARCADE_CARS, MOST_CARS);
+}
+
+bool has_room_for_cars(model1 &machine) { return machine.read32(0xfd26e0) == 221; }
 
 void set_car(model1 &machine, int car)
 {

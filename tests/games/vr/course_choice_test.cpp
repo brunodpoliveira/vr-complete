@@ -167,6 +167,11 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		game::vr::set_race_rules(m, clock, laps);
 		if (reference) game::vr::set_race_rules(*reference, clock, laps);
 	}
+	// VR_TEST_CARS=N (docs/STUDY-MORE-CARS.md, step 2): the menu row Cars, 16 to 40, in a pack with room for 40 cars
+	if (const char *e = getenv("VR_TEST_CARS")) {
+		game::vr::set_car_count(m, atoi(e));
+		if (reference) game::vr::set_car_count(*reference, atoi(e));
+	}
 	rec::hints map;
 	if (!map.read("assets/games/vr/vr_map.txt") || !map.read("assets/games/vr/vr_pack_map.txt")) { fprintf(stderr, "cannot read the native maps\n"); return false; }
 	rec::attach(m.cpu(), "vr-course-choice-test");
