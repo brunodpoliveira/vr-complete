@@ -16,6 +16,8 @@ constexpr int HOLD_FRAMES = 60 * 60;     // the longest hold: 60 seconds
 constexpr uint8_t START = 0x10;          // in input port 0, 0 when pressed
 // The RESULT screen leaves the rows 21 to 39 of tile map 0 empty. The table starts at row 22, in the middle columns.
 constexpr int MAP_W = 64, ROW = 22, ROWS = 18, COL = (62 - cup_table::WIDTH) / 2;
+// The podium (report 2.5): the record whose bit 30 chooses it.
+constexpr uint32_t WIN_RECORD = 0x501330, WIN_BIT = 0x40000000;
 // The green font on black boxes (C000 plus the ASCII code): the 3D picture of the RESULT screen is behind the table, and
 // white letters on it are hard to read. The player's line has a ">" at its start.
 constexpr uint16_t FONT_BOXED = 0xc000, SPACE = 0x8020;
@@ -94,36 +96,64 @@ void cup_table::show(std::vector<std::string> lines, int player_line)
 	m_player_line = player_line;
 }
 
-void cup_table::draw(model1 &machine)
+void tile_patch::draw(model1 &machine, const std::vector<std::string> &lines, bool blank)
 {
-	const size_t cells = size_t(WIDTH) * ROWS;
+	const size_t cells = size_t(width) * rows;
 	const bool first = m_written.empty();
 	if (first) { m_game.assign(cells, SPACE); m_written.assign(cells, SPACE); }
-	for (int row = 0; row < ROWS; row++)
-		for (int col = 0; col < WIDTH; col++) {
-			const size_t i = size_t(row) * WIDTH + col;
-			const uint32_t at = uint32_t((ROW + row) * MAP_W + COL + col);
+	for (int r = 0; r < rows; r++)
+		for (int c = 0; c < width; c++) {
+			const size_t i = size_t(r) * width + c;
+			const uint32_t at = uint32_t((row + r) * MAP_W + col + c);
 			const uint16_t now = machine.tile_word(at);
 			if (first || now != m_written[i]) m_game[i] = now;   // (the game wrote it: keep it for later)
-			uint16_t want = m_game[i];
-			if (size_t(row) < m_lines.size())
-				want = uint16_t(FONT_BOXED | uint8_t(m_lines[size_t(row)][size_t(col)]));
+			uint16_t want = blank ? SPACE : m_game[i];
+			if (size_t(r) < lines.size() && size_t(c) < lines[size_t(r)].size())
+				want = uint16_t(FONT_BOXED | uint8_t(lines[size_t(r)][size_t(c)]));
 			if (now != want) machine.tile_write(at, want);
 			m_written[i] = want;
 		}
 }
 
-void cup_table::restore(model1 &machine)
+void tile_patch::restore(model1 &machine)
 {
 	if (m_written.empty()) return;
-	for (int row = 0; row < ROWS; row++)
-		for (int col = 0; col < WIDTH; col++) {
-			const size_t i = size_t(row) * WIDTH + col;
-			const uint32_t at = uint32_t((ROW + row) * MAP_W + COL + col);
+	for (int r = 0; r < rows; r++)
+		for (int c = 0; c < width; c++) {
+			const size_t i = size_t(r) * width + c;
+			const uint32_t at = uint32_t((row + r) * MAP_W + col + c);
 			if (machine.tile_word(at) == m_written[i] && m_game[i] != m_written[i]) machine.tile_write(at, m_game[i]);
 		}
 	m_written.clear();
 	m_game.clear();
+}
+
+void cup_table::show_podium(std::vector<std::string> lines)
+{
+	for (auto &line : lines) {   // (in the middle of the screen's 62 columns)
+		if (line.size() > size_t(PODIUM_WIDTH)) line.resize(size_t(PODIUM_WIDTH));
+		line = std::string((size_t(PODIUM_WIDTH) - line.size()) / 2, ' ') + line;
+	}
+	if (lines.size() > size_t(PODIUM_ROWS)) lines.resize(size_t(PODIUM_ROWS));
+	m_podium = std::move(lines);
+}
+
+void cup_table::podium_frame(model1 &machine, uint8_t phase, uint8_t before)
+{
+	if (m_podium.empty()) return;
+	if (phase == 0x12) { m_podium_patch.restore(machine); m_podium.clear(); return; }
+	// The end of phase 1A chooses the podium (1F) when bit 30 of the record at 501330 is 1 (FE4EDD). The finish code sets
+	// it only for a race that the player wins (FEA2BC), so the program sets it for the top three of a cup.
+	if (phase == PHASE_GOAL) {
+		const uint32_t record = machine.read32(WIN_RECORD);
+		if (record >= 0x400000 && record < 0x540000 && !(machine.read32(record) & WIN_BIT)) {
+			machine.write32(record, machine.read32(record) | WIN_BIT);
+			fprintf(stderr, "cup table: frame %llu: the podium asked for (bit 30 of %06x)\n", (unsigned long long)machine.frame_number(), record);
+		}
+	}
+	if (phase == PHASE_PODIUM) m_podium_patch.draw(machine, m_podium, true);
+	else if (before == PHASE_PODIUM) { m_podium_patch.restore(machine); m_podium.clear(); }
+	else if (phase != PHASE_GOAL && phase != 0x19 && phase != 0x1f) m_podium.clear();   // (no podium came: a race with no finish)
 }
 
 void cup_table::frame(model1 &machine)
@@ -131,13 +161,14 @@ void cup_table::frame(model1 &machine)
 	const uint8_t phase = machine.work_ram()[PHASE];
 	const uint8_t before = m_phase;
 	m_phase = phase;
+	podium_frame(machine, phase, before);
 	if (m_lines.empty()) return;
 	if (phase != before)
 		fprintf(stderr, "cup table: frame %llu: phase %02x to %02x, counter %d, held %d frames\n", (unsigned long long)machine.frame_number(),
 			before, phase, int(int32_t(machine.read32(RESULT_COUNTER))), m_held);
-	if (phase == 0x12) { restore(machine); m_lines.clear(); return; }   // (the grid of a new race: an old table goes)
+	if (phase == 0x12) { m_patch.restore(machine); m_lines.clear(); return; }   // (the grid of a new race: an old table goes)
 	if (phase != PHASE_RESULT) {
-		if (before == PHASE_RESULT) { restore(machine); m_lines.clear(); }   // (the RESULT screen ended)
+		if (before == PHASE_RESULT) { m_patch.restore(machine); m_lines.clear(); }   // (the RESULT screen ended)
 		return;
 	}
 	const bool start = !(machine.m_inputs[0] & START);
@@ -152,7 +183,7 @@ void cup_table::frame(model1 &machine)
 		m_held++;
 		if (int32_t(machine.read32(RESULT_COUNTER)) < 2) machine.write32(RESULT_COUNTER, 2);
 	}
-	draw(machine);
+	m_patch.draw(machine, m_lines, false);
 }
 
 }

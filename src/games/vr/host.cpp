@@ -929,6 +929,25 @@ private:
 			for (const auto &line : table.lines) fprintf(stderr, "cup table: %s\n", line.c_str());
 			state->cup.hold = hold;
 			state->cup.show(table.lines, table.player_line);
+			// (report 2.5: the end of a cup in the top three gives the podium scene of the game, with the top three of the cup
+			// over its staff names)
+			if (complete && result->finished && cup_state.player_rank() <= 3) {
+				const auto names = short_driver_names(ctx->machine, driver_names);
+				const auto standings = cup_state.standings();
+				std::string title;
+				for (char ch : c->name) title += ch >= 'a' && ch <= 'z' ? char(ch - 'a' + 'A') : ch;
+				const int rank = cup_state.player_rank();
+				title += rank == 1 ? "  CHAMPION" : rank == 2 ? "  2ND PLACE" : "  3RD PLACE";
+				std::vector<std::string> podium{ title, "" };
+				for (size_t i = 0; i < standings.size() && i < 3; i++) {
+					char line[48];
+					snprintf(line, sizeof line, "%s  %-3s  %3d PTS", i == 0 ? "1ST" : i == 1 ? "2ND" : "3RD",
+						names[size_t(standings[i].first)].c_str(), standings[i].second);
+					podium.push_back(line);
+				}
+				for (const auto &line : podium) fprintf(stderr, "cup podium: %s\n", line.c_str());
+				state->cup.show_podium(podium);
+			}
 		}
 		apply_course_choice();
 		ctx->settings_changed();

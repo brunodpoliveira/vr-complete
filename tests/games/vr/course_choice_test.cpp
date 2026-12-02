@@ -211,9 +211,10 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 					fclose(f);
 				}
 		}
-		if (getenv("VR_DUMP_PHASES") && getenv("VR_DUMP_DIR") && racing > 600 && frame == phase_frame + 90) {
-			char tag[16];
-			snprintf(tag, sizeof tag, "phase-%02x-", phase);
+		if (getenv("VR_DUMP_PHASES") && getenv("VR_DUMP_DIR") && racing > 600 &&
+			(frame == phase_frame + 90 || (phase == 0x20 && (frame == phase_frame + 600 || frame == phase_frame + 1200)))) {
+			char tag[32];   // (the podium of phase 20 changes its text: also at 600 and 1,200 frames)
+			snprintf(tag, sizeof tag, frame == phase_frame + 90 ? "phase-%02x-" : "phase-%02x-%d-", phase, frame - phase_frame);
 			dump_tiles(m, getenv("VR_DUMP_DIR"), tag);
 		}
 		if (autopilot && racing > 600 && phase != 0x14 && (!phase_log || ++after_race > after_limit)) break;   // (the race ended: the laps so far are the result)
@@ -233,6 +234,15 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				given = true;
 			}
 			if (phase == 0x1c && frame >= phase_frame + atoi(e) && frame < phase_frame + atoi(e) + 6) m.m_inputs[0] &= uint8_t(~0x10);
+		}
+		// VR_TEST_PODIUM=1 (report 2.5, with VR_LOG_PHASES): after the race the table gets podium lines, as at the end of a cup
+		// in the top three. The podium (phases 1F and 20) must come after phase 1A also when the player did not win.
+		if (getenv("VR_TEST_PODIUM") && racing > 600) {
+			static bool given = false;
+			if (auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(m.game_state()); state && !given && phase != 0x14) {
+				state->cup.show_podium({ "TEST CUP  2ND PLACE", "", "1ST  IKE   43 PTS", "2ND  YOU   40 PTS", "3RD  KEN   38 PTS" });
+				given = true;
+			}
 		}
 		if (view >= 0 && racing >= 20 && racing < 26) {   // (gameplay.cpp, camera_cycle: the four VR buttons)
 			constexpr uint8_t system[4] = { 0x40, 0x20, 0, 0x80 };
