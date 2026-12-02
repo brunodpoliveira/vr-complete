@@ -244,6 +244,25 @@ Two findings of these tests, for later:
 - The memory of the program grows by about 1.1 GB at each restart between two races of a cup (`restart::game`): 1.2 GB, 2.3 GB, 3.5 GB, then 4.9 GB in the cup of 40 cars. The build of `vr-complete` without this work does the same (2.35 GB, then 3.44 GB in a cup of 16 cars, stopped by a cap of 4 GB). So it is a fault from before, not of more cars. A cup of 7 entries or the Grand Championship (15) can then use all the memory of a PC.
 - The cars 16 to 39 start 16 or 32 road points ahead of the arcade cars, so they lead the race from the start. In the cup of 40 cars, the drivers #31, #30 and #29 took the first three places. A start place behind the player, or a grid in rows, is a choice for the project owner after his drive.
 
+## The start places: the player last (2026-12-02)
+
+His word of 2026-12-02: "do the more cars study, since i want the player to start last".
+
+A dump of the RAM at race frames 1 and 200 of a race of 40 cars on each course, in both directions (`/home/pc/vr-sets/tools/cars-grid.sh`, the test switch `VR_RAM_DUMP_AT` with a name for each direction), found a fault in the start places of step 3. The arcade tables of Bay Bridge and Acropolis in reverse put the cars on the points 2 to 30, not 1 to 15. The new cars, 16 points ahead, then stood among the arcade cars, and two cars stood on one place (0.0 m apart on Bay Bridge).
+
+The correction (`morecars.start_routine`): car n from 16 takes the start point of its record plus (m + 1) x (the highest start point of the records 1 to 15 of the course's table, plus 2), with m = (n - 16) / 15. So each block of 15 new cars stands ahead of the whole arcade grid and of the block before it.
+
+The result with the correction (pack `mc-e`):
+
+| Measure | Result |
+| --- | --- |
+| The player's place at race frame 200 | 40th on each course in each direction, except the two below |
+| The smallest distance of two cars on the grid | 2.8 m on Beltway (normal), 4.5 m or more on each other course and direction (the arcade's own grid in pairs has 4.5 to 5 m) |
+| The length of the grid of 40 cars | 320 to 600 m (the arcade's 16 cars: 120 to 250 m) |
+| Cars slow at frame 200 | 0, except 1 on Bay Bridge in reverse |
+
+The two exceptions are a rule of the arcade: on Big Forest and on Alpine in the normal direction, the game puts the other cars behind the start line, by their numbers (FE8C63: the road point E3 - (count - car number) x 3), and the player near the front. With 16 cars the player starts 8th on Big Forest. With 40 cars the player is about 10th at frame 200. This study keeps the rule of the arcade. To start the player last on these two courses too is a question for the project owner.
+
 ## Step 5: the drive of the project owner (a guide)
 
 His word of 2026-12-02: "you may start on non RAM heavy tasks on step 5 in the meantime". The tests of steps 1 to 4 use the test driver. Only a person can say if a race of 40 cars is good to play. This guide is for that drive.
@@ -258,7 +277,7 @@ What to drive, in this order (about 30 minutes):
 
 | # | Drive | What to look at |
 | --- | --- | --- |
-| 1 | A race of 24 cars on Bay Bridge | The grid: the 8 new cars stand ahead of the arcade cars. The HUD says "16TH/24" or so. The list at the right has 5 lines. |
+| 1 | A race of 24 cars on Bay Bridge | The grid: the 8 new cars stand ahead of the arcade cars, and you are last ("24TH/24"). The list at the right has 5 lines. |
 | 2 | A race of 40 cars on Big Forest | The frames in the traffic, the pass sounds, the course map with 40 marks. Pass at least 10 cars. |
 | 3 | The same race, to its end or to the time limit | The end screen: for a place of 20 or more it shows no large place number (a known limit). The RESULT screen. |
 | 4 | An Arcade Cup of 40 cars | The cup table after each race: the top 16 and your line. The Cars row cannot change during the cup. |
@@ -266,7 +285,7 @@ What to drive, in this order (about 30 minutes):
 
 What the tests already found, and what is open for his choice:
 
-- The 24 new cars start 16 or 32 road points ahead of the arcade cars, so they lead the race. In the test cup the new drivers #31, #30 and #29 took the first three places. A choice for him: a start behind the player, a grid in rows, or as it is.
+- The 24 new cars start ahead of the arcade grid, and the player starts last (his word of 2026-12-02). So the new cars lead at the start: in the test cup the new drivers #31, #30 and #29 took the first three places.
 - Each new car takes the model, the line and the pace of one arcade car (car 1 + (n - 16) mod 15). So the field has "twins". The Other cars row (Mixed, Your car) gives the cars of the discs to them too.
 - The names of the drivers 16 to 40 come from the game's ranking table. When that table has no more names, a driver shows as "#23" and so on. His own names (`driver_names` in `settings.ini`) can fill them.
 - The memory of the program grows by about 1.1 GB at each race of a cup (a fault from before this work, in its own session).

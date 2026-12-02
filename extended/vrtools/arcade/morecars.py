@@ -20,7 +20,7 @@ another path (FE115F, FE118D) and keeps 16 cars.
 Step 3: the tables of 16 cars. A car's number (its id byte, +4) indexes them. Cars 16 to 39 keep the numbers of the object
 table: the start order loop (FE45D1) gives numbers to 16 cars only. The car setup (FE8AB0) takes the record of car
 1 + (n - 16) mod 15 of the course's car table for car n (its models, line and pace), and (FE8ADB) moves its start point
-16 road points ahead (32 for the cars from 31). The pass sound (FEA57C, FEA6A5) reads a table of 40 entries. The five
+ahead of the arcade grid (start_routine): the player starts last. The pass sound (FEA57C, FEA6A5) reads a table of 40 entries. The five
 tests of the bit of a car that a person drives (40D833, a 32-bit word) give "no" for the numbers 32 to 39.
 
 Step 4: the end screen of a race (FC2346) draws the player's place in large digits from tables for the places 1 to 19. A
@@ -65,7 +65,6 @@ SOUND_TABLE = 0xFEA7F0                                  # a pass sound for each 
 SOUND_SITES = (0xFEA57C, 0xFEA6A5)                      # mov.h FEA7F0[PC](R0), R0: 1b60c0f2 and a 32-bit displacement
 DRIVER_BITS = 0x40D833                                  # a bit for each car that a person drives
 DRIVER_SITES = (0xFE19EC, 0xFE8D48, 0xFEA949, 0xFEADE7, 0xFEAF31)     # test1 R0, 40D833[PC]
-EXTRA_SHIFT = 16                                        # the start points of cars 16 to 39: this many road points ahead
 PLACE_SITE, PLACE_SITE_BYTES = 0xFC237E, bytes.fromhex("0d2a332301" "bc2af291ed53ff")   # movz.bw 123[R19], R10; cmp.w 501114[PC], R10
 BIG_PLACES = 19                         # FC2346 draws the places 1 to 19 only (its digit tables): from place 20 it draws none
 
@@ -92,20 +91,48 @@ def record_routine(base: int) -> bytes:
 
 
 def start_routine(base: int) -> bytes:
-    """The start point (A6) of the car in R25 from its record in R0, in R1 as the arcade's code leaves it: 16 road points
-    ahead for cars 16 to 30, 32 for cars 31 to 39."""
+    """The start point (A6) of the car in R25 from its record in R0, in R1 as the arcade's code leaves it. Car n from 16
+    takes the record of car r = 1 + (n - 16) mod 15 of the course's car table, in block m = (n - 16) / 15 (0 or 1). Its
+    start point is that record's point plus (m + 1) x (the highest start point of the records 1 to 15, plus 2). So each
+    block of new cars stands ahead of the whole arcade grid and of the block before it, as the arcade grid itself: the
+    player stays last. (A first version moved them 16 points ahead: on Bay Bridge and Acropolis in reverse the arcade
+    cars stand on the points 2 to 30, and two cars stood on one point. docs/STUDY-MORE-CARS.md, step 5.)"""
     b = Block(base)
     b.emit("mov.w disp[reg],reg", 0x18, "r0", "r1")
-    b.emit("push reg", "r2")
+    for r in ("r2", "r3", "r4", "r5"):
+        b.emit("push reg", r)
     b.emit("movz.bw disp[reg],reg", 4, "r25", "r2")
     b.emit("cmp.w imm,reg", ARCADE_CARS, "r2")
     b.branch("blt", "done")
-    b.emit("add.w imm,reg", EXTRA_SHIFT, "r1")
-    b.emit("cmp.w imm,reg", 2 * ARCADE_CARS - 1, "r2")
-    b.branch("blt", "done")
-    b.emit("add.w imm,reg", EXTRA_SHIFT, "r1")
+    b.emit("sub.w imm,reg", ARCADE_CARS, "r2")          # k = n - 16
+    b.emit("mov.w imm,reg", 1, "r4")                    # m + 1
+    b.label("mod")
+    b.emit("cmp.w imm,reg", ARCADE_CARS - 1, "r2")
+    b.branch("blt", "modded")
+    b.emit("sub.w imm,reg", ARCADE_CARS - 1, "r2")
+    b.emit("add.w imm,reg", 1, "r4")
+    b.branch("br", "mod")
+    b.label("modded")                                   # r2 = k mod 15: the record is r2 + 1
+    b.emit("add.w imm,reg", 1, "r2")
+    b.emit("shl.w imm,reg", 5, "r2")
+    b.emit("mov.w reg,reg", "r0", "r3")
+    b.emit("sub.w reg,reg", "r2", "r3")                 # r3 = the table (record 0)
+    b.emit("mov.w imm,reg", 0, "r2")                    # the highest start point of the records 1 to 15
+    b.emit("mov.w imm,reg", ARCADE_CARS - 1, "r5")
+    b.label("each")
+    b.emit("add.w imm,reg", 0x20, "r3")
+    b.emit("cmp.w disp[reg],reg", 0x18, "r3", "r2")
+    b.branch("bge", "lower")
+    b.emit("mov.w disp[reg],reg", 0x18, "r3", "r2")
+    b.label("lower")
+    b.emit("sub.w imm,reg", 1, "r5")
+    b.branch("bne", "each")
+    b.emit("add.w imm,reg", 2, "r2")
+    b.emit("mul.w reg,reg", "r4", "r2")
+    b.emit("add.w reg,reg", "r2", "r1")
     b.label("done")
-    b.emit("pop reg", "r2")
+    for r in ("r5", "r4", "r3", "r2"):
+        b.emit("pop reg", r)
     b.emit("mov.h reg,disp[reg]", "r1", 0xA6, "r25")
     b.emit("rsr")
     return b.bytes()
@@ -261,5 +288,5 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
         patch_span(out, site, bytes.fromhex("1b60c0f2") + struct.pack("<i", at_of["sounds"] - site), 8)
     return out, (f"more cars: room for {MAX_CARS} cars from {CARS_RAM:#x}, the {ENTRIES - FIRST_CAR - ARCADE_CARS} objects "
                  f"after them at {MOVED_TO:#x}, {len(table)} objects (table at {BLOCK:#x}); the count of a race of one cabinet from "
-                 f"{COUNT_CELL:#x}, 16 to {MAX_CARS}; cars 16 to 39 take the records of cars 1 to 15, {EXTRA_SHIFT} road points "
-                 f"ahead (routines at {COUNT_CODE:#x})")
+                 f"{COUNT_CELL:#x}, 16 to {MAX_CARS}; cars 16 to 39 take the records of cars 1 to 15, in blocks ahead of the "
+                 f"arcade grid (routines at {COUNT_CODE:#x})")

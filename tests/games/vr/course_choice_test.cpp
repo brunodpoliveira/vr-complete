@@ -569,7 +569,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		static int dumped = -1;
 		if (ram_dump && m.work_ram()[0x1138] == 0x14 && racing != dumped && dump_now() && (dumped = racing) >= 0) {
 			// VR_RAM_DUMP=folder (a study): the work RAM and the battery RAM on each 20th race frame from 200 to 980
-			const std::string path = std::string(ram_dump) + "/ram-" + std::to_string(racing) + ".bin";
+			// (a reverse race gets its own name, docs/STUDY-MORE-CARS.md step 5: the grids of both directions)
+			const std::string path = std::string(ram_dump) + "/ram-" + std::to_string(racing) + (reverse ? "-reverse" : "") + ".bin";
 			if (FILE *f = fopen(path.c_str(), "wb")) {
 				fwrite(m.work_ram().data(), 1, m.work_ram().size(), f);
 				fwrite(m.nvram().data(), 1, m.nvram().size(), f);
