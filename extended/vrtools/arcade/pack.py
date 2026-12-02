@@ -111,6 +111,7 @@ class Pack:
     music_by_level: bool = False        # (report 13.1) each new entry's start jingle is that of the arcade course of its level
     two_row_grid: bool = False          # (report 14) the cars of a new entry start in pairs, side by side (TWO_ROW_GRID)
     bay_bridge_pit: bool = False        # (report 12) Bay Bridge has a pit stop (`baypit.py`)
+    more_cars: bool = False             # (more cars, step 1) room for 40 cars in one block (`morecars.py`)
 
     @property
     def entries(self) -> int:
@@ -212,10 +213,10 @@ UNIFIED_COURSES = (*COURSES, replace(ISLAND_TOP, bank=4, tgp_slot=10), replace(M
                    replace(BELTWAY_TOP, bank=4, tgp_slot=12))
 UNIFIED = check(Pack("unified", (*UNIFIED_COURSES, Hidden(9), Hidden(9)),
                      menu=13, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                     blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True))
+                     blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True, more_cars=True))
 UNIFIED_DELUXE = check(Pack("unified", (*UNIFIED_COURSES, replace(HIGHLAND, bank=5, tgp_slot=13), replace(SAND_PARK, bank=7, tgp_slot=14)),
                             menu=15, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
-                            blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True))
+                            blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True, more_cars=True))
 PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
 
 
@@ -261,7 +262,7 @@ def custom_pack(folder) -> Pack:
     # at the first name that comes two times, `course_pack_names` in src/games/vr/romset.cpp)
     slots += [Hidden(len(tracks) - 1)] * max(0, NEW_COURSES - len(slots))
     return check(Pack("custom", tuple(slots), menu=3 + len(tracks), magic=CUSTOM_MAGIC, reserve_weather=True,
-                      room=("polygons", "copro", "program", "data"), blocks_base=0x300000, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True))
+                      room=("polygons", "copro", "program", "data"), blocks_base=0x300000, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True, more_cars=True))
 
 
 def _hidden(c, of: int):

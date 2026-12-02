@@ -46,6 +46,15 @@ constexpr uint32_t POLYGON_PALETTE = 0x2ec980;
 // The model pointers for the car of the other driver in record `k` (0 to 15) when the other
 // drivers' cars are mixed: the address of five pointers in the directory, or 0 for the arcade's
 // own car. The cars with a model for another driver take turns with the arcade car.
+// The pool of scenery records: 127 records of 0x80 bytes after the record at 407880. A pack with room for 40 cars has 221
+// objects in place of 197 (the count at FD26E0, morecars.py), and it moves the pool to work RAM (extended/vrtools/arcade/morecars.py).
+// Then the cell 501358 gives the pool's first record.
+uint32_t board_first(model1 &machine)
+{
+	return (machine.read32(0xfd26e0) == 221 ? machine.read32(0x501358) : 0x407880) + 0x80;
+}
+uint32_t board_limit(model1 &machine) { return board_first(machine) + 0x80 * 127; }
+
 uint32_t rival_pointers(model1 &machine, const gameplay_state &state, uint32_t k)
 {
 	std::array<uint32_t, 17> with_model{};
@@ -234,11 +243,12 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	// These visibility gates also control collision handling. Full draws saved poses throughout
 	// instead of switching drawing paths at the mask or running extra collision logic.
 	const uint32_t end = machine.read32(0x501368);
-	if (end && (end < 0x407900 || end > 0x410000 || (end - 0x407900) % 0x80)) {
+	const uint32_t first = board_first(machine);
+	if (end && (end < first || end > board_limit(machine) || (end - first) % 0x80)) {
 		fprintf(stderr, "VR draw distance: invalid scenery records end %06x\n", end);
 		std::abort();
 	}
-	for (uint32_t record = 0x407900; record < end; record += 0x80) {
+	for (uint32_t record = first; record < end; record += 0x80) {
 		const uint32_t handler = machine.read32(record + 0xa);
 		if (handler != 0xffcc7d && handler != 0xffd2d8 &&
 			!(state.extended_draw_distance && (handler == 0xffc380 || handler == 0xffacf0))) continue;
@@ -396,10 +406,11 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return uint16_t(snapshot.race[offset] | uint16_t(snapshot.race[offset + 1]) << 8);
 	};
 	callbacks.frame_end = [&machine, state] {
-		// STUDY (docs/STUDY-MORE-CARS.md): VR_STUDY_CARS=N (1 to 15) races N cars in place of 16. The game start
-		// writes 16 to 501114 and 15 to 501118 (FE110F), and the grid phase activates that many records (FE1DD0).
+		// STUDY (docs/STUDY-MORE-CARS.md): VR_STUDY_CARS=N (2 to 15, or 17 to 40 with a pack that has room for 40 cars)
+		// races N cars in place of 16. The game start writes 16 to 501114 and 15 to 501118 (FE110F), and the grid phase
+		// activates that many records (FE1DD0).
 		static const int study_cars = getenv("VR_STUDY_CARS") ? atoi(getenv("VR_STUDY_CARS")) : 0;
-		if (study_cars > 0 && study_cars < 16 && machine.read8(0x501114) == 0x10) {
+		if (study_cars >= 2 && study_cars <= (machine.read32(0xfd26e0) == 221 ? 40 : 15) && study_cars != 16 && machine.read8(0x501114) == 0x10) {
 			machine.write8(0x501114, uint8_t(study_cars));
 			machine.write8(0x501118, uint8_t(study_cars - 1));
 			fprintf(stderr, "study: car count 16 -> %d\n", study_cars);
@@ -424,7 +435,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			static uint32_t frames = 0;
 			if (++frames % 600 == 0) {
 				int active = 0;
-				for (uint32_t k = 0; k < 16; k++) active += machine.read32(0x400d00 + 0x280 * k) >> 31;
+				for (uint32_t k = 0; k < uint32_t(std::max(study_cars, 16)); k++) active += machine.read32(0x400d00 + 0x280 * k) >> 31;
 				fprintf(stderr, "study: frame %u phase %02x count %u active records %d\n", frames,
 					machine.read8(0x501138), machine.read8(0x501114), active);
 			}
@@ -616,7 +627,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		object_effects effect = video_effects(machine, owner, polygon, data);
 		// Full draws collidable props from saved poses throughout, not just outside the mask.
 		// Arcade calls have a nonzero face limit; renderer-only copies walk to the terminator.
-		if (state->extended_draw_distance && size && owner >= 0x407900 && owner < 0x410000) {
+		if (state->extended_draw_distance && size && owner >= board_first(machine) && owner < board_limit(machine)) {
 			const uint32_t handler = machine.read32(owner + 0xa);
 			if (handler == 0xffcc7d || handler == 0xffd2d8 || handler == 0xffc380 || handler == 0xffacf0) {
 				effect.hidden = true;

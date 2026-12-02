@@ -149,6 +149,28 @@ Two rounds, in the order 16, 12, 8, 4. Another session ran builds and tests at t
 
 The total is about 1 to 2 weeks. The risk that stays: a routine that this study did not find, which keeps a table of 16 by car number and has no reference to the count cells. The search covered each reference to the count cells, the car base cells, the 0x280 step and the car number byte. A table that the code reaches only through a pointer can still hide.
 
+## Step 1: room for 40 cars (done 2026-12-02)
+
+The project owner's word: "Yes, start step 1". The study's plan put the whole car block in work RAM. The build uses a better layout:
+
+- Cars 0 to 15 stay at 400D00 to 4034FF. The 24 new car records follow them, at 403500 to 4094FF (car numbers 16 to 39, handler FE89D2). So the player stays at 400D00, the rain and lightning code of Extended (which writes 400D00 in its code) needs no change, and our code that reads 16 cars still works.
+- The 170 objects that were after the cars (entries 27 to 196, 403500 to 40BC7F) move to work RAM at 508000 to 51077F. The last new car's size jumps there. The game reaches each of them through its cell or the list. The boot clears work RAM (FE105C) before it builds the list (FE1071).
+- `extended/vrtools/arcade/morecars.py` writes the new table of 221 entries at 329000 in the program ROM, puts 221 at FD26E0, and changes the reader at FE14C6 to `mov.w #329000, R19`. It checks each value of the arcade first. The unified packs and the custom pack have it (`Pack.more_cars`). `VR_MORE_CARS=0` builds the old layout, for a test that compares the two.
+- Our code: the scenery pool (407880 in the arcade) moves with the other objects. `board_first` in `gameplay.cpp` reads its place from the cell 501358 when the ROM has 221 objects.
+- The pack versions: unified 13, custom 9.
+
+Tests (`/home/pc/vr-sets/tools/cars-pack.sh` and `cars-test.sh`):
+
+| Test | Result |
+| --- | --- |
+| The drive test (32 races, 1200 frames) on the unified pack with the patch and without it | The car hashes are equal in all 32 races. |
+| The lockstep test on the pack with the patch | 32 of 32 races equal to the interpreter. |
+| The gameplay test (`vr_gameplay_test`) | Passed. Its machine has no arcade boot ROM, so `board_first` uses the moved pool only when the count at FD26E0 is exactly 221. |
+| A race with 24 cars on the first course (`VR_STUDY_CARS=24`, 4000 frames, the autopilot) | 24 records active. 1 lap, no stop, no crash. |
+| A race with 40 cars, the same test | 40 records active. 1 lap, no stop, no crash. |
+
+The cars 16 to 39 still read the car table and the other tables past their 16 entries (step 3). So their models, lines and start places are not correct yet.
+
 ## Questions for the project owner
 
 1. Do you want linked play with more than 16 cars, or only a race of one cabinet?
