@@ -2,6 +2,8 @@
 
 This study is for row 25 of `docs/ROADMAP.md`: "add daytona usa tracks as a sample custom pack". The project owner asked for it on 2026-12-01 and started it again on 2026-12-02. On 2026-12-02 the owner also said: "i don't want a 1:1 daytona track, since they're texture mapped so it's not possible. just a port/adaption of it suffices".
 
+**Decision (2026-12-02):** the owner does not want a Daytona USA reader, and does not want homage tracks either. The custom packs get real circuits instead, made by `tools/vr/custom/real_track.py`. This study stays as a record.
+
 No program code changes in this study. The measurements used the `daytona.zip` of the owner and scripts outside the repository. No game data is in this document: only counts, sizes and addresses.
 
 ## 1. The answer
