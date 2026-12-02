@@ -14,6 +14,7 @@
 #include <bit>
 #include "../../../src/games/vr/autopilot.h"
 #include "../../../src/games/vr/championship.h"
+#include "../../../src/games/vr/cup_table.h"
 #include "../../../src/games/vr/gameplay.h"
 #include "../../../src/games/vr/relody.h"
 #include "../../../src/games/vr/romset.h"
@@ -97,6 +98,29 @@ static void dump_tiles(model1 &m, const std::string &dir, const std::string &tag
 		}
 		fclose(f);
 	}
+}
+
+// An example cup for the pictures of the cup table and the podium (VR_TEST_CUP_TABLE, VR_TEST_PODIUM): the Arcade Cup after
+// race 2 of 3 (the player 5th, then 1st), with the names of the game's ranking table and RELODY words.
+static game::vr::cup_lines example_cup(model1 &m, bool final_race)
+{
+	using namespace game::vr;
+	championship cup;
+	cup.start("Arcade Cup");
+	race_result r;
+	r.finished = true;
+	for (int d = 0; d < DRIVERS; d++) r.places[size_t(d)] = d == 0 ? 4 : d <= 4 ? d - 1 : d;
+	cup.add(r);
+	if (final_race) {
+		for (int d = 0; d < DRIVERS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
+		cup.add(r);
+	}
+	const auto before = cup.standings();
+	for (int d = 0; d < DRIVERS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
+	cup.add(r);
+	std::array<int, 16> opinions{};
+	for (int d = 1; d < 16; d++) opinions[size_t(d)] = d % 3 == 0 ? -30 : d % 3 == 1 ? 25 : 0;
+	return make_cup_lines("Arcade Cup", final_race ? 3 : 2, 3, before, cup.standings(), short_driver_names(m, {}), &opinions, !final_race);
 }
 
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
@@ -261,7 +285,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		if (const char *e = getenv("VR_TEST_CUP_TABLE"); e && racing > 600) {
 			static bool given = false;
 			if (auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(m.game_state()); state && !given && phase != 0x14) {
-				state->cup.show({ "TEST CUP  RACE 1 OF 2", "  1  YOU" }, 1);
+				const auto example = example_cup(m, false);
+				state->cup.show(example.lines, example.player_line);
 				given = true;
 			}
 			if (phase == 0x1c && frame >= phase_frame + atoi(e) && frame < phase_frame + atoi(e) + 6) m.m_inputs[0] &= uint8_t(~0x10);
@@ -279,7 +304,10 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		if (getenv("VR_TEST_PODIUM") && racing > 600) {
 			static bool given = false;
 			if (auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(m.game_state()); state && !given && phase != 0x14) {
-				state->cup.show_podium({ "TEST CUP  2ND PLACE", "", "1ST  IKE   43 PTS", "2ND  YOU   40 PTS", "3RD  KEN   38 PTS" });
+				const auto example = example_cup(m, true);   // (the podium lines as the host makes them: the cup's top three)
+				std::vector<std::string> podium{ "ARCADE CUP  CHAMPION", "" };
+				for (size_t i = 2; i < 5 && i < example.lines.size(); i++) podium.push_back(example.lines[i].substr(0, 18));
+				state->cup.show_podium(podium);
 				given = true;
 			}
 		}
@@ -717,7 +745,8 @@ int main(int argc, char **argv)
 	if (first < 0 || last > int(names.size())) return 2;
 	bool ok = true;
 	for (int course = first; course < last; course++) {
-		ok &= race(loaded.regions, names, course, 0, 0);
+		// (VR_TEST_RAIN=1: the first race in rain, for pictures with the test driver; the README media of 2026-12-02)
+		ok &= race(loaded.regions, names, course, 0, getenv("VR_TEST_RAIN") ? 1 : 0);
 		if (!autopilot && !arcade_set) ok &= race(loaded.regions, names, course, 1, 1);   // (the autopilot measures the dry lap only)
 	}
 	// the two mixed answers, on the first course the pack adds

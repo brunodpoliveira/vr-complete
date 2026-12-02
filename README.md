@@ -21,24 +21,24 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 
 | What | State | Notes |
 | --- | --- | --- |
-| 13 courses in one list: 3 arcade, 7 Saturn, 3 PS2 | Works | Each course races in the normal direction and in reverse, on a dry road and in rain. |
-| The program builds the courses from your files | Works | The game runs while the build runs. A notice tells you when the courses are ready. |
+| 15 courses in one list: 3 arcade, 7 Saturn, 3 PS2, Highland and Sand Park of the 32X version | Works | Each course races in the normal direction and in reverse, on a dry road and in rain. |
+| The program builds the courses from your files | Works | The game runs while the build runs. A bar at the bottom of the window shows the build, and a notice tells you when the courses are ready. The program asks for the discs and the 32X ROM at the first start, and **Menu > Courses** shows what it found. |
 | Course, direction, weather and transmission in the menu | Works | **Menu > Game**. The wheel screens of the game stay as a choice. |
-| Highland and Sand Park from the 32X version | First version | The first drive found five faults. A second version uses the road data of the 32X game. Its drive is open. |
-| 10 new cars beside the arcade F-1 | First version | 4 from the PS2 disc, 4 from the Saturn disc, 2 from the 32X ROM. Each handling value is an estimate. The cockpit view has picture faults. **Menu > Game > Other cars: Your car** gives each other driver your car, at the top speed of your car. |
-| Championship: cups with points | First version | The next race starts by itself. A cup can have random weather. A race that you do not finish gives no points. The car stays the same in a cup. |
-| RELODY: the other drivers like or dislike you | First version | Level 1 changes their pace and their line, and a note in the race shows each change. Level 2 is not started. |
+| 10 new cars beside the arcade F-1 | Works, with estimates | 4 from the PS2 disc, 4 from the Saturn disc, 2 from the 32X ROM. Each handling value is an estimate. In the cockpit view the cars show the dashboard of the arcade F-1. **Menu > Game > Other cars: Your car** gives each other driver your car, at the top speed of your car. |
+| Standings in the race | Works | Five lines in the lettering of the game: the leader with the race time, the car in front, you, the car behind and the last car, each with a name of three letters and the gap to the leader. A "BATTLE FOR 7TH" line shows the gap to a near car in thousandths. |
+| Championship: cups with points | Works | After each race the RESULT screen shows the cup table until you press Start. A cup in the top three ends on the podium scene of the game. The next race starts by itself, a cup can have random weather, and a race that you do not finish gives no points. |
+| RELODY: the other drivers like or dislike you | Works (level 1) | Their pace and their line change. A note in the lettering of the game shows each change, and a mark after each name in the standings shows the opinion. Level 2 is not started. |
+| Pit stops | Works | Big Forest and Acropolis, as in the arcade game, and Bay Bridge with a sign, a line on the road and brackets at the stop place. The pit lanes of the three real circuits are a first version. |
+| A start grid in two rows | First version | On each course. |
 | Linked play on the new courses | First version | The tests pass with two cabinets on one computer. No person raced a full linked race. Play on a LAN is not tested there. |
-| Custom tracks from an OBJ model | First version, low priority | The tests pass with two sample tracks and three real circuits. With the two discs, the custom pack also has the cars, a Custom Cup and RELODY. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
-| Packages for Windows and Linux | First version | In the [releases](https://github.com/brunodpoliveira/vr-complete/releases). The Windows package is tested under Wine only. |
+| Custom tracks from an OBJ model | First version, low priority | The tests pass with two sample tracks and three real circuits. A track can have a fork and a pit lane. With the two discs, the custom pack also has the cars, a Custom Cup and RELODY. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
+| Race clock and race length in the menu | Works | The clock can follow your car or stand still. A race has 3 to 20 laps. |
+| Packages for Windows and Linux | Works | In the [releases](https://github.com/brunodpoliveira/vr-complete/releases), with a START HERE guide. The Windows package is tested under Wine only. |
 | Builder package for the Mac | Not done | No Mac was available. |
-| Race clock and race length in the menu | First version | The clock can follow your car or stand still. A race has 3 to 20 laps. |
-| Driver names, gaps on the screen, standings screens | Not done | These are reports from the first play of the owner. |
-| A start grid in two rows on the converted courses | Not done | The cars start in one line there. |
 
 The championship and RELODY work in each course set, also with the arcade courses only. The cars come from the discs, so they need the Saturn disc and the PS2 disc.
 
-Known faults: the frame rate falls in two parts of Beltway in rain, and the car shows below the road in some parts of Beltway.
+Known faults: the car shows below the road in some parts of Beltway, and the backgrounds of the Saturn and PS2 courses look blotchy (report 20 in [docs/ROADMAP.md](docs/ROADMAP.md): a correction is in work).
 
 The features of the runtime stay: widescreen, up to 120 frames a second, split screen, LAN rooms and a free camera.
 The [README of model1-recomps](https://github.com/svera/model1-recomps#readme) describes them.
@@ -54,7 +54,7 @@ Each picture comes from the program. A test driver of the project drives the car
   </tr>
   <tr>
     <td><img src="docs/media/clip-amazon-falls-go-kart.webp" alt="The Go Kart on Amazon Falls"><br>Amazon Falls, a Saturn course, with the Go Kart of the Saturn disc.</td>
-    <td><img src="docs/media/island-rain.png" alt="The Prototype in rain on Island"><br>Island, a PS2 course, in rain. The car is the Prototype of the PS2 disc.</td>
+    <td><img src="docs/media/island-rain.png" alt="The Prototype in rain on Island, between two other cars"><br>Island, a PS2 course, in rain, between two other cars. The car is the Prototype of the PS2 disc.</td>
   </tr>
   <tr>
     <td><img src="docs/media/mountain-classic.png" alt="The Classic car on Mountain"><br>Mountain, a PS2 course, with the Classic car of the PS2 disc.</td>
@@ -67,6 +67,18 @@ Each picture comes from the program. A test driver of the project drives the car
   <tr>
     <td><img src="docs/media/course-wheel.png" alt="The course wheel with Beltway, Highland and Sand Park"><br>The course wheel of the game with three of the new courses.</td>
     <td><img src="docs/media/menu-game.png" alt="The Game page of the menu"><br><b>Menu &gt; Game</b>: the car, the weather, the championship and RELODY.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/clip-bay-bridge-pit.webp" alt="The car goes into the pit of Bay Bridge past the PIT sign, and the crew works"><br>The pit of Bay Bridge: the sign, the line on the road, the brackets at the stop place, and the crew.</td>
+    <td><img src="docs/media/relody-notes.png" alt="A race with the standings, the battle line and a RELODY note"><br>The standings in the race, with a RELODY mark after each name ("!" Cold, "+" Friendly) and a RELODY note at the bottom.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/cup-table.png" alt="The cup table on the RESULT screen"><br>The cup table on the RESULT screen after a race of a cup (a test cup).</td>
+    <td><img src="docs/media/podium.png" alt="The podium scene with the cup result at the top"><br>The end of a cup in the top three: the podium scene of the game, with the cup result at the top (a test cup).</td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/courses-32x-rom.png" alt="Menu Courses with the 32X ROM row"><br><b>Menu &gt; Courses</b>: each build, and the row of the 32X ROM.</td>
+    <td></td>
   </tr>
 </table>
 
@@ -159,11 +171,11 @@ The other way: build the program from this repository.
    ```
 
 5. Select `vr.zip` when the program asks for it.
-6. Select the Saturn disc and the PS2 disc when the program asks. "Not now" is also an answer.
-7. Race on the arcade courses at once. The builds run in the background.
-8. Open the menu with **Esc**. **Courses** shows each build, and **Game** has the course and the car.
+6. Select the Saturn disc, the PS2 disc and the 32X ROM when the program asks. "Not now" is also an answer.
+7. Race on the arcade courses at once. The builds run in the background, and a bar at the bottom of the window shows them.
+8. Open the menu with **Esc**. **Courses** shows each build and the 32X ROM, and **Game** has the course and the car.
 
-A pack build takes 10 to 25 minutes on a slow computer. The pack with all courses comes after the two disc packs, with no question.
+A pack build takes 10 to 30 minutes on a slow computer. The pack with all courses comes after the two disc packs, with no question.
 
 The same builds are available on the command line:
 
