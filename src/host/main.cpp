@@ -5143,6 +5143,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				return 1;
 			}
 			if (!complete_ahead()) return 1;
+			wait_for_gpu_when_unseen(renderer, window);
 			display_trace.log("SDL_RenderPresent returned", window);
 			if (p == 0) display_trace.presented();
 			if (p == 0) ++fps_presents;
