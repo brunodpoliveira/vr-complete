@@ -17,7 +17,7 @@ Do not pivot for the full program at one time. The cost is 60 to 100 work days, 
 The tools for option B are in this repository now:
 
 - `tools/recomp/` writes C++ from the V60 program (`make vr-static`). This C++ is exact but not readable. It is the start point for a routine.
-- The run table is a list of `{address, C++ function}` (`src/rt/rec_rt.h`, `rec::call` in `src/rt/rec_rt.cpp`). A routine in C++ takes the place of the recompiled one when its address is in this table.
+- The run table is a list of `{address, C++ function}` (`src/rt/rec_rt.h`, `rec::call` in `src/rt/rec_rt.cpp`). A routine in C++ takes the place of the recompiled one when its address is in this table. Since M12 (2026-12-02), `rec::set_override` gives a simpler way: a list of `{address, C++ function}` that `rec::call` reads before the table. The C++ function can do a part of the routine, then continue the recompiled code at an instruction of the routine (`rec::resume`). `src/games/vr/opponent.cpp` is the first example, and `docs/STUDY-RELODY2.md` explains it.
 - `tools/model1lock.cpp` runs the interpreter and the other code side by side. It compares the registers on each scanline, and the RAM and the picture on each frame.
 
 Steps for one routine:
@@ -28,7 +28,7 @@ Steps for one routine:
 4. Run the lockstep test on each course. The result must be identical.
 5. Only then change its behaviour, behind a setting. The lockstep test then runs with the setting off.
 
-Missing piece: the run table accepts a C++ function only in native mode. The interpreter needs the same hook (`src/core/v60_device.cpp`) before the lockstep test can cover step 4. Estimate: 1 day.
+Missing piece: the run table and the override list accept a C++ function only in native mode. The interpreter needs the same hook (`src/core/v60_device.cpp`) before the lockstep test can cover step 4. Estimate: 1 day.
 
 ## Legal note
 
@@ -60,8 +60,9 @@ These addresses come from the two projects' code and documents. They are the map
 | 400D00 + 280 x car | Car records, 16 cars. +00 flags, +14 speed, +1E, +22, +26 position, +34 cell, +36 yaw, +156 gear, +15A rpm. | Live Monitor, M8, M9 |
 | FCD395, FCD195 | Car table: 16 records of 32 bytes. Five model pointers, a line, a start point, a performance number. | Car colour, M7 |
 | FE8A91 | Car table choice. | Builder |
-| FEC69D to FEC7A7 | Opponent driver: follows a line, steers at the point 2 ahead, sets the speed from the performance number. | M9, M12 |
-| FEC7AB to FECA85 | Opponent brake and pass logic. | M12 |
+| FEC69D to FECEC4 | Opponent driver, one call in each frame for each car that the program drives. Part 1 (FEC69D to FEC7A6): follows a line, takes the point 2 ahead, sets the pace from the turn and the performance number. Part 1 is in C++ (`src/games/vr/opponent.cpp`). See `docs/STUDY-RELODY2.md`. | M9, M12 |
+| FEC7A7 to FECDD0 | Opponent brake and pass logic, two passes: against the car at +19C, then against the car at +198. | M12 |
+| FECDD1 to FECEC4 | Opponent steer and move: yaw, pitch and roll toward the target point, then the position. | M12 |
 | FF7616 | Opponent line switch. Not read yet. | M12 |
 | FEA597 | Rank sort by road point. | M8 |
 | FECE3D | Contact routine (writes the yaw). | M9 |

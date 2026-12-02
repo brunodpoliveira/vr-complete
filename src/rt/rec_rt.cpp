@@ -3,6 +3,7 @@
 // coroutine that hands control back at the end of each slice, and a fallback to the
 // interpreter for code the recompiler didn't reach.
 #include "rec_rt.h"
+#include "rec_override.h"
 #include "coro.h"
 
 #define PC (*rec::pc)
@@ -143,7 +144,51 @@ void reset_fallbacks()
 	active->first_fallback = 0xffffffff;
 }
 
+struct override_entry { uint32_t addr; bool (*fn)(v60_device &); };
+static std::vector<override_entry> overrides;
+
+void set_override(uint32_t addr, bool (*fn)(v60_device &))
+{
+	overrides.erase(std::remove_if(overrides.begin(), overrides.end(), [addr](const override_entry &o) { return o.addr == addr; }),
+		overrides.end());
+	if (fn) overrides.push_back({ addr, fn });
+}
+
+static void call_code(uint32_t addr);
+
 void call(uint32_t addr)
+{
+	for (const auto &o : overrides)
+		if (o.addr == addr && o.fn(*cpu)) return;
+	call_code(addr);
+}
+
+void resume(uint32_t entry, uint32_t at)
+{
+	PC = at;
+	const rec_entry *table = active->table;
+	const rec_entry *e = std::lower_bound(table, table + active->table_size, entry,
+		[](const rec_entry &a, uint32_t v) { return a.addr < v; });
+	// (the native code of a function starts with a dispatch on PC, so it can start at each instruction of its body)
+	if (e != table + active->table_size && e->addr == entry)
+		e->fn(*cpu);
+	else if (!active->resolve || !active->resolve(entry)) {
+		if (!active->fallbacks) active->first_fallback = at;
+		active->fallbacks++;
+		interpret_until_return(at);
+	}
+}
+
+void tick(int n)
+{
+	cycles -= 8 * n;
+	if (cycles <= 0 || cpu->irq_line_up()) after_insn_slow();
+}
+
+// (the game code reaches the three calls above through these pointers: rec_override.h)
+[[maybe_unused]] static const bool overrides_registered = (runtime_for_overrides = { set_override, resume, tick }, true);
+
+static void call_code(uint32_t addr)
 {
 	const rec_entry *table = active->table;
 	const rec_entry *e = std::lower_bound(table, table + active->table_size, addr,

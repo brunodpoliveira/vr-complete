@@ -60,7 +60,7 @@ Each milestone ends with a test that a person or a script can run. Estimates are
 | M9 | RELODY level 1: the opponents get an opinion of the player, and it changes their pace and line. See "RELODY, level 1". | In progress | 13 to 15 |
 | M10 | Linked play on the new courses (split screen and LAN). | Steps 1 to 4 have tests that pass, 2026-11-30. Open: a linked race of the project owner | 10 to 20 |
 | M11 | Custom tracks: an importer from a model file and a line file. | Steps 1 to 4 have tests that pass, 2026-11-30. Open: a track of the project owner | 10 to 15 |
-| M12 | RELODY level 2: the opponent routine in C++. This is the first real piece of option B. | | 15 to 30 |
+| M12 | RELODY level 2: the opponent routine in C++. This is the first real piece of option B. See `docs/STUDY-RELODY2.md`. | Started 2026-12-02 (branch `vr-relody2`, not pushed). Study done: the opponent driver is FEC69D. Step 1 done: part 1 of 3 (the line and the pace) in C++, behind `relody_level = 2` (off by default). Tests passed: the same car hashes on the 32 races with the C++ code, and the strict lockstep test with it off. First behaviour: late braking of a cold or hostile driver near the player, with tests. Open: parts 2 and 3, the hook in the interpreter, and a drive of the project owner | 15 to 30 |
 | M13 | The 32X version (Virtua Racing Deluxe): a reader for its ROM, the Stock car, and its two own courses, Highland and Sand Park. The unified pack then has 15 courses. See "The 32X version". | In progress: the Stock car is in | 15 to 25 |
 
 ### M1: what is done
