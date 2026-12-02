@@ -3,6 +3,8 @@
 #include "../game.h"
 #include "cup_table.h"
 #include "standings.h"
+#include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,8 @@ struct gameplay_state : game::gameplay_state
 	// The other drivers' cars: 0 the arcade's own, 1 mixed (the directory's cars that have a model for them, in turn),
 	// 2 the player's car (batch 9 of docs/ROADMAP.md: when it has a model for another driver).
 	int rival_cars = 0;
+	// rival_livery for each scheme (RIVAL_LIVERIES), made from the palette of the program ROM at the first use
+	std::vector<std::array<uint16_t, 1024>> rival_liveries;
 	// The race clock of the player's own race (reports 5 and 9 of docs/ROADMAP.md). 0: for the car, the clock is slower
 	// by the share that the top speed of the car is below the arcade car's. 1: the arcade's clock for each car. 2: no time
 	// limit, the clock stands still.
@@ -60,6 +64,14 @@ void set_rival_cars(model1 &machine, int mode);
 // The top speed of the player's car as a share of the arcade car's (from the top gear of the gear tables), 1 for the
 // arcade car. With rival_cars 2 the other drivers race at this share of their speed (batch 9).
 float player_car_speed_share(model1 &machine);
+// The paint of the other drivers' cars from the pack's directory (the stretch goal of batch 9 of docs/ROADMAP.md: the other
+// cars in distinct colours). Each car record has its scheme. Scheme 0 is the car's own paint. Another scheme changes the
+// red paint and the white parts of the car to other pens of the polygon palette (`palette`: its 1024 xBGR555 words).
+// rival_livery gives a pen for each pen. rival_livery_scheme gives the scheme of car record k (0 to 15) when the player's
+// car is in record `player`: only the player's car keeps its own paint.
+inline constexpr int RIVAL_LIVERIES = 16;
+std::array<uint16_t, 1024> rival_livery(const std::array<uint16_t, 1024> &palette, int scheme);
+int rival_livery_scheme(int k, int player);
 // The race clock (gameplay_state::race_clock) and the laps (gameplay_state::race_laps) of the player's own race.
 void set_race_rules(model1 &machine, int clock, int laps);
 float lod_distance(bool enabled, uint32_t caller, float distance);
