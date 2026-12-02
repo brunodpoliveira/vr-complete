@@ -658,7 +658,7 @@ The project owner gave this list on 2026-11-30 and said: "none of that is for no
 
 | Goal | His words | What exists today |
 | --- | --- | --- |
-| More opponents | "edit how many opponents on track (to add up to 40)" | Study done 2026-12-02 (his word: "Do the study now"): `docs/STUDY-MORE-CARS.md`. Possible: the arcade keeps the count in RAM (501114), the car block can move to free work RAM, and about 12 tables and our own code need a change. About 1 to 2 weeks. His answer of 2026-12-02: one cabinet only (a linked race keeps 16 cars). No game change before his word |
+| More opponents | "edit how many opponents on track (to add up to 40)" | Study done 2026-12-02 (his word: "Do the study now"): `docs/STUDY-MORE-CARS.md`. Possible: the arcade keeps the count in RAM (501114), the car block can move to free work RAM, and about 12 tables and our own code need a change. About 1 to 2 weeks. His answer of 2026-12-02: one cabinet only (a linked race keeps 16 cars), and a setting from 16 to 40 cars. No game change before his word |
 | Full racing rules | "full racing rules (yellow flags, etc)" | Nothing. |
 | Championship saves | "champioship saves (points, relody, team etc stays when you choose to resume)" | The cup and its points, and the RELODY opinions, are in the settings file and stay. There are no teams and no save slots. |
 | Names for the opponents | "names for the opponents that'll appear in..." (the message ends there) | The drivers are "Driver 2" to "Driver 16". His later answer is report 7 below. |

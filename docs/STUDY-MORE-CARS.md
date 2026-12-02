@@ -141,7 +141,7 @@ Two rounds, in the order 16, 12, 8, 4. Another session ran builds and tests at t
 ## A plan, if the project owner wants it
 
 1. The builder moves the car block: entry 10's size jumps from 400A80 to 510000, 40 car records follow, and the last car's size jumps back to 403500. The count at FD26E0 grows by 24. The table moves to free ROM. (1 day)
-2. The three count writes at FE110F, FE115F and FE118D take the count from a new setting (16 to 40). (2 hours)
+2. The three count writes at FE110F, FE115F and FE118D take the count from a new setting, Cars, 16 to 40 (his answer of 2026-12-02). (2 hours)
 3. The car table, the start order and the sound table get 40 entries. The 40D833 tests get a patch. (1 day)
 4. Linked play stays at 16 cars (his answer of 2026-12-02). The count is always 16 in a linked race, so the four link tables and the link board memory need no change. (2 hours)
 5. Our own code reads the count. The championship and RELODY get a save format for 40 drivers. The cup table gets pages. (2 to 3 days)
@@ -160,5 +160,5 @@ The total is about 1 to 2 weeks. The risk that stays: a routine that this study 
 | Question | Answer (2026-12-02) | What it changes |
 | --- | --- | --- |
 | 1. Linked play with more than 16 cars? | "One cabinet only" | More cars only in a race of one cabinet. A linked race keeps 16 cars. The tables at B00114, B00144, 40D808 + 0x144 and 40D839 stay as they are. The `test1` patch of 40D833 is still necessary, because a race of one cabinet also reads that mask (the course map). |
-| 2. The largest count | Open | |
+| 2. The largest count | "Setting 16 to 40" | A new row on the Game page: Cars, from 16 to 40, 16 by default. The builder always makes the block for 40 records, because the object table is fixed in the pack. The game start writes the setting into 501114 and 501118 (FE110F, FE115F, FE118D). The records after the count stay off, because each phase loop turns on only the count (measured with 4, 8 and 12). A linked race always writes 16. The championship and RELODY keep the count of a cup from its start to its end, as the car of the player. |
 | 3. The cup table with 40 drivers | Open | |
