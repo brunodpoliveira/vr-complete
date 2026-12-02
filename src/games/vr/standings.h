@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../machine/model1.h"
+#include "tile_patch.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -71,6 +72,17 @@ public:
 	// At the end of each frame of the machine (before the screen is drawn).
 	void frame(model1 &machine);
 
+	// RELODY in the game screen (report 3 of docs/ROADMAP.md, docs/STUDY-4B.md 2.3). marks: a mark after each name of the
+	// list, "!" for a driver that is Hostile or Cold and "+" for a driver that is Friendly or Ally. opinions: the RELODY
+	// opinions by driver (0 the player, 1 to 15 the other car records in their order, as in championship.h).
+	bool marks = false;
+	std::array<int, 16> opinions{};
+	// A note in the game's white 8 x 8 font on row 44, between SPEED and the level, for 4 seconds.
+	void show_note(const std::string &text);
+	const std::string &note() const { return m_note; }
+	// The name of three letters of a driver (championship.h numbers), "" before the race starts.
+	std::string short_name(int driver) const;
+
 	struct line
 	{
 		int record = -1;     // the car record (0 to 15)
@@ -105,6 +117,12 @@ private:
 	int m_col = -1, m_row = -1;
 	std::vector<uint16_t> m_game, m_written;
 	battle_line m_battle;
+	std::array<int, 16> m_driver_of_record{};   // (championship.h numbers)
+	std::array<int, 16> m_record_of_driver{};
+	std::string m_note;
+	int m_note_frames = 0;
+	// The note: row 44, columns 13 to 50 (the race screen has SPEED at columns 2 to 11 and the level at 51 to 58)
+	tile_patch m_note_patch{ 44, 13, 38, 1, tile_patch::WHITE };
 
 	void start(model1 &machine);
 	void read(model1 &machine);

@@ -235,6 +235,14 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			}
 			if (phase == 0x1c && frame >= phase_frame + atoi(e) && frame < phase_frame + atoi(e) + 6) m.m_inputs[0] &= uint8_t(~0x10);
 		}
+		// VR_TEST_RELODY_MARKS=N (report 3): the list shows the RELODY marks of test opinions (the drivers 1 to 7 Cold, 8 to 15
+		// Friendly), and at race frame N a note shows for 4 seconds
+		if (const char *e = getenv("VR_TEST_RELODY_MARKS"); e && phase == 0x14)
+			if (auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(m.game_state())) {
+				state->standings.marks = true;
+				for (int d = 1; d < 16; d++) state->standings.opinions[size_t(d)] = d < 8 ? -20 : 20;
+				if (racing == atoi(e)) state->standings.show_note(state->standings.short_name(3) + ": a clean pass, +8 (Cold, -14)");
+			}
 		// VR_TEST_PODIUM=1 (report 2.5, with VR_LOG_PHASES): after the race the table gets podium lines, as at the end of a cup
 		// in the top three. The podium (phases 1F and 20) must come after phase 1A also when the player did not win.
 		if (getenv("VR_TEST_PODIUM") && racing > 600) {

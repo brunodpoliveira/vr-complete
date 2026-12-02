@@ -1,4 +1,5 @@
 #include "standings.h"
+#include "relody.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -247,8 +248,17 @@ void race_standings::start(model1 &machine)
 		if (std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
 	m_player = record_of(machine.read32(PLAYER_POINTER));
 	int driver = 1;
+	m_driver_of_record.fill(-1);
+	m_record_of_driver.fill(-1);
 	for (int record = 0; record < 16; record++) {
-		if (record == m_player) { m_names[size_t(record)] = "YOU"; continue; }
+		if (record == m_player) {
+			m_names[size_t(record)] = "YOU";
+			m_driver_of_record[size_t(record)] = 0;
+			m_record_of_driver[0] = record;
+			continue;
+		}
+		m_driver_of_record[size_t(record)] = driver;
+		m_record_of_driver[size_t(driver)] = record;
 		char fallback[16];
 		snprintf(fallback, sizeof fallback, "#%02d", driver + 1);   // (as "Driver 2" of the championship)
 		m_names[size_t(record)] = size_t(driver - 1) < list.size() ? list[size_t(driver - 1)] : fallback;
@@ -302,8 +312,13 @@ void race_standings::make_lines()
 		if (q == 0) gap = format_time(m_frames);
 		else if (const int laps = laps_behind(l.record); laps > 0) gap = "+" + std::to_string(laps) + "L";
 		else gap = format_gap(gap_frames(l.record));
+		char mark = ' ';   // (report 3: the RELODY word of the driver as one mark)
+		if (const int driver = m_driver_of_record[size_t(l.record)]; marks && driver > 0) {
+			const std::string word = relody_opinions::word(opinions[size_t(driver)]);
+			mark = word == "Hostile" || word == "Cold" ? '!' : word == "Friendly" || word == "Ally" ? '+' : ' ';
+		}
 		char text[40];
-		snprintf(text, sizeof text, "%2d %-3s %6s", q + 1, m_names[size_t(l.record)].c_str(), gap.c_str());
+		snprintf(text, sizeof text, "%2d %-3s%c%6s", q + 1, m_names[size_t(l.record)].c_str(), mark, gap.c_str());
 		l.text = text;
 		if (l.player && q > 0) {   // the gap to the car in front
 			const int own = gap_frames(l.record), front = gap_frames(order[size_t(q - 1)]);
@@ -368,10 +383,32 @@ void race_standings::restore(model1 &machine)
 	m_game.clear();
 }
 
+std::string race_standings::short_name(int driver) const
+{
+	if (driver < 0 || driver >= 16 || m_record_of_driver[size_t(driver)] < 0) return "";
+	return m_names[size_t(m_record_of_driver[size_t(driver)])];
+}
+
+void race_standings::show_note(const std::string &text)
+{
+	m_note = text.substr(0, size_t(m_note_patch.width));
+	m_note = std::string((size_t(m_note_patch.width) - m_note.size()) / 2, ' ') + m_note;
+	m_note_frames = 4 * 60;
+}
+
 void race_standings::frame(model1 &machine)
 {
 	const uint8_t phase = machine.work_ram()[PHASE];
 	const bool race = phase == PHASE_RACE && !machine.read8(LINKED);
+	// the note of report 3: 4 seconds in the race, then the game's own words come back
+	if (race && enabled && m_note_frames > 0) {
+		m_note_frames--;
+		m_note_patch.draw(machine, { m_note }, true);
+	} else {
+		m_note_patch.restore(machine);
+		m_note.clear();
+		m_note_frames = 0;
+	}
 	if (!race) {
 		restore(machine);
 		m_battle.restore(machine);

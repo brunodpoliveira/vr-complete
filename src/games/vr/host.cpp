@@ -203,6 +203,7 @@ public:
 		}
 		if (const auto it = settings.find("championship"); it != settings.end()) cup_state = championship::from_text(it->second);
 		if (const auto it = settings.find("relody"); it != settings.end()) relody_on = it->second == "on";
+		if (const auto it = settings.find("relody_notes"); it != settings.end()) relody_notes = it->second == "marks" ? 1 : it->second == "off" ? 2 : 0;
 		if (const auto it = settings.find("relody_opinions"); it != settings.end()) opinions = relody_opinions::from_text(it->second);
 		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
@@ -283,6 +284,7 @@ public:
 		}
 		if (cup_state.running()) fprintf(f, "championship = %s\n", cup_state.text().c_str());
 		if (relody_on) fprintf(f, "relody = on\n");
+		if (relody_notes) fprintf(f, "relody_notes = %s\n", relody_notes == 1 ? "marks" : "off");
 		if (opinions.text() != relody_opinions{}.text()) fprintf(f, "relody_opinions = %s\n", opinions.text().c_str());
 	}
 
@@ -484,8 +486,8 @@ private:
 			items.push_back({ "Standings",
 				"In a race of one cabinet, five lines in place of the lap times: the leader with the race time, the car in front "
 				"of you, you, the car behind and the last car, each with the gap to the leader. Your line also shows the gap to "
-				"the car in front. The names are from the ranking table of the game. Put your own names in settings.ini, for "
-				"example driver_names = ABC,DEF.",
+				"the car in front. The names come from the ranking table of the game the first time, and then stay in settings.ini "
+				"(driver_names = ABC,DEF,...), where you can change them. The RELODY and Championship pages use the same names.",
 				[this] { return std::string(standings_on ? "On" : "Off"); },
 				[this](int) {
 					standings_on = !standings_on;
@@ -787,9 +789,32 @@ private:
 	int race_clock = 0;                     // 0 for the car, 1 the arcade's, 2 no time limit (gameplay_state::race_clock)
 	int race_laps = 5;
 	static constexpr std::array<int, 6> LAP_CHOICES{ 3, 5, 8, 10, 15, 20 };
-	// The menu's Standings row and the setting driver_names (report 7 of the project owner, docs/STUDY-4B.md)
+	// The menu's Standings row and the setting driver_names (report 7 of the project owner, docs/STUDY-4B.md). The names
+	// of three letters of the drivers 1 to 15 (championship.h numbers). The first time, the program takes them from the
+	// ranking table of the game and writes them to settings.ini, so each driver keeps its name: the ranking table changes
+	// when the player enters a name after a good time. The list in the race, the cup table, the RELODY notes and the menu
+	// pages all use these names.
 	bool standings_on = true;
 	std::vector<std::string> driver_names;
+	bool roster_complete() const { return driver_names.size() >= 15; }
+	void fill_roster()
+	{
+		if (roster_complete() || ctx->machine.frame_number() < 600 || ctx->machine.frame_number() % 600) return;
+		const auto names = short_driver_names(ctx->machine, driver_names);
+		for (int driver = 1; driver < 16; driver++)
+			if (names[size_t(driver)].empty() || names[size_t(driver)][0] == '#') return;   // (the game's ranking table is not ready yet)
+		driver_names.assign(names.begin() + 1, names.end());
+		std::string text;
+		for (const auto &name : driver_names) text += (text.empty() ? "" : ",") + name;
+		fprintf(stderr, "driver names: %s (kept in settings.ini)\n", text.c_str());
+		ctx->settings_changed();
+	}
+	// The name of a driver for the menu pages and the notes: "YOU", or the name of three letters.
+	std::string roster_name(int driver) const
+	{
+		if (driver == 0) return "YOU";
+		return driver >= 1 && size_t(driver - 1) < driver_names.size() ? driver_names[size_t(driver - 1)] : driver_name(driver);
+	}
 	// A race keeps the cars that it started with (report 1 of the project owner, docs/ROADMAP.md): the game loads the
 	// models of a car with the course, and the handling of a new car in the middle of a race is a new car under the
 	// player. From the load of the course (phase 11) to the results (phase 1D) a new choice waits for the next race.
@@ -893,8 +918,11 @@ private:
 	{
 		if (car_pending && !in_race()) apply_car();   // (a car that the player chose in a race)
 		if (ctx) set_race_rules(ctx->machine, race_clock, race_laps);
+		if (ctx) fill_roster();
 		if (auto state = ctx ? std::dynamic_pointer_cast<gameplay_state>(ctx->machine.game_state()) : nullptr) {
 			state->standings.enabled = standings_on;
+			state->standings.marks = relody_on && relody_notes != 2;   // (report 3)
+			state->standings.opinions = opinions.value;
 			if (state->standings.custom_names != driver_names) state->standings.custom_names = driver_names;
 		}
 		if (!ctx || ctx->link_player) return;
@@ -1033,7 +1061,7 @@ private:
 			page.items.push_back(std::move(table));
 			int rank = 0;
 			for (const auto &[driver, points] : cup_state.standings()) {
-				menu_item row{ std::to_string(++rank) + ". " + driver_name(driver), "", {}, {} };
+				menu_item row{ std::to_string(++rank) + ". " + roster_name(driver), "", {}, {} };
 				row.info = true;
 				// (with RELODY on: what the driver thinks of the player, beside its points)
 				const std::string opinion = relody_on && driver ? std::string(relody_opinions::word(opinions.value[size_t(driver)])) + ", " : std::string();
@@ -1056,6 +1084,7 @@ private:
 	// RELODY (docs/ROADMAP.md, M9; relody.h has the rules): in the player's own race the drivers' pace follows their opinions,
 	// and what happens in the race changes the opinions. The opinions stay in the settings.
 	bool relody_on = false;
+	int relody_notes = 0;   // report 3: 0 notes and marks in the game screen, 1 marks only, 2 off
 	relody_opinions opinions;
 	relody_observer relody_watch;
 	relody_pacer relody_pace_now;
@@ -1063,6 +1092,13 @@ private:
 	bool rival_share_told = false;   // (the log line of batch 9, one time in a race)
 	int relody_frames = 0, relody_note_frame = -100000;                     // for the notes to the player
 	std::array<int, RELODY_DRIVERS> relody_line_note = [] { std::array<int, RELODY_DRIVERS> a; a.fill(-100000); return a; }();
+	// A driver's name for a note: the same name as in the standings and the menu pages.
+	std::string relody_name(int driver)
+	{
+		auto state = std::dynamic_pointer_cast<gameplay_state>(ctx->machine.game_state());
+		const std::string name = state ? state->standings.short_name(driver) : "";
+		return name.empty() ? roster_name(driver) : name;
+	}
 	void relody_frame(uint8_t phase)
 	{
 		const bool race = relody_on && phase == 0x14 && modes_open() && ctx->machine.read8(0x40dc8c) == 0;
@@ -1089,22 +1125,27 @@ private:
 			for (const auto &[driver, way] : relody_pace_now.changed) {
 				if (relody_frames - relody_line_note[size_t(driver)] < 1200) continue;
 				relody_line_note[size_t(driver)] = relody_frames;
-				note = driver_name(driver) + " (" + relody_opinions::word(opinions.value[size_t(driver)]) + ") " +
+				note = relody_name(driver) + " (" + relody_opinions::word(opinions.value[size_t(driver)]) + ") " +
 					(way > 0 ? "blocks you" : "gives you room");
 			}
 			for (const auto &event : relody_watch.frame(ctx->machine)) {
 				const int before = opinions.value[size_t(event.driver)];
 				opinions.add(event);
 				const int now = opinions.value[size_t(event.driver)], step = relody_event_value(event.what);
-				fprintf(stderr, "RELODY: driver %d, %s: its opinion is now %d\n", event.driver + 1, relody_event_name(event.what), now);
+				fprintf(stderr, "RELODY: driver %d (%s), %s: its opinion is now %d\n", event.driver + 1, roster_name(event.driver).c_str(),
+					relody_event_name(event.what), now);
 				const bool new_word = std::string(relody_opinions::word(before)) != relody_opinions::word(now);
 				if (std::abs(step) >= 6 || new_word)
-					note = driver_name(event.driver) + ": " + relody_event_note(event.what) + ", " + (step > 0 ? "+" : "") + std::to_string(step) +
+					note = relody_name(event.driver) + ": " + relody_event_note(event.what) + ", " + (step > 0 ? "+" : "") + std::to_string(step) +
 						" (" + relody_opinions::word(now) + ", " + std::to_string(now) + ")";
 			}
-			if (!note.empty() && relody_frames - relody_note_frame >= 120 && ctx->toast) {
+			if (!note.empty() && relody_frames - relody_note_frame >= 120 && relody_notes == 0) {
 				relody_note_frame = relody_frames;
-				ctx->toast(note);
+				// (report 3: in the letters of the game when the standings are on, else at the corner of the window)
+				auto state = std::dynamic_pointer_cast<gameplay_state>(ctx->machine.game_state());
+				if (state && standings_on) state->standings.show_note(note);
+				else if (ctx->toast) ctx->toast(note);
+				fprintf(stderr, "RELODY note: %s\n", note.c_str());
 			}
 		} else if (relody_race) ctx->settings_changed();   // (the race's end: the opinions go to the settings)
 		relody_race = race;
@@ -1120,12 +1161,21 @@ private:
 				relody_on = !relody_on;
 				ctx->settings_changed();
 			} });
+		page.items.push_back({ "In the race", "Notes and marks: a note in the letters of the game above the speed when a driver's "
+			"opinion changes much or when a driver blocks you or gives you room, and a mark after each name of the standings: "
+			"\"!\" Hostile or Cold, \"+\" Friendly or Ally. Marks only: no notes. Off: no notes and no marks. With Game > "
+			"Standings off, the notes show at the corner of the window.",
+			[this] { return std::string(relody_notes == 0 ? "Notes and marks" : relody_notes == 1 ? "Marks only" : "Off"); },
+			[this](int d) {
+				relody_notes = ((relody_notes + d) % 3 + 3) % 3;
+				ctx->settings_changed();
+			} });
 		menu_item heading{ "What the drivers think of you", "", {}, {} };
 		heading.info = true;
 		heading.heading = true;
 		page.items.push_back(std::move(heading));
 		for (int driver = 1; driver < RELODY_DRIVERS; driver++) {
-			menu_item row{ driver_name(driver), "", {}, {} };
+			menu_item row{ roster_name(driver), "", {}, {} };
 			row.info = true;
 			row.value = [this, driver] {
 				const int v = opinions.value[size_t(driver)];

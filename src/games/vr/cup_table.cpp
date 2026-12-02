@@ -14,13 +14,8 @@ constexpr uint32_t PHASE = 0x1138;       // in the work RAM
 constexpr uint32_t RESULT_COUNTER = 0x50113c;
 constexpr int HOLD_FRAMES = 60 * 60;     // the longest hold: 60 seconds
 constexpr uint8_t START = 0x10;          // in input port 0, 0 when pressed
-// The RESULT screen leaves the rows 21 to 39 of tile map 0 empty. The table starts at row 22, in the middle columns.
-constexpr int MAP_W = 64, ROW = 22, ROWS = 18, COL = (62 - cup_table::WIDTH) / 2;
 // The podium (report 2.5): the record whose bit 30 chooses it.
 constexpr uint32_t WIN_RECORD = 0x501330, WIN_BIT = 0x40000000;
-// The green font on black boxes (C000 plus the ASCII code): the 3D picture of the RESULT screen is behind the table, and
-// white letters on it are hard to read. The player's line has a ">" at its start.
-constexpr uint16_t FONT_BOXED = 0xc000, SPACE = 0x8020;
 }
 
 std::array<std::string, 16> short_driver_names(model1 &machine, const std::vector<std::string> &custom)
@@ -89,43 +84,11 @@ cup_lines make_cup_lines(const std::string &cup_name, int race, int races, const
 
 void cup_table::show(std::vector<std::string> lines, int player_line)
 {
-	if (lines.size() > size_t(ROWS)) lines.resize(size_t(ROWS));
+	if (lines.size() > size_t(m_patch.rows)) lines.resize(size_t(m_patch.rows));
 	for (auto &line : lines) line.resize(size_t(WIDTH), ' ');
 	if (player_line >= 0 && size_t(player_line) < lines.size()) lines[size_t(player_line)][0] = '>';
 	m_lines = std::move(lines);
 	m_player_line = player_line;
-}
-
-void tile_patch::draw(model1 &machine, const std::vector<std::string> &lines, bool blank)
-{
-	const size_t cells = size_t(width) * rows;
-	const bool first = m_written.empty();
-	if (first) { m_game.assign(cells, SPACE); m_written.assign(cells, SPACE); }
-	for (int r = 0; r < rows; r++)
-		for (int c = 0; c < width; c++) {
-			const size_t i = size_t(r) * width + c;
-			const uint32_t at = uint32_t((row + r) * MAP_W + col + c);
-			const uint16_t now = machine.tile_word(at);
-			if (first || now != m_written[i]) m_game[i] = now;   // (the game wrote it: keep it for later)
-			uint16_t want = blank ? SPACE : m_game[i];
-			if (size_t(r) < lines.size() && size_t(c) < lines[size_t(r)].size())
-				want = uint16_t(FONT_BOXED | uint8_t(lines[size_t(r)][size_t(c)]));
-			if (now != want) machine.tile_write(at, want);
-			m_written[i] = want;
-		}
-}
-
-void tile_patch::restore(model1 &machine)
-{
-	if (m_written.empty()) return;
-	for (int r = 0; r < rows; r++)
-		for (int c = 0; c < width; c++) {
-			const size_t i = size_t(r) * width + c;
-			const uint32_t at = uint32_t((row + r) * MAP_W + col + c);
-			if (machine.tile_word(at) == m_written[i] && m_game[i] != m_written[i]) machine.tile_write(at, m_game[i]);
-		}
-	m_written.clear();
-	m_game.clear();
 }
 
 void cup_table::show_podium(std::vector<std::string> lines)

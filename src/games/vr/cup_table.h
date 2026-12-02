@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../machine/model1.h"
+#include "tile_patch.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -11,20 +12,6 @@ namespace game::vr {
 // (championship.h): 0 is the player ("YOU"), 1 to 15 the other car records in their order. The names that the player gives
 // (the setting driver_names) come first, then the names of the game's ranking table, then "#02" to "#16".
 std::array<std::string, 16> short_driver_names(model1 &machine, const std::vector<std::string> &custom);
-
-// A part of tile map 0 that the program writes in the game's green 8 x 8 font (C000 plus the ASCII code), and gives back to
-// the game later: the game's own words are kept while the program writes over them.
-struct tile_patch
-{
-	int row = 0, col = 0, width = 0, rows = 0;
-	tile_patch(int row, int col, int width, int rows) : row(row), col(col), width(width), rows(rows) {}
-	// The lines from the first row and column. blank: the cells with no text are spaces, else the game's own words.
-	void draw(model1 &machine, const std::vector<std::string> &lines, bool blank);
-	void restore(model1 &machine);
-
-private:
-	std::vector<uint16_t> m_game, m_written;
-};
 
 // The lines of the cup table: a title ("ARCADE CUP  RACE 2 OF 3", "PRESS START" at the right with `press_start`), a header,
 // and a line for each driver: the place in the cup, the name, the points, the points of this race, the change of place
