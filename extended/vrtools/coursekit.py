@@ -84,7 +84,7 @@ def ground_walls(tris: np.ndarray, index) -> np.ndarray:
 
 def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, ground: np.ndarray, tarmac: np.ndarray,
                 line: np.ndarray, gates: list, start_height: float | None = None, sky=((70, 120, 200), (220, 230, 250)),
-                pit=None):
+                pit=None, forks=(), fork_ground=None):
     """The course `name`.
     - `scenery`: the triangles that the player sees (N, 3, 3). `colour_of`: for each one its entry of `colours`, a list
       of at most 256 (r, g, b).
@@ -99,6 +99,9 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
     - `pit` (report 12 of docs/ROADMAP.md): (the points (x, z) of the middle of the pit lane, in the race direction, the place
       (x, z) of the pit box), or None. The lane is road of `ground` beside the road, apart from it (`custom.pit_lane`). The PS2
       course path makes the pit stop from them (`convert.ps2course.pit_lane`: the paths PIT01 and PIT00).
+    - `forks` (report 24): the line (x, z) of each fork, from the split to the join, in the race direction (`custom.fork_lines`).
+      `fork_ground`: for each triangle of `ground`, True for road of a fork that is not road of the course (`custom.fork_road`).
+      The PS2 course path makes the road of each fork from them (`convert.ps2course.fork_pieces`: the paths FORK1, FORK2, ...).
     The report of the course is its `source_report`."""
     from vrtools.convert.ps2course import _TriIndex
     from vrtools.ps2 import model, picture, vcp
@@ -125,6 +128,9 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
     turn = np.degrees(np.abs((np.roll(heading, -1) - heading + np.pi) % (2 * np.pi) - np.pi)) / LINE_STEP
     origin = np.array([line[0][0], heights[0], line[0][1]])
     kinds = np.where(tarmac, vcp.KIND_TARMAC, vcp.KINDS_VERGE[0]).astype(np.uint32)
+    if fork_ground is not None and len(forks):
+        from vrtools.convert.ps2course import FORK_KIND
+        kinds[np.asarray(fork_ground, dtype=bool)] = FORK_KIND
     road = vcp.CollisionSet((0, 0, 0, 0), 6.0, (-(ground - origin)).astype(np.float32), kinds, 0)
     wall_tris = ground_walls(ground, index)
     walls = vcp.CollisionSet((0, 0, 0, 0), 6.0, (-(wall_tris - origin)).astype(np.float32), np.zeros(len(wall_tris), np.uint32), 0)
@@ -134,6 +140,9 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
         lane, box = np.asarray(pit[0], dtype=float), np.asarray([pit[1]], dtype=float)
         paths["PIT01"] = -(np.stack([lane[:, 0], np.zeros(len(lane)), lane[:, 1]], 1) - origin)
         paths["PIT00"] = -(np.stack([box[:, 0], np.zeros(1), box[:, 1]], 1) - origin)
+    for k, fork in enumerate(forks):                    # (the PS2 path reads x and z of these paths)
+        f = np.asarray(fork, dtype=float)
+        paths[f"FORK{k + 1}"] = -(np.stack([f[:, 0], np.zeros(len(f)), f[:, 1]], 1) - origin)
     q = -(scenery - origin)                              # the picture, in the PS2 frame's sense
     # the picture: one mesh, each triangle with the texture place of its colour in a 16 by 16 atlas
     colour_of = np.asarray(colour_of)

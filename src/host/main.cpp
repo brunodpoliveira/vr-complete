@@ -856,7 +856,8 @@ inline constexpr int UNIFIED_VERSION = 9;   // (6: the start jingle by the level
                                             // of Bay Bridge's pit, report 26)
 // The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack).
 // 3: Bay Bridge's pit stop, and the pit lane of a track (report 12). 4: the sign of Bay Bridge's pit (report 26).
-inline constexpr int CUSTOM_VERSION = 4;
+// 5: the fork of a track, and the lap credits of its road (report 24).
+inline constexpr int CUSTOM_VERSION = 5;
 inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // the packs there are, in the order the game tries them
 // The custom pack (docs/ROADMAP.md, M11): the arcade courses and the player's own tracks, built from the folders in

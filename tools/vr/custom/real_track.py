@@ -13,6 +13,10 @@ CIRCUIT is a key of CIRCUITS (interlagos, monaco, suzuka). `fetch` downloads the
 heights from the OpenTopoData API (the dataset srtm30m). `make` writes the track folder from these files only. `all`
 writes the folder of each circuit in OUT_FOLDER, as 01-interlagos, 02-monaco and 03-suzuka.
 
+Each circuit has a pit lane beside its start straight, on the side of the real pit lane (report 24 of docs/ROADMAP.md),
+and the setting `pit` in its track.ini. The lane is not the real lane of OpenStreetMap: the real lanes do not keep to the
+rules of a lane for the builder (docs/CUSTOM-TRACKS.md, "A pit lane"). The pit building stands behind the lane.
+
 The data licenses:
 - OpenStreetMap: the Open Database License (ODbL) 1.0, (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright.
   A track folder is a produced work of the database. It must show the attribution (track.ini and track.obj have it).
@@ -45,14 +49,17 @@ AGENT = "vr-complete-real-track/1.0"
 CIRCUITS = {
     "interlagos": dict(
         relation=6781071, ahead=138567001, start=13826424125, name="INTERLAGOS", host="bay bridge", level="medium", laps=4,
+        pit=(-1, -250.0, -180.0, 120.0, 190.0),
         width=13.0, verge=10.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="110 150 200 215 225 240",
         land=(0.36, 0.52, 0.26), town=0.45, trees=0.6),
     "monaco": dict(
         relation=148194, ahead=1081401616, start=4937755860, name="MONACO", host="acropolis", level="expert", laps=3,
+        pit=(1, -220.0, -160.0, 80.0, 140.0),
         width=9.0, verge=2.5, walls=True, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, grow=1.6, sky="95 150 215 205 225 245",
         land=(0.62, 0.60, 0.55), town=1.0, trees=0.25, sea=True, smooth=60),
     "suzuka": dict(
         relation=284570, ahead=183391665, start=(183391665, 0.55), name="SUZUKA", host="acropolis", level="expert", laps=3,
+        pit=(1, -260.0, -190.0, 120.0, 190.0),
         width=13.0, verge=11.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="100 140 195 210 220 238",
         land=(0.30, 0.50, 0.24), town=0.25, trees=1.0),
 }
@@ -227,6 +234,14 @@ LAND_UNDER, LAND_RISE = 4.5, 0.05  # near the road, the land is LAND_UNDER metre
 CLEARANCE = 8.0                    # metres between the two roads at a crossing
 TUNNEL_HEIGHT = 6.5
 START_BAND = 1.5                   # metres: the length of the white start line
+# The pit lane (report 24): `pit` of CIRCUITS is (its side: -1 left, 1 right, then four places in metres from the start
+# line along the lap: the start of the mouth, the start of the pit wall, the end of the pit wall, the end of the exit).
+# Beside the pit wall the lane is PIT_LANE wide, PIT_GAP outside the barrier of the road: the barrier is the pit wall, and
+# the gap with no ground gives the wall of the builder. In the mouth and the exit the road widens out to the lane.
+PIT_GAP = 2.5
+PIT_LANE = 11.0
+PIT_VERGE = 3.0                    # metres of grass outside the mouth and the exit
+PIT_FULL = 10.0                    # the mouth is as wide as the lane this many metres before the pit wall
 COLOURS = {
     "road": (0.36, 0.36, 0.38), "road_dark": (0.32, 0.32, 0.34), "road_line": (0.92, 0.92, 0.92),
     "kerb_red": (0.80, 0.12, 0.10), "kerb_white": (0.95, 0.95, 0.95), "paint_start": (0.97, 0.97, 0.97),
@@ -399,6 +414,30 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
     rows = _rows(xs, zs, widths)
     half_reach = [w / 2 + KERB + c["verge"] for w in widths]
     sea = c.get("sea", False)
+    arc = [0.0]
+    for k in range(1, n):
+        arc.append(arc[-1] + math.hypot(xs[k] - xs[k - 1], zs[k] - zs[k - 1]))
+    lap_length = arc[-1] + math.hypot(xs[0] - xs[-1], zs[0] - zs[-1])
+    pit = c.get("pit")
+
+    def pit_side(k: int):
+        """The pit lane at line point k on the side pit[0]: None, or (mouth, road from, road to, ground to) as distances
+        from the middle. mouth is True in the mouth and the exit, where the road of the course widens out to the lane."""
+        if not pit:
+            return None
+        side, p0, p1, p2, p3 = pit
+        s = arc[k] if arc[k] <= lap_length / 2 else arc[k] - lap_length
+        if not p0 <= s <= p3:
+            return None
+        w = widths[k] / 2
+        full = half_reach[k] + PIT_GAP + PIT_LANE
+        if p1 <= s <= p2:
+            return False, half_reach[k] + PIT_GAP, full, full
+        t = (s - p0) / (p1 - PIT_FULL - p0) if s < p1 else (p3 - s) / (p3 - p2 - PIT_FULL)
+        out = w + (full - w) * min(1.0, max(0.0, t))
+        return True, w, out, out + PIT_VERGE
+
+    lane_points = []                                     # (x, z, half width) along the middle of the lane, for `free`
 
     def land_height(x: float, z: float) -> float:
         """The land: SRTM, near the road a little under the road (the lowest road at a crossing)."""
@@ -439,6 +478,12 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
             radius = 1.0 / max(abs(curve[k]), 1e-6)
             inner = 1 if curve[k] > 0 else -1          # the side of the centre of the corner: +1 right, -1 left
             offsets = [-(w + KERB + c["verge"]), -(w + KERB), -w, w, w + KERB, w + KERB + c["verge"]]
+            lane = pit_side(k)
+            if lane and lane[0]:                       # the mouth or the exit: no kerb and no verge on the side of the lane
+                if pit[0] > 0:
+                    offsets[4] = offsets[5] = w
+                else:
+                    offsets[0] = offsets[1] = -w
             offsets = [o if (o > 0) != (inner > 0) else math.copysign(min(abs(o), 0.8 * radius), o) for o in offsets]
             sections.append([(x + rx * o, road[k], z + rz * o) for o in offsets])
         a, b = sections
@@ -457,7 +502,25 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
         up = 1.6 if c["walls"] else BARRIER_UP
         wall = ("wall_red" if (r // 6) % 2 else "wall") if c["walls"] else ("barrier_red" if (r // 8) % 2 else "barrier")
         bridge = over_road(i) or over_road(j)
+        lanes = (pit_side(i), pit_side(j))
+        for k, lane in ((i, lanes[0]), (j, lanes[1])):
+            if lane:
+                lane_points.append((xs[k] + _right(xs, zs, k)[0] * pit[0] * (lane[1] + lane[2]) / 2,
+                                    zs[k] + _right(xs, zs, k)[1] * pit[0] * (lane[1] + lane[2]) / 2, (lane[2] - lane[1]) / 2))
+        if lanes[0] and lanes[1]:                      # the lane: road, grass outside the mouth, a barrier at its outer edge
+            ring = []
+            for k, lane in ((i, lanes[0]), (j, lanes[1])):
+                rx, rz = _right(xs, zs, k)
+                ring.append([(xs[k] + rx * pit[0] * o, road[k], zs[k] + rz * pit[0] * o) for o in lane[1:]])
+            (a0, a1, a2), (b0, b1, b2) = ring
+            m.face("road" if (r // 3) % 2 else "road_dark", [a0, a1, b1, b0])
+            m.face("grass", [a1, a2, b2, b1])
+            rx, rz = _right(xs, zs, i)
+            m.face("barrier", [(a2[0], a2[1] - BARRIER_DOWN, a2[2]), (b2[0], b2[1] - BARRIER_DOWN, b2[2]), (b2[0], b2[1] + BARRIER_UP, b2[2]),
+                               (a2[0], a2[1] + BARRIER_UP, a2[2])], (-rx * pit[0], 0.0, -rz * pit[0]))
         for e, side in ((0, -1), (5, 1)):
+            if pit and side == pit[0] and any(lane and lane[0] for lane in lanes):
+                continue                               # (no barrier across the mouth and the exit)
             rx, rz = _right(xs, zs, i)
             wide = 0.0 if bridge else min(shoulder(i, side), shoulder(j, side))
             if bridge:
@@ -506,6 +569,8 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
     def free(x: float, z: float, reach: float) -> bool:
         if not (box[0] + 5 < x < box[1] - 5 and box[2] + 5 < z < box[3] - 5):
             return False
+        if any(math.hypot(x - lx, z - lz) < half + PIT_VERGE + 3.0 for lx, lz, half in lane_points):
+            return False
         if sea and heights.land(x, z) - base < 1.5 and base == 0.0:
             return False
         return near.nearest(x, z, reach) > reach
@@ -516,9 +581,12 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
         k = along % n
         rx, rz = _right(xs, zs, k)
         d = -(half_reach[k] + 6.0)
+        if pit and pit[0] < 0 and pit_side(k):                    # (behind the pit lane)
+            d -= PIT_GAP + PIT_LANE + PIT_VERGE + 4.0
         if free(xs[k] + rx * d * 1.6, zs[k] + rz * d * 1.6, half_reach[k] + 4.0):
             _stand(m, xs, zs, k, d, road[k], rng)
-    _pit_building(m, xs, zs, road, half_reach, lambda x, z, k: free(x, z, half_reach[k] + 4.0))
+    _pit_building(m, xs, zs, road, half_reach, lambda x, z, k: free(x, z, half_reach[k] + 4.0), pit[0] if pit else 1,
+                  PIT_GAP + PIT_LANE + PIT_VERGE if pit else 0.0)
     # 5. grandstands at the corners, buildings and trees, placed by chance, away from the road
     placed = []
     for k in range(0, n, 3):
@@ -587,7 +655,8 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
                 f"# {ATTRIBUTION}\n"
                 f"# The real lap is {lap:.0f} metres. The scale makes it {lap / scale:.0f} metres in the game.\n"
                 f"name = {c['name']}\nhost = {c['host']}\nlevel = {c['level']}\nlaps = {c['laps']}\nscale = {scale:.4f}\n"
-                f"checkpoints = {c['checkpoints']}\nsky = {c['sky']}\n" + (f"round = {int(c['round'])}\n" if "round" in c else ""))
+                f"checkpoints = {c['checkpoints']}\nsky = {c['sky']}\n" + (f"round = {int(c['round'])}\n" if "round" in c else "") +
+                (f"pit = {(pit[1] % lap_length) / lap_length:.4f} {pit[4] / lap_length:.4f} {'left' if pit[0] < 0 else 'right'}\n" if pit else ""))
     report = {"track": key, "triangles": m.triangles(), "materials": len(used), "scale": round(scale, 4),
               "lap_real": round(lap), "lap_game": round(lap / scale), "size_game": (round((box[1] - box[0]) / scale), round((box[3] - box[2]) / scale)),
               "crossings": len(crossings), "rows": len(rows), "base_height": round(base, 1),
@@ -742,13 +811,16 @@ def _stand(m: Model, xs, zs, k: int, d: float, ground: float, rng, length: float
     m.face("stand_roof", roof, (0.0, -1.0, 0.0))
 
 
-def _pit_building(m: Model, xs, zs, road, half_reach, free) -> None:
-    """A long low pit building on the right of the start straight, from 60 metres before the line to 200 after it."""
+def _pit_building(m: Model, xs, zs, road, half_reach, free, side: int = 1, behind: float = 0.0) -> None:
+    """A long low pit building on the start straight, from 60 metres before the line to 200 after it, on the right (side 1)
+    or on the left (side -1), `behind` metres farther out (behind the pit lane). The building is a part of the picture only:
+    the check `free` is for the land at its corners."""
     n = len(xs)
     for a in range(-60, 200, 40):
         k0, k1 = a % n, (a + 40) % n
         r0, r1 = _right(xs, zs, k0), _right(xs, zs, k1)
-        d0, d1 = half_reach[k0] + 9.0, half_reach[k1] + 9.0
+        r0, r1 = (r0[0] * side, r0[1] * side), (r1[0] * side, r1[1] * side)
+        d0, d1 = half_reach[k0] + 9.0 + behind, half_reach[k1] + 9.0 + behind
         corners = [(xs[k0] + r0[0] * d0, zs[k0] + r0[1] * d0), (xs[k1] + r1[0] * d1, zs[k1] + r1[1] * d1),
                    (xs[k1] + r1[0] * (d1 + 14), zs[k1] + r1[1] * (d1 + 14)), (xs[k0] + r0[0] * (d0 + 14), zs[k0] + r0[1] * (d0 + 14))]
         if not all(free(x, z, k) for (x, z), k in zip(corners, (k0, k1, k1, k0))):

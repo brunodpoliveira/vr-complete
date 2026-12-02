@@ -225,6 +225,17 @@ def with_tunnel_flags(tables: RoadTables, quads: frozenset[int]) -> RoadTables:
                                      for s in tables.segments])
 
 
+def with_credits(walk, tarmac_quads: list[Quad16], credits: dict[int, int] | None) -> list[Segment]:
+    """vr-complete (report 24): the segments of `tarmac_quads` from `walk` (a function of a list of quads), with the quads of
+    `credits` (index -> road point) left out of the walk and given their road point."""
+    if not credits:
+        return walk(tarmac_quads)
+    rest = [k for k in range(len(tarmac_quads)) if k not in credits]
+    walked = dict(zip(rest, walk([tarmac_quads[k] for k in rest])))
+    return [Segment(k, credits[k], FLAG_PLAIN) if k in credits else Segment(k, walked[k].road_point, walked[k].flag)
+            for k in range(len(tarmac_quads))]
+
+
 def segment_links(segments: list[Segment], n: int) -> list[int]:
     """Per road point (of `n`) the segment its link names."""
     # segment named by each road point's link. An opponent's line cursor passes a point only once the car's own road
@@ -251,7 +262,7 @@ def segment_links(segments: list[Segment], n: int) -> list[int]:
 
 def road_tables(lap: Lap, tarmac_quads: list[Quad16], spacing: float = 10.0,
                 ai_offsets: tuple[float, ...] = AI_OFFSETS, attitude: list[tuple[int, int]] | None = None,
-                lanes: list[tuple[float, float]] | None = None) -> RoadTables:
+                lanes: list[tuple[float, float]] | None = None, credits: dict[int, int] | None = None) -> RoadTables:
     """Centreline (resampled every `spacing` units from the lap start), seven AI lines at `ai_offsets` (the arcade's
     are hand-made racing lines within about 13 units of the centre), and the segment array: segment k = tarmac
     quad k, road point = the centreline point nearest to the quad's front edge, flag 1 throughout (66 is the arcade's
@@ -264,7 +275,9 @@ def road_tables(lap: Lap, tarmac_quads: list[Quad16], spacing: float = 10.0,
     can stand there); a third entry moves the seven lines sideways by that much (Phase 22n, `collision.lane_shift`: onto
     the Saturn's own tarmac band where the route's strip is the road's edge one). Raises ConvertError when there are no tarmac quads, when a line
     would have fewer than 2 or more than 0xffff points, when points come closer than 2 units, or when `attitude` has not
-    one entry per point."""
+    one entry per point.
+    vr-complete (report 24): `credits` gives the road point of some quads (the road of a fork: `ps2course.fork_pieces`). The
+    walk credits the other quads as if those were not there (`with_credits`), and no link names them."""
     if not tarmac_quads:
         raise ConvertError("no tarmac quads to build the segment array from")
     if len(ai_offsets) != LINES - 1:
@@ -277,8 +290,8 @@ def road_tables(lap: Lap, tarmac_quads: list[Quad16], spacing: float = 10.0,
         if math.dist(a, b) < MIN_POINT_GAP:
             raise ConvertError(f"centreline points closer than {MIN_POINT_GAP} units (spacing {spacing})")
     dirs, _ = _directions(pts)
-    segments = segment_credits(pts, tarmac_quads)
-    seg_at = segment_links(segments, n)
+    segments = with_credits(lambda quads: segment_credits(pts, quads), tarmac_quads, credits)
+    seg_at = segment_links([s for s in segments if not credits or s.index not in credits], n)
     if attitude is not None and len(attitude) != n:
         raise ConvertError(f"attitude has {len(attitude)} entries for {n} road points")
     att = attitude or [(0, 0)] * n

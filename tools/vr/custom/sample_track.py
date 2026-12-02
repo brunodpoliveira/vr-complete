@@ -3,7 +3,7 @@
 line.txt and track.ini. The track is made here from numbers: a road of 12 metres with grass beside it, over low
 hills, with trees, three buildings and a ring of mountains. It has nothing from a game.
 
-    python3 tools/vr/custom/sample_track.py OUT_FOLDER [NAME [SIZE]] [--pit]
+    python3 tools/vr/custom/sample_track.py OUT_FOLDER [NAME [SIZE]] [--pit] [--fork]
 
 SIZE is the size of the course: the default 1.6 gives a lap of 2,230 metres, and 2.4 gives 3,340 metres. The importer
 refuses a lap below 2,100 metres.
@@ -11,13 +11,17 @@ refuses a lap below 2,100 metres.
 With --pit the track has a pit lane on the left of the start straight, with a pit wall between it and the road, and its
 track.ini has the setting `pit` (docs/CUSTOM-TRACKS.md).
 
+With --fork the track has a fork (report 24 of docs/ROADMAP.md): a second route on the right of the road from FORK[0] to
+FORK[1] of the lap, with grass between the two routes, and the file fork.txt with its line.
+
 The first corner after the start is a right-hand corner. This shows that a model keeps its left and right in the game."""
 import math
 import sys
 from pathlib import Path
 
 with_pit = "--pit" in sys.argv[1:]
-args = [a for a in sys.argv[1:] if a != "--pit"]
+with_fork = "--fork" in sys.argv[1:]
+args = [a for a in sys.argv[1:] if a not in ("--pit", "--fork")]
 out = Path(args[0])
 name = args[1] if len(args) > 1 else "SAMPLE RING"
 size = float(args[2]) if len(args) > 2 else 1.6             # the size of the course: each distance of the plan times this
@@ -88,6 +92,32 @@ def left_side(s):
     return lane + VERGE - ROAD, lane, ROAD, ROAD, ROAD
 
 
+# The fork (--fork): a second route on the right, from FORK[0] to FORK[1] of the lap. Its middle goes out from the middle of
+# the road to FORK_OUT metres in FORK_RAMP metres, stays there, and comes back in FORK_RAMP metres. The road of the fork is
+# 10 metres wide. Grass is between the two routes where they are apart.
+FORK = (0.25, 0.42)
+FORK_OUT, FORK_RAMP, FORK_HALF = 40.0, 90.0, 5.0
+
+
+def fork_offset(s):
+    """The offset of the middle of the fork to the right of the middle of the road at `s` metres of the lap, or None."""
+    a, b = FORK[0] * lap, FORK[1] * lap
+    if not with_fork or not a <= s <= b:
+        return None
+    t = min(1.0, (s - a) / FORK_RAMP, (b - s) / FORK_RAMP)
+    return FORK_OUT * (3 * t * t - 2 * t * t * t)
+
+
+def right_side(s):
+    """The offsets to the right of the middle: the edge of the road, the inner edge of the fork, the outer edge of the fork,
+    the outer edge of the grass. With no fork here, the fork has no width."""
+    o = fork_offset(s)
+    if o is None or o + FORK_HALF <= ROAD:
+        return ROAD, ROAD, ROAD, VERGE
+    inner = max(ROAD, o - FORK_HALF)
+    return ROAD, inner, o + FORK_HALF, max(VERGE, o + FORK_HALF + 8.0)
+
+
 def strip(material, a, b, c, d):
     """The quad a, b, c, d as two triangles, without a triangle that has no area (two of its corners at one place)."""
     for tri in ((a, b, c), (a, c, d)):
@@ -103,7 +133,7 @@ for k in range(n):
     d = math.hypot(xb - xa, zb - za)
     rx, rz = (zb - za) / d, -(xb - xa) / d           # to the right of the race direction
     left = left_side(arc[k])
-    rows.append([vertex(x + rx * o, height(x + rx * o, z + rz * o), z + rz * o) for o in (*(-v for v in left), ROAD, VERGE)])
+    rows.append([vertex(x + rx * o, height(x + rx * o, z + rz * o), z + rz * o) for o in (*(-v for v in left), *right_side(arc[k]))])
 for k in range(n):
     a, b = rows[k], rows[(k + 1) % n]
     strip("grass", a[0], a[1], b[1], b[0])
@@ -111,7 +141,9 @@ for k in range(n):
     strip("pit_wall", a[2], a[3], b[3], b[2])         # the pit wall: a part of the picture only
     strip("grass", a[3], a[4], b[4], b[3])            # the grass of the road beside the pit wall
     face("road_dark" if (k // 4) % 2 else "road", a[4], a[5], b[5], b[4])
-    face("grass", a[5], a[6], b[6], b[5])
+    strip("grass", a[5], a[6], b[6], b[5])            # the grass between the two routes of the fork
+    strip("road", a[6], a[7], b[7], b[6])             # the road of the fork
+    strip("grass", a[7], a[8], b[8], b[7])
 # the start line: a white band across the road, a little over it
 a, b = rows[0], rows[1]
 (x0, y0, z0), (x1, y1, z1) = vertices[a[4] - 1], vertices[a[5] - 1]
@@ -158,6 +190,8 @@ for k in range(0, n, 5):
     side = 1 if (k // 5) % 2 else -1
     if side < 0 and left_side(arc[k])[0] > VERGE:      # (no tree on the pit lane)
         continue
+    if side > 0 and fork_offset(arc[k]) is not None:   # (no tree on the fork)
+        continue
     tree(x + rx * side * (VERGE + 6), z + rz * side * (VERGE + 6), 8.0 + (k % 3))
 box("building", -45, 30, 10, 22, 9)
 box("building_red", -45, 85, 8, 12, 14)
@@ -196,5 +230,14 @@ with open(out / "line.txt", "w") as f:
 with open(out / "track.ini", "w") as f:
     f.write(f"# The settings of a custom track (docs/CUSTOM-TRACKS.md)\nname = {name}\nhost = bay bridge\nlevel = medium\nlaps = 5\n"
             "# checkpoints = 0.5\n" + (f"pit = {PIT[0] / lap:.3f} {PIT[3] / lap:.3f} left\n" if with_pit else ""))
+if with_fork:
+    fork = [k for k in range(n) if fork_offset(arc[k]) is not None]
+    with open(out / "fork.txt", "w") as f:
+        f.write("# The line of the fork: x z of each point (the frame of the model), from where it leaves the road to where it joins it\n")
+        for k in fork[::3] + ([fork[-1]] if (len(fork) - 1) % 3 else []):
+            (x, z), (xa, za), (xb, zb) = centre[k], centre[k - 1], centre[(k + 1) % n]
+            d = math.hypot(xb - xa, zb - za)
+            o = fork_offset(arc[k])
+            f.write(f"{x + (zb - za) / d * o:.2f} {-(z - (xb - xa) / d * o):.2f}\n")
 triangles = sum(len(ids) - 2 for group in faces.values() for ids in group)
 print(f"{out}: {len(vertices)} points, {triangles} triangles, {len(COLOURS)} materials, a line of {len(centre[::3])} points")
