@@ -143,7 +143,7 @@ Two rounds, in the order 16, 12, 8, 4. Another session ran builds and tests at t
 1. The builder moves the car block: entry 10's size jumps from 400A80 to 510000, 40 car records follow, and the last car's size jumps back to 403500. The count at FD26E0 grows by 24. The table moves to free ROM. (1 day)
 2. The three count writes at FE110F, FE115F and FE118D take the count from a new setting (16 to 40). (2 hours)
 3. The car table, the start order and the sound table get 40 entries. The 40D833 tests get a patch. (1 day)
-4. Linked play stays at 16 cars at first. The count setting is 16 in a linked race. (2 hours)
+4. Linked play stays at 16 cars (his answer of 2026-12-02). The count is always 16 in a linked race, so the four link tables and the link board memory need no change. (2 hours)
 5. Our own code reads the count. The championship and RELODY get a save format for 40 drivers. The cup table gets pages. (2 to 3 days)
 6. Tests: the lockstep test with 16 cars must give the same hashes as today. Races with 24, 32 and 40 cars on each course, with the autopilot. (1 to 2 days)
 
@@ -154,3 +154,11 @@ The total is about 1 to 2 weeks. The risk that stays: a routine that this study 
 1. Do you want linked play with more than 16 cars, or only a race of one cabinet?
 2. What is the largest count that you want: 40, or a setting from 16 to 40?
 3. On the RESULT screen, the cup table has 16 rows. With 40 drivers: the top 16 and your place, or pages?
+
+## The answers of the project owner
+
+| Question | Answer (2026-12-02) | What it changes |
+| --- | --- | --- |
+| 1. Linked play with more than 16 cars? | "One cabinet only" | More cars only in a race of one cabinet. A linked race keeps 16 cars. The tables at B00114, B00144, 40D808 + 0x144 and 40D839 stay as they are. The `test1` patch of 40D833 is still necessary, because a race of one cabinet also reads that mask (the course map). |
+| 2. The largest count | Open | |
+| 3. The cup table with 40 drivers | Open | |
