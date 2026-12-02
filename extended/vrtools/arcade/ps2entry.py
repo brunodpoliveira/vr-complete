@@ -279,9 +279,16 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     tile_table, race_blob, spawn_list = T.tile_table_address(k), T.race_blob_address(k), T.spawn_list_address(k)
     col, cl, lap = conv.collision, conv.centreline, conv.lap
     tarmac = col.quads[:col.n_tarmac]
-    tables = road_tables(lap, tarmac, attitude=conv.attitude, lanes=conv.lanes)
+    # vr-complete (report 24): the tarmac of the forks follows the lap's, before the pit lane, with credits of its own
+    forks = len(conv.fork.tarmac) if conv.fork else 0
+    first_fork = col.n_tarmac - (len(conv.pit.quads) + 1 if conv.pit else 0) - forks
+    credits = {first_fork + k: rp for k, rp in enumerate(conv.fork.credits)} if forks else None
+    rcredits = {first_fork + k: rp for k, rp in enumerate(conv.fork.reverse_credits)} if forks else None
+    tables = road_tables(lap, tarmac, attitude=conv.attitude, lanes=conv.lanes, credits=credits)
     loop = col.n_tarmac - (len(conv.pit.quads) + 1) if conv.pit else None      # the pit lane and its doubled entry follow the lap
-    rtables = reverse_tables(tables, tarmac, loop) if plan.reverse else None
+    if forks:
+        loop = first_fork
+    rtables = reverse_tables(tables, tarmac, loop, credits=rcredits) if plan.reverse else None
     tunnel = tunnel_quads(tables.segments, conv.tunnels, len(tables.lines[0]))
     tables = with_tunnel_flags(tables, tunnel)
     rtables = with_tunnel_flags(rtables, tunnel) if plan.reverse else None
@@ -306,7 +313,8 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     objs, words, capped = encode_cells(cells, out, host)
     check_capped(plan.name, capped)
     out = T.patch_course_tiles(out, host, objs, words, tile_table=tile_table)
-    map_obj = T.install_outline(out, cl, plan.template, extra=[conv.pit.line] if conv.pit else [], floor=T.map_floor(col.quads))
+    map_obj = T.install_outline(out, cl, plan.template, extra=([conv.pit.line] if conv.pit else []) + (conv.fork.lines if conv.fork else []),
+                                floor=T.map_floor(col.quads))
     o = T.ORIGINALS[host]
     music = next(x.music for x in T.ORIGINALS if x.template == plan.template)
     normal_blob = T.race_blob_for(rs, plan.template, len(cl), plan.time_factor, plan.pace, plan.laps, checkpoints=cps)
@@ -331,7 +339,7 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
               "colour_entries": len(words), "capped_cells": len(capped), "outside": len(outside), "checkpoints": cps,
               "gates": conv.gates, "tunnels": conv.tunnels, "cover": conv.tunnels, "tunnel_quads": sorted(tunnel), "backdrop": brep,
               "map_outline": map_obj, "map_shift": left, "pit_quad": conv.pit_quad, "pit_box": conv.pit.box if conv.pit else None,
-              "pit_line": conv.pit.line if conv.pit else None, "start_gantry": True, "start_gantry_list": gantry_list,
+              "pit_line": conv.pit.line if conv.pit else None, "fork_lines": conv.fork.lines if conv.fork else [], "start_gantry": True, "start_gantry_list": gantry_list,
               "grid_boards": False, "lanes": None, "coverage": None, "hidden_gates": 0,
               "reverse_pit_quad": rpit.quad if rpit else None, "reverse_pit_box": rpit.box if rpit else None, "far_copies": far, "graded": graded, "thinned": conv.report.get("thinned", 0), "surface": list(col.surface),
               "centreline": [tuple(map(float, p)) for p in cl]}

@@ -39,6 +39,10 @@ DIVIDER_MIN = 1.5                   # the narrowest divider wall quad (a single 
 THIN = 6.0                          # xz area under which a scenery face farther than 40 units from the road is left out (§6.2)
 TUNNEL_REACH = 20.0                 # road points this near a tunnel lamp are in the tunnel
 GATE_REACH = 20.0                   # a gate this near the centreline counts as crossing it
+FORK_KIND = 0x40                    # vr-complete (report 24): the road of a fork of a custom track (`custom.fork_road`): not a
+                                    # kind of the PS2 disc. The road of the course is scanned without it, and each fork with it
+FORK_SPACING = 6.0                  # the sections of a fork are this far apart along its line
+FORK_ON = 1.0                       # a section of a fork is kept when its band reaches this near the line of the fork or nearer
 
 
 # ---- frame -------------------------------------------------------------------------------------------------------
@@ -110,11 +114,21 @@ class _TriIndex:
 class Ground:
     """The AT triangles in the arcade frame; `probe` = (kind, height) of the triangle under (x, z) nearest `h_ref`."""
 
+    road_kinds = ROAD_KINDS             # the kinds of the road band (`scan`)
+    drawn_kinds = None                  # the kinds of the drawn ground beyond the band; None: ground kinds and road kinds
+
     def __init__(self, road: list[vcp.CollisionSet], frame: Frame):
         s = vcp.merged(road)
         self.tris = frame.pts(s.triangles)
         self.kinds = s.kinds.astype(int)
         self.idx = _TriIndex(self.tris)
+
+    def view(self, road_kinds, drawn_kinds) -> "Ground":
+        """vr-complete (report 24): the same ground with other kinds for the road band and the drawn ground (`scan`)."""
+        out = object.__new__(Ground)
+        out.__dict__.update(self.__dict__)
+        out.road_kinds, out.drawn_kinds = tuple(road_kinds), tuple(drawn_kinds)
+        return out
 
     def probe(self, x: float, z: float, h_ref: float | None, max_dy: float = 4.0):
         hits = self.idx.at(x, z)
@@ -250,7 +264,7 @@ def scan(ground: Ground, walls: Walls | None, p, d, h_ref) -> Section | None:
     probes = [ground.probe(p[0] + o * r[0], p[1] + o * r[1], h_ref) for o in offs]
     kinds = [k for k, _ in probes]
     hs = [h for _, h in probes]
-    road = np.array([k in ROAD_KINDS for k in kinds])
+    road = np.array([k in ground.road_kinds for k in kinds])
     if not road.any():
         return None
     mid = len(offs) // 2
@@ -266,7 +280,10 @@ def scan(ground: Ground, walls: Walls | None, p, d, h_ref) -> Section | None:
     while kr < len(offs) - 1 and kinds[kr + 1] in KERB_KINDS:
         kr += 1
     gl, gr = lo, hi
-    drawn = lambda k: k is not None and (k in GROUND_KINDS or k in ROAD_KINDS)
+    if ground.drawn_kinds is None:
+        drawn = lambda k: k is not None and (k in GROUND_KINDS or k in ROAD_KINDS)
+    else:
+        drawn = lambda k: k in ground.drawn_kinds
     while gl > 0 and drawn(kinds[gl - 1]):
         gl -= 1
     while gr < len(offs) - 1 and drawn(kinds[gr + 1]):
@@ -397,8 +414,28 @@ def _apart(a: Quad16, b: Quad16, margin: float) -> bool:
 LANE_CLEAR_MARGIN = 1.5             # vr-complete (report 12): a verge or a wall may overlap a lane's road piece by this much (the pit wall: 1 unit)
 
 
+def _sides(a: Section, b: Section, d, walls: list) -> tuple:
+    """The verge each side of the band from `a` to `b` (None where it is narrower than MIN_VERGE at both ends), out to the
+    drawn ground or the wall, at the height of the band's edge. A wall strip goes into `walls` where walls stand on both."""
+    vs = []
+    for side, sg in ((0, -1.0), (1, 1.0)):
+        ea, eb = (a.kerb_left, b.kerb_left) if side == 0 else (a.kerb_right, b.kerb_right)
+        ya, yb = (a.h_left, b.h_left) if side == 0 else (a.h_right, b.h_right)
+        ga, gb = (a.ground_left, b.ground_left) if side == 0 else (a.ground_right, b.ground_right)
+        wa, wb = (a.wall_left, b.wall_left) if side == 0 else (a.wall_right, b.wall_right)
+        oa = sg * min(abs(ga), wa) if wa is not None else ga
+        ob = sg * min(abs(gb), wb) if wb is not None else gb
+        if abs(oa - ea) < MIN_VERGE and abs(ob - eb) < MIN_VERGE:
+            vs.append(None)
+        else:
+            vs.append(_quad([b.at(eb, yb), b.at(ob, yb), a.at(oa, ya), a.at(ea, ya)], d))
+        if wa is not None and wb is not None:
+            walls.append(_quad([b.at(ob, yb), b.at(ob + sg * WALL_STRIP, yb), a.at(oa + sg * WALL_STRIP, ya), a.at(oa, ya)], d))
+    return tuple(vs)
+
+
 def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | None = None,
-              clear_lane: bool = False) -> tuple[Collision, dict[int, int]]:
+              clear_lane: bool = False, fork: "ForkPieces | None" = None) -> tuple[Collision, dict[int, int]]:
     """The course's collision: per section pair a tarmac quad (the band out to the PS2's kerb strips: a kerb is driven as the
     road, and separate kerb quads made Mountain's collision 41 % larger than its slot holds), a verge each side out to the
     drawn ground or the wall
@@ -411,7 +448,9 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
     its first in the tarmac list in lap order (credited their own road points, as the Saturn path's side strips).
     vr-complete (report 12): with `clear_lane`, no verge or wall lies over a piece of `extra_tarmac` (the pit lane of a custom
     track). Where the pit wall starts, the road's verge and wall run from the outer edge of the mouth to the pit wall, across
-    the lane: measured on the sample, the car hit that wall and the pit stop did not start."""
+    the lane: measured on the sample, the car hit that wall and the pit stop did not start.
+    vr-complete (report 24): `fork` adds the road of the forks of a custom track (`fork_pieces`): its tarmac after the lap's
+    own tarmac and before the pit lane, its verges and its walls after the lap's."""
     slices, walls = [], []
     seconds: dict[int, list[Quad16]] = {}           # slice -> its other tarmac pieces, in lap order
 
@@ -443,21 +482,7 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
         else:
             tar = _quad([b.at(b.kerb_left, b.h_left), b.at(b.kerb_right, b.h_right), a.at(a.kerb_right, a.h_right),
                          a.at(a.kerb_left, a.h_left)], d)                # the band out to the kerbs' outer ends
-        vs = []
-        for side, sg in ((0, -1.0), (1, 1.0)):
-            ea, eb = (a.kerb_left, b.kerb_left) if side == 0 else (a.kerb_right, b.kerb_right)
-            ya, yb = (a.h_left, b.h_left) if side == 0 else (a.h_right, b.h_right)
-            ga, gb = (a.ground_left, b.ground_left) if side == 0 else (a.ground_right, b.ground_right)
-            wa, wb = (a.wall_left, b.wall_left) if side == 0 else (a.wall_right, b.wall_right)
-            oa = sg * min(abs(ga), wa) if wa is not None else ga
-            ob = sg * min(abs(gb), wb) if wb is not None else gb
-            if abs(oa - ea) < MIN_VERGE and abs(ob - eb) < MIN_VERGE:
-                vs.append(None)
-            else:
-                vs.append(_quad([b.at(eb, yb), b.at(ob, yb), a.at(oa, ya), a.at(ea, ya)], d))
-            if wa is not None and wb is not None:
-                walls.append(_quad([b.at(ob, yb), b.at(ob + sg * WALL_STRIP, yb), a.at(oa + sg * WALL_STRIP, ya), a.at(oa, ya)], d))
-        slices.append((tar, tuple(vs)))
+        slices.append((tar, _sides(a, b, d, walls)))
     tarmac, verges, merged = merge_straights(slices, keep=set(seconds))
     if clear_lane and extra_tarmac:
         verges = [v for v in verges if all(_apart(v, t, LANE_CLEAR_MARGIN) for t in extra_tarmac)]
@@ -468,6 +493,8 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
     extra = list(extra_tarmac)
     if pair is not None:                      # the pit entry quad twice in a row: the game's PIT WORK check reads the entry quad
         extra.insert(pair + 1, extra[pair])   # OR THE NEXT in the list (collision.pit_entry_quad's pair, Phase 22j)
+    if fork is not None:
+        tarmac, verges, walls = tarmac + fork.tarmac, verges + fork.verges, walls + fork.walls
     tarmac = tarmac + extra                   # after the lap's own tarmac (the segment array credits them to the nearest points)
     quads = tarmac + verges + walls
     surface = bytes([SURFACE_TARMAC] * len(tarmac) + [SURFACE_GRASS] * len(verges) + [SURFACE_WALL] * len(walls))
@@ -724,6 +751,78 @@ def pit_lane(course: Ps2Course, frame: Frame, ground: Ground, secs: list[Section
     heading = round(-math.atan2(b_[0] - a_[0], b_[1] - a_[1]) * 65536 / (2 * math.pi)) % 65536
     _, y = ground.probe(bx, bz, href, max_dy=10.0)
     return PitLane([tuple(map(float, p)) for p in line], quads, entry, (bx, float(y if y is not None else href), bz, int(heading)))
+
+
+def open_to_road(secs: list[Section]) -> None:
+    """vr-complete (report 24): on a course with a fork, the drawn ground beside a band can end at another road (the road of
+    the course, or of a fork) and not at a wall. A wall farther than that end is not the edge of this ground: `collision`
+    put its wall strip at the end of the verge, over the other road. So such a wall is not a wall of the section. A ground
+    end at the cap (MAX_GROUND) keeps its wall, as on each course."""
+    for sec in secs:
+        if sec.wall_left is not None and sec.wall_left > -sec.ground_left + 1.0 and -sec.ground_left < -sec.left + MAX_GROUND - 0.5:
+            sec.wall_left = None
+        if sec.wall_right is not None and sec.wall_right > sec.ground_right + 1.0 and sec.ground_right < sec.right + MAX_GROUND - 0.5:
+            sec.wall_right = None
+
+
+@dataclass
+class ForkPieces:
+    """vr-complete (report 24): the road of the forks of a custom track in the arcade's terms (`fork_pieces`)."""
+    lines: list[list[tuple[float, float]]]    # the line of each fork, split to join
+    tarmac: list[Quad16]                      # the tarmac quads of all forks, fork after fork, each from its split to its join
+    verges: list[Quad16]
+    walls: list[Quad16]
+    credits: list[int]                        # for each quad of `tarmac`: the road point of the lap (`road.segment_credits`)
+    reverse_credits: list[int]                # ... and of the reverse race
+
+
+def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, secs: list[Section], pts) -> ForkPieces | None:
+    """vr-complete (report 24): the road of each fork of a custom track (the paths FORK1, FORK2, ... of `coursekit.make_course`).
+    Along the line of a fork, every FORK_SPACING units, the band of road across it (`scan` on `ground`, a view whose road is
+    the road of the course and of the forks): where the fork leaves the road, this band is the road and the mouth of the fork
+    together. A section is kept when its band reaches the line of the fork (FORK_ON); the tarmac quads, the verges and the
+    walls between two kept sections are as the lap's (`collision`). Each quad is credited the road point of the lap that is
+    as far along the lap's part from the split to the join as the quad's front is along the fork (the split and the join:
+    the points of `pts` nearest the two ends of the fork). So a car on a fork goes on along the lap, and its checkpoints and
+    its laps count as on the road of the course. None when the course has no fork."""
+    names = sorted((k for k in course.paths if k.startswith("FORK")), key=lambda k: int(k[4:]))
+    if not names:
+        return None
+    c = np.array(pts)
+    n = len(c)
+    cs = np.array([s.centre for s in secs])
+    out = ForkPieces([], [], [], [], [], [])
+    for name in names:
+        line = resample_open(frame.pts(course.paths[name])[:, [0, 2]], FORK_SPACING)
+        a = int(np.argmin(((c - line[0]) ** 2).sum(1)))
+        b = int(np.argmin(((c - line[-1]) ** 2).sum(1)))
+        span = (b - a) % n
+        arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+        href = float(secs[int(np.argmin(((cs - line[0]) ** 2).sum(1)))].height)
+        kept = []                                       # (its arc along the fork, the section) of each section, None: not kept
+        for p, d, s in zip(line, tangents_open(line), arc):
+            sec = scan(ground, walls, p, d, href)
+            if sec is not None:
+                href = sec.height
+                r = (d[1], -d[0])
+                at = (p[0] - sec.centre[0]) * r[0] + (p[1] - sec.centre[1]) * r[1]
+                if not sec.left - FORK_ON <= at <= sec.right + FORK_ON:
+                    sec = None
+            kept.append((s, sec) if sec is not None else None)
+        open_to_road([k[1] for k in kept if k is not None])
+        for one, two in zip(kept, kept[1:]):
+            if one is None or two is None:
+                continue
+            (s0, sa), (s1, sb) = one, two
+            d = (sb.centre[0] - sa.centre[0], sb.centre[1] - sa.centre[1])
+            out.tarmac.append(_quad([sb.at(sb.kerb_left, sb.h_left), sb.at(sb.kerb_right, sb.h_right), sa.at(sa.kerb_right, sa.h_right),
+                                     sa.at(sa.kerb_left, sa.h_left)], d))
+            out.verges += [v for v in _sides(sa, sb, d, out.walls) if v is not None]
+            front, rear = math.floor(s1 / arc[-1] * span), math.ceil(s0 / arc[-1] * span)
+            out.credits.append((a + min(span, front)) % n)
+            out.reverse_credits.append((n - (a + min(span, rear)) % n) % n)
+        out.lines.append([tuple(map(float, p)) for p in line])
+    return out
 
 
 def resample_open(p: np.ndarray, step: float) -> np.ndarray:
@@ -1380,6 +1479,7 @@ class Ps2Conversion:
     lanes: list | None = None              # (left, right) AI offset scales per centreline point (`lane_scales`)
     pit: PitLane | None = None
     pit_quad: int | None = None            # index of the pit entry quad in `collision.quads` (its duplicate follows)
+    fork: ForkPieces | None = None         # vr-complete (report 24): the forks of a custom track; their tarmac follows the lap's
 
 
 def _racing_side(course: Ps2Course, frame: Frame, secs: list[Section]) -> int:
@@ -1404,11 +1504,17 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
     if "NORMAL" not in course.paths:
         raise ConvertError(f"{course.name}: no racing line (NORMAL.PAT)")
     ground, walls = Ground(course.road, frame), Walls(course.walls, frame)
+    has_fork = any(k.startswith("FORK") for k in course.paths)
+    if has_fork:                              # vr-complete (report 24): the road of the course stops at the road of a fork, and
+        ground = ground.view(ROAD_KINDS, GROUND_KINDS)      # its verge stops at each road
     lap, secs = build_lap(ground, walls, frame.pts(course.paths["NORMAL"])[:, [0, 2]])
+    if has_fork:
+        open_to_road(secs)
     pts = centreline(lap)
     lane = pit_lane(course, frame, ground, secs, pts) if pit else None
+    fork = fork_pieces(course, frame, ground.view(ROAD_KINDS + (FORK_KIND,), GROUND_KINDS), walls, secs, pts) if has_fork else None
     col, cells = collision(secs, lane.quads if lane else (), lane.entry if lane else None,
-                           clear_lane=getattr(course, "plain_pit", False))
+                           clear_lane=getattr(course, "plain_pit", False), fork=fork)
     pit_quad = col.n_tarmac - (len(lane.quads) + 1) + lane.entry if lane else None
     cs, hs = np.array([s.centre for s in secs]), np.array([s.height for s in secs])
     heights = [hs[int(np.argmin(((cs - p) ** 2).sum(1)))] for p in pts]
@@ -1417,8 +1523,9 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
     rep = {"sections": len(secs), "lap_units": round(lap.length, 1), "road_points": len(pts),
            "width_median": float(np.median(widths)), "quads": len(col.quads), "tarmac": col.n_tarmac, "merged": col.merged,
            "tgp_words": col.list_words + 16 * len(col.quads),
+           "fork_quads": len(fork.tarmac) if fork else 0,
            "divided": sum(1 for a, b in zip(secs, secs[1:] + secs[:1]) if a.divider is not None or b.divider is not None),
            **{f"scenery_{k}": v for k, v in srep.items()}}
     return Ps2Conversion(course.name, frame, lap, secs, pts, col, cells, attitude(lap, secs, pts), height_fn(secs), quads,
                          gate_points(course, frame, pts), tunnel_stretches(course, frame, pts), rep,
-                         lane_scales(secs, pts, _racing_side(course, frame, secs), walls), lane, pit_quad)
+                         lane_scales(secs, pts, _racing_side(course, frame, secs), walls), lane, pit_quad, fork)

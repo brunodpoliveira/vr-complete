@@ -103,11 +103,14 @@ def _before_line(pts: list[tuple[float, float]], step: float = 0.5) -> list[tupl
     return [(ax + (bx - ax) * i / k, az + (bz - az) * i / k) for i in range(k)]
 
 
-def reverse_tables(tables: RoadTables, tarmac_quads: list[Quad16], loop: int | None = None) -> RoadTables:
+def reverse_tables(tables: RoadTables, tarmac_quads: list[Quad16], loop: int | None = None,
+                   credits: dict[int, int] | None = None) -> RoadTables:
     """The tables for racing the course the other way: every line reversed from the start line, the heading turned half
     a turn (re-unwrapped so a lap is still continuous), pitch and roll targets negated, links renamed for the reversed
     segments. Raises ConvertError when the reversed unwrapped heading leaves 16 bits. `loop` (Phase 90): the quads in lap order
-    are the first `loop` (all when None); the rest (a pit lane appended after the lap) are credited apart (`reverse_segments`)."""
+    are the first `loop` (all when None); the rest (a pit lane appended after the lap) are credited apart (`reverse_segments`).
+    vr-complete (report 24): `credits` gives the reverse road point of some quads after the first `loop` (the road of a fork:
+    `ps2course.fork_pieces`), as `road.road_tables`."""
     centre = tables.lines[0]
     n = len(centre)
     order = [(n - j) % n for j in range(n)]
@@ -115,7 +118,9 @@ def reverse_tables(tables: RoadTables, tarmac_quads: list[Quad16], loop: int | N
     if heads and not (-32768 <= min(heads) and max(heads) <= 32767):
         raise ConvertError(f"the reversed heading runs {min(heads)}..{max(heads)}, outside 16 bits")
     segments = reverse_segments([(p.x, p.z) for p in centre], tarmac_quads, loop)
-    named = segment_links(segments, n)
+    if credits:
+        segments = [Segment(s.index, credits[s.index], s.flag) if s.index in credits else s for s in segments]
+    named = segment_links([s for s in segments if not credits or s.index not in credits], n)
     words = [((heads[j] & 0xFFFF) << 16) | (-_s16(centre[k].heading) & 0xFFFF) for j, k in enumerate(order)]
     links = [((named[j] & 0xFFFF) << 16) | (-_s16(centre[k].link) & 0xFFFF) for j, k in enumerate(order)]
     lines = [[RoadPoint(line[k].x, line[k].z, words[j], links[j]) for j, k in enumerate(order)] for line in tables.lines]

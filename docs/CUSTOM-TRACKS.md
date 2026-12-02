@@ -20,6 +20,7 @@ When you change a file of a track, the program builds the set again at its next 
 | `track.obj` and `track.mtl` | The model, as a Wavefront OBJ file with its material file. It is what the player sees, and its road is the ground for the cars. |
 | `line.txt` | The line of the course. Not necessary when the model has an object with the name `line`. |
 | `track.ini` | The settings. Not necessary: each setting has a default. |
+| `fork.txt` | The line of a fork. Not necessary. See "A fork". |
 
 ## The model
 
@@ -40,7 +41,30 @@ The name of a material says what a face is for the cars:
 
 A wall goes at each edge of the ground by itself. So a car cannot leave the road and its verges, and a hole in the road is a wall around the hole.
 
-The arcade game has one road. Do not make a second route. A pit lane is possible: see the next section.
+The arcade game has one road for its drivers. A second route for the player is possible: see "A fork". A pit lane is possible: see "A pit lane".
+
+## A fork
+
+A fork is a second route that leaves the road and joins it again later. Only the player can take it. The other drivers keep the road of the line.
+
+1. Make the second route in the model: faces of road material, with ground beside them, as for the road.
+2. Join the route to the road at its two ends with road faces, so a car can drive in and out.
+3. Give the line of the route in the file `fork.txt`: a row `x z` (or `x y z`) for each point, in the frame of the model, as in `line.txt`. Or make an object with the name `fork` in the model, made of edges, as one open line.
+4. Start the line on the road where the route leaves it, and end it on the road where the route joins it. Each end must be 8 metres or less from the line of the course.
+
+The builder finds the race direction of the fork by itself. A track can have 4 forks: `fork.txt`, `fork2.txt`, `fork3.txt` and `fork4.txt`, or objects with names that start with `fork`.
+
+On the fork, the race counts the lap as on the road beside it. So the checkpoints and the laps count on the fork too. When the fork is shorter than the road, the player gains time on it.
+
+The ground between the two routes can be grass: a car can drive on it from one route to the other. Or leave a gap in the ground there: then a wall stands at each edge of the gap.
+
+`tools/vr/custom/sample_track.py OUT_FOLDER "FORK LONG" 2.4 --fork` writes a sample track with a fork of 570 metres on the right of the road, with grass between the two routes.
+
+Limits of this version:
+
+- A fork must not go across the start line.
+- The builder finds the road of the fork by its place: road faces beside the road, past its edge, and nearer to the line of the fork than to the line of the course. Keep the road of the course the same width beside the fork. Use faces of 20 metres or less where the fork leaves the road.
+- Each point of the line of the fork must be over the ground. A fork that goes far from the road (more than about 40 metres) can come near another part of the course: keep 60 metres or more between them.
 
 ## A pit lane
 
@@ -134,6 +158,8 @@ The custom pack does not need the Saturn disc or the PS2 disc. With `--ps2` and 
 
 Each track has the road of the real width, kerbs in the corners, verges, a barrier at the edge, stands, a pit building, buildings and trees. Monaco has walls at the edge of the road, a tunnel and the harbour. Suzuka crosses itself on a bridge.
 
+Each track has a pit lane beside its start straight, on the side of the real pit lane, with the pit building behind it. A race gives two pit stops. The lane is not the real lane of the map data: the real lanes do not keep to the rules in "A pit lane" (the lane of Interlagos is 1,430 metres long and goes across the start line).
+
 Two tracks have a scale in their `track.ini`:
 
 - Suzuka is larger than 1,900 metres. Its scale of 1.086 makes the lap 5,340 metres in the game.
@@ -141,9 +167,9 @@ Two tracks have a scale in their `track.ini`:
 
 | Track | Real lap | Lap in the game | Size in the game | Triangles |
 | --- | --- | --- | --- | --- |
-| INTERLAGOS | 4,301 m | 4,301 m | 1,466 by 1,850 m | 9,830 |
-| MONACO | 3,294 m | 5,271 m | 1,880 by 1,880 m | 8,005 |
-| SUZUKA | 5,798 m | 5,340 m | 1,880 by 1,702 m | 12,868 |
+| INTERLAGOS | 4,301 m | 4,301 m | 1,466 by 1,850 m | 9,864 |
+| MONACO | 3,294 m | 5,271 m | 1,880 by 1,880 m | 7,997 |
+| SUZUKA | 5,798 m | 5,340 m | 1,880 by 1,702 m | 12,944 |
 
 Known limits:
 

@@ -4,6 +4,9 @@
     line.txt    the line of the course: a row "x z" (or "x y z") for each point, in the race direction, closed,
                 the first point on the start and finish line. Not needed when the model has an object "line".
     track.ini   the settings, a row "key = value" each: the name of the course and more (SETTINGS)
+    fork.txt    a fork (report 24 of docs/ROADMAP.md): the line of a second route, from where it leaves the road to where it
+                joins the road again. Not needed: a track has no fork, or up to FORKS_MOST (fork.txt, fork2.txt, ..., or
+                objects of edges in the model with a name that starts with "fork"). Only the player can take a fork.
 
 The model: y is up, and a unit is a metre. The name of a material says what a face is for the cars:
     road, tarmac, asphalt, kerb, curb        the road
@@ -59,6 +62,14 @@ PIT_LEAST = 120.0                    # the part of the lane apart from the road 
                                      # after the entry of the lane, and room after the box)
 PIT_HEIGHT = 4.0                     # the lane's height is within this of the road's beside it
 PIT_MOUTH = 45.0                     # the path of the lane goes on this far into the mouth and the exit, where the lane joins the road
+FORK_OBJECT = "fork"                 # (report 24) a model object of edges with a name that starts with this is the line of a fork
+FORKS_MOST = 4
+FORK_END_NEAR = 8.0                  # each end of the line of a fork is this near the line of the course or nearer
+FORK_LEAST = 60.0                    # the line of a fork is this long or longer
+FORK_SMOOTH = 5                      # the points of the line of a fork (LINE_STEP apart) that one point is the mean of
+FORK_EDGE = 0.5                      # a road face of a fork has its middle this far or more past the edge of the road of the course
+FORK_EDGE_AT = 5                     # the edge of the road is measured this many line points before the split and after the join
+FORK_REACH = 40.0                    # the road edge is looked for this far from the line, or less
 
 
 class CustomError(ValueError):
@@ -156,7 +167,7 @@ def _kind(material: str) -> int:
 
 def read_model(track: Track):
     """The model of `track`: (triangles (N, 3, 3), the colour entry of each one, the colours, the kind of each one
-    (`_kind`), the points of the object "line" in order, or None). In the frame of `coursekit`: x to the right, y up, z
+    (`_kind`), the points of the object "line" in order, or None, the points of each object "fork..." in order). In the frame of `coursekit`: x to the right, y up, z
     ahead. An OBJ file has its z toward the viewer, so z changes its sign here, and each face keeps its front side."""
     path = track.folder / "track.obj"
     if not path.is_file():
@@ -164,6 +175,7 @@ def read_model(track: Track):
     points, tris, colour_of, kinds, colours, entry = [], [], [], [], [], {}
     library: dict[str, tuple[int, int, int]] = {}
     material, in_line, segments = "", False, []
+    obj, forks = "", {}                                  # (report 24) the edges of each fork object
     for number, row in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
         parts = row.split()
         if not parts or parts[0].startswith("#"):
@@ -180,11 +192,15 @@ def read_model(track: Track):
             elif parts[0] == "usemtl":
                 material = " ".join(parts[1:])
             elif parts[0] in ("o", "g"):
-                in_line = " ".join(parts[1:]).lower().startswith(LINE_OBJECT)
+                obj = " ".join(parts[1:])
+                in_line = obj.lower().startswith(LINE_OBJECT)
             elif parts[0] == "l":
                 ids = [int(v.split("/")[0]) for v in parts[1:]]
                 ids = [i - 1 if i > 0 else len(points) + i for i in ids]
-                segments += list(zip(ids, ids[1:]))
+                if obj.lower().startswith(FORK_OBJECT):
+                    forks.setdefault(obj, []).extend(zip(ids, ids[1:]))
+                else:
+                    segments += list(zip(ids, ids[1:]))
             elif parts[0] == "f" and not in_line:
                 ids = [int(v.split("/")[0]) for v in parts[1:]]
                 ids = [i - 1 if i > 0 else len(points) + i for i in ids][::-1]       # (z changed its sign: the other order)
@@ -200,7 +216,9 @@ def read_model(track: Track):
     line = None
     if segments:
         line = [points[i][::2] for i in _chain(segments, path)]
-    return np.array(tris, dtype=float).reshape(-1, 3, 3), np.array(colour_of, dtype=int), colours, np.array(kinds, dtype=int), line
+    fork_lines = [[points[i][::2] for i in _open_chain(forks[name], path, name)] for name in sorted(forks)]
+    return (np.array(tris, dtype=float).reshape(-1, 3, 3), np.array(colour_of, dtype=int), colours, np.array(kinds, dtype=int), line,
+            fork_lines)
 
 
 def _chain(segments: list[tuple[int, int]], path: Path) -> list[int]:
@@ -224,9 +242,31 @@ def _chain(segments: list[tuple[int, int]], path: Path) -> list[int]:
     return out
 
 
-def read_line(track: Track) -> list[tuple[float, float]] | None:
-    """The points (x, z) of line.txt, in the frame of `coursekit`, or None when the file is not there."""
-    path = track.folder / "line.txt"
+def _open_chain(segments: list[tuple[int, int]], path: Path, name: str) -> list[int]:
+    """The points of an open line (the object `name` of the model) from its segments, from one end to the other."""
+    after: dict[int, list[int]] = {}
+    for a, b in segments:
+        after.setdefault(a, []).append(b)
+        after.setdefault(b, []).append(a)
+    ends = [k for k, v in after.items() if len(v) == 1]
+    if len(ends) != 2 or any(len(v) > 2 for v in after.values()):
+        raise CustomError(f"{path}: the object '{name}' must be one line with two ends: each of its points has two neighbours, "
+                          "and each end has one")
+    out, before = [ends[0]], None
+    while len(out) <= len(after):
+        onward = [k for k in after[out[-1]] if k != before]
+        if not onward:
+            break
+        before = out[-1]
+        out.append(onward[0])
+    if len(out) != len(after):
+        raise CustomError(f"{path}: the object '{name}' has more than one line")
+    return out
+
+
+def read_line(track: Track, name: str = "line.txt") -> list[tuple[float, float]] | None:
+    """The points (x, z) of line.txt (or of the file `name`), in the frame of `coursekit`, or None when the file is not there."""
+    path = track.folder / name
     if not path.is_file():
         return None
     out = []
@@ -248,7 +288,7 @@ def course_source(folder):
     """The custom track in `folder` in the shape of a `ps2.course.Ps2Course`. CustomError when a file is not there or the
     track cannot be a course: the message says what to change."""
     track = read_settings(Path(folder))
-    tris, colour_of, colours, kinds, model_line = read_model(track)
+    tris, colour_of, colours, kinds, model_line, model_forks = read_model(track)
     where = track.folder
     if not len(tris):
         raise CustomError(f"{where / 'track.obj'}: the model has no faces")
@@ -284,9 +324,12 @@ def course_source(folder):
                               f"{GATE_FROM_START:.0f} is the least. Set 'checkpoints' in track.ini (0.5 is the middle of the lap)")
     gates = [line[int(np.searchsorted(lap, share * lap[-1])) % len(line)] for share in shares]
     pit = pit_lane(track, tris[kinds == 2], tris[ground], line, lap) if track.pit else None
+    forks = fork_lines(track, model_forks, tris[ground], line)
+    fork_ground = fork_road(tris[ground], kinds[ground] == 2, line, forks)
     try:
         course = coursekit.make_course(track.name, tris, colour_of, colours, tris[ground], kinds[ground] == 2, line, gates, sky=track.sky,
-                                       pit=pit, one_sided=not track.both_sides)
+                                       pit=pit, one_sided=not track.both_sides, forks=[f for f, _, _ in forks],
+                                       fork_ground=fork_ground)
     except coursekit.CourseError as e:
         raise CustomError(f"{where}: {e}") from None
     report = course.source_report
@@ -294,8 +337,110 @@ def course_source(folder):
         raise CustomError(f"{where}: the line is not over the ground of the model at {report['line_points_off_the_ground']} of its "
                           f"{report['line_points']} points. Each point of the line must be over a face with a road material or a slow material")
     course.custom_report = {**report, "folder": str(where), "materials": len(colours), "host": track.host, "laps": track.laps,
-                            "pit_lane_points": len(pit[0]) if pit else 0, "pit_box": tuple(round(float(v), 1) for v in pit[1]) if pit else None}
+                            "pit_lane_points": len(pit[0]) if pit else 0, "pit_box": tuple(round(float(v), 1) for v in pit[1]) if pit else None,
+                            "forks": [(len(f), a, b) for f, a, b in forks], "fork_road_triangles": int(fork_ground.sum())}
     return course
+
+
+def _resample_open(points: np.ndarray, step: float) -> np.ndarray:
+    """The open line `points` as points `step` apart along it, the two ends kept."""
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(points, axis=0).T))])
+    at = np.linspace(0.0, s[-1], max(2, int(round(s[-1] / step)) + 1))
+    return np.stack([np.interp(at, s, points[:, 0]), np.interp(at, s, points[:, 1])], 1)
+
+
+def fork_lines(track: Track, model_forks: list, ground: np.ndarray, line: np.ndarray) -> list[tuple[np.ndarray, int, int]]:
+    """The forks of `track` (report 24 of docs/ROADMAP.md): for each one (its line (x, z) LINE_STEP apart from the split to
+    the join, the point of `line` at the split, the point of `line` at the join). The forks come from the files fork*.txt in
+    the order of their names, then from the objects "fork..." of the model (`model_forks`). The direction of a fork is the
+    race direction: its split is the end that comes first along the line (the shorter way round). CustomError when a fork
+    has an end far from the line, a point off the ground, or goes across the start line."""
+    from vrtools.convert.ps2course import _TriIndex
+    files = sorted(track.folder.glob("fork*.txt"))
+    raw = [(f.name, read_line(track, f.name)) for f in files] + [(f"the object {k + 1} of the model", pts) for k, pts in enumerate(model_forks)]
+    if len(raw) > FORKS_MOST:
+        raise CustomError(f"{track.folder}: the track has {len(raw)} forks, and {FORKS_MOST} is the most")
+    index, n, out = _TriIndex(ground), len(line), []
+    for name, pts in raw:
+        where = f"{track.folder}, {name}"
+        if not pts or len(pts) < 2:
+            raise CustomError(f"{where}: a fork has 2 points or more")
+        f = _resample_open(np.array(pts, dtype=float), coursekit.LINE_STEP)
+        if len(f) > 2 * FORK_SMOOTH:                     # the mean of FORK_SMOOTH points, with the two ends kept
+            k = FORK_SMOOTH // 2
+            middle = np.stack([np.convolve(f[:, j], np.ones(FORK_SMOOTH) / FORK_SMOOTH, mode="valid") for j in (0, 1)], 1)
+            f = np.vstack([f[:k], middle, f[-k:]])
+        length = float(np.hypot(*np.diff(f, axis=0).T).sum())
+        if length < FORK_LEAST:
+            raise CustomError(f"{where}: the fork is {length:.0f} metres long, and {FORK_LEAST:.0f} is the least")
+        ends = []
+        for q in (f[0], f[-1]):
+            d = np.hypot(line[:, 0] - q[0], line[:, 1] - q[1])
+            i = int(np.argmin(d))
+            if d[i] > FORK_END_NEAR:
+                raise CustomError(f"{where}: an end of the fork is {d[i]:.0f} metres from the line of the course, and "
+                                  f"{FORK_END_NEAR:.0f} is the most. Start and end the fork on the road of the course")
+            ends.append(i)
+        a, b = ends
+        if (b - a) % n > n // 2:                         # the points go against the race direction
+            f, a, b = f[::-1].copy(), b, a
+        if a >= b:
+            raise CustomError(f"{where}: the fork goes across the start line. Put the whole fork between the start line and the "
+                              "next lap")
+        off = sum(1 for x, z in f if not index.at(float(x), float(z)))
+        if off:
+            raise CustomError(f"{where}: {off} points of the fork are not over the ground. Each point of a fork must be over a "
+                              "face with a road material")
+        out.append((f, a, b))
+    return out
+
+
+def fork_road(ground: np.ndarray, tarmac: np.ndarray, line: np.ndarray, forks: list) -> np.ndarray:
+    """For each triangle of `ground`: True when it is road of a fork and not road of the course. Such a triangle is road
+    (`tarmac`) beside the line between the split and the join of a fork, on the side of the fork, nearer to the line of the
+    fork than to the line of the course, and with its middle FORK_EDGE or more past the edge of the road of the course. The
+    edge of the road on that side is measured before the split and after the join, where the course has one road (the line
+    can be off the middle of the road). The PS2 course path makes the road of the course from the other road triangles only."""
+    from vrtools.convert.ps2course import _TriIndex
+    out = np.zeros(len(ground), dtype=bool)
+    if not forks or not tarmac.any():
+        return out
+    n = len(line)
+    ahead = np.roll(line, -1, axis=0) - np.roll(line, 1, axis=0)
+    ahead /= np.hypot(ahead[:, 0], ahead[:, 1])[:, None]
+    right = np.stack([ahead[:, 1], -ahead[:, 0]], 1)
+    road = _TriIndex(ground[tarmac])
+    middle = ground[:, :, [0, 2]].mean(1)
+    tarmac_ids = np.flatnonzero(tarmac)
+
+    def edge(i: int, side: float) -> float:
+        p, h = line[i], max((y for _, y in road.at(*map(float, line[i]))), default=None)
+        o = 0.0
+        while o < FORK_REACH and any(h is None or abs(y - h) < 4.0 for _, y in road.at(*map(float, p + (o + 0.5) * side * right[i]))):
+            o += 0.5
+        return o
+    for f, a, b in forks:
+        span = [k % n for k in range(a, b + 1)]
+        # the side of the fork: the side of its point farthest from the line
+        d = np.hypot(f[:, None, 0] - line[None, span, 0], f[:, None, 1] - line[None, span, 1])
+        far = int(np.argmax(d.min(1)))
+        i = span[int(np.argmin(d[far]))]
+        side = 1.0 if float(np.dot(f[far] - line[i], right[i])) >= 0 else -1.0
+        w0, w1 = edge((a - FORK_EDGE_AT) % n, side), edge((b + FORK_EDGE_AT) % n, side)
+        for t in tarmac_ids:
+            c = middle[t]
+            dl = np.hypot(line[span, 0] - c[0], line[span, 1] - c[1])
+            j = int(np.argmin(dl))
+            k = span[j]
+            if j in (0, len(span) - 1) and np.hypot(*(line[k] - c)) > float(np.hypot(line[:, 0] - c[0], line[:, 1] - c[1]).min()) + 1e-6:
+                continue                                 # (nearer to a point of the line outside the fork)
+            lateral = float(np.dot(c - line[k], right[k])) * side
+            width = w0 + (w1 - w0) * j / max(1, len(span) - 1)
+            if lateral < width + FORK_EDGE:
+                continue
+            if float(np.hypot(f[:, 0] - c[0], f[:, 1] - c[1]).min()) < float(np.hypot(line[:, 0] - c[0], line[:, 1] - c[1]).min()):
+                out[t] = True
+    return out
 
 
 def pit_lane(track: Track, road: np.ndarray, ground: np.ndarray, line: np.ndarray, lap: np.ndarray):
