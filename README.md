@@ -29,6 +29,7 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 | Championship: cups with points | Works | After each race the RESULT screen shows the cup table until you press Start. A cup in the top three ends on the podium scene of the game. The next race starts by itself, a cup can have random weather, and a race that you do not finish gives no points. |
 | RELODY: the other drivers like or dislike you | Works (level 1) | Their pace and their line change. A note in the lettering of the game shows each change, and a mark after each name in the standings shows the opinion. Level 2 is not started. |
 | Pit stops | Works | Big Forest and Acropolis, as in the arcade game, and Bay Bridge with a sign, a line on the road and brackets at the stop place. The pit lanes of the three real circuits are a first version. |
+| The backgrounds of the Saturn and PS2 courses | First version | Each background is one smooth picture, made from the disc. Before, it had blotches and steps (report 20). The picture shows at a scale above 1x and in widescreen. At 1x in the 4:3 shape, the tiles of the game stay. |
 | A start grid in two rows | First version | On each course. |
 | Linked play on the new courses | First version | The tests pass with two cabinets on one computer. No person raced a full linked race. Play on a LAN is not tested there. |
 | Custom tracks from an OBJ model | First version, low priority | The tests pass with two sample tracks and three real circuits. A track can have a fork and a pit lane. With the two discs, the custom pack also has the cars, a Custom Cup and RELODY. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
@@ -38,7 +39,7 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 
 The championship and RELODY work in each course set, also with the arcade courses only. The cars come from the discs, so they need the Saturn disc and the PS2 disc.
 
-Known faults: the car shows below the road in some parts of Beltway, and the backgrounds of the Saturn and PS2 courses look blotchy (report 20 in [docs/ROADMAP.md](docs/ROADMAP.md): a correction is in work).
+Known faults: the car shows below the road in some parts of Beltway. At a scale of 1x in the 4:3 shape, the backgrounds of the Saturn and PS2 courses still have blotches. [docs/ROADMAP.md](docs/ROADMAP.md) has the full list.
 
 The features of the runtime stay: widescreen, up to 120 frames a second, split screen, LAN rooms and a free camera.
 The [README of model1-recomps](https://github.com/svera/model1-recomps#readme) describes them.
@@ -78,7 +79,7 @@ Each picture comes from the program. A test driver of the project drives the car
   </tr>
   <tr>
     <td><img src="docs/media/courses-32x-rom.png" alt="Menu Courses with the 32X ROM row"><br><b>Menu &gt; Courses</b>: each build, and the row of the 32X ROM.</td>
-    <td></td>
+    <td><img src="docs/media/surfers-road.png" alt="The Coupe on Surfers Road, with the sky and the sea behind the beach"><br>Surfers Road, a Saturn course, with the Coupe of the PS2 disc. The background is one smooth picture.</td>
   </tr>
 </table>
 
