@@ -25,6 +25,7 @@ When you change a file of a track, the program builds the set again at its next 
 
 - The y axis is up. A unit is a metre. Set `scale` in `track.ini` when your model has other units.
 - A face has three corners or more.
+- The game draws a face from its front only: the side from which its corners go anticlockwise, as in each OBJ file. Make sure that the front of each face is toward the driver: the road and the ground up, a wall toward the road, a building out. A face that has its back toward the driver is not drawn. If the faces of your model are not made this way, set `both sides = yes`.
 - The model has no textures. The colour of a face is the diffuse colour of its material (`Kd` in the material file).
 - The model can have 14,000 triangles at most, 256 materials at most, and a size of 1,900 metres at most.
 - The lap must be 2,100 metres or longer. On a shorter lap the other drivers of the arcade game do not keep their line after their first lap.
@@ -92,6 +93,7 @@ The line says where the course goes. The builder puts the start and finish line 
 | `reverse line` | `no` | `yes` when the points of the line go against the race direction. |
 | `sky` | `70 120 200 220 230 250` | The colour of the sky at the horizon and at the top: six numbers, red, green and blue two times. |
 | `pit` | `none` | The pit lane: the start and the end of its stretch as parts of the lap, and its side (`left` or `right`), for example `0.92 0.05 left`. See "A pit lane". |
+| `both sides` | `no` | `yes`: the game draws each face from both sides. Use it only for a model whose faces do not all have their front toward the driver. Then a face seen from its back can come in front of nearer faces, for example a wall of a tunnel seen from outside. |
 
 ## Build the pack with the builder
 

@@ -798,17 +798,21 @@ def pair_triangles(tris: np.ndarray, rgb: np.ndarray, colour_tol: int = 6, cos_t
 FLAT_NY = 0.7                       # a face this level (|ny| of its unit normal) is ground: lit as the originals' ground
 
 
-def orient(quads: list[WorldQuad], road) -> tuple[list[WorldQuad], int]:
+def orient(quads: list[WorldQuad], road, keep_one_sided: bool = False) -> tuple[list[WorldQuad], int]:
     """Each face wound so that the lighting normal its corners give (`geometry._normal`, Newell) points the way the arcade's own
     faces' do: away from the side that is seen. The originals' ground normals point down (Big Forest: 20 362 of 20 362), as the
     Saturn path's ground does (1 272 of 1 272 level faces on Pacific Coast). The PS2 frame is a point reflection of the arcade's,
     so its windings come out the other way (82 % of Island's level faces pointed up and were lit as facing away: the road and the
     ground near black). Level faces (|ny| > FLAT_NY) point down; the others point away from the nearest point of `road` (the
-    centreline, x z), the side a driver sees being the road's. Returns (faces, faces turned)."""
+    centreline, x z), the side a driver sees being the road's. With `keep_one_sided`, a one-sided face keeps its winding: it
+    gives the side the face is seen from (report 26). Returns (faces, faces turned)."""
     from vrtools.convert.geometry import _normal
     pts = np.asarray(road, float)
     out, turned = [], 0
     for q in quads:
+        if keep_one_sided and q.one_sided:
+            out.append(q)
+            continue
         n = _normal(q.p)
         if abs(n[1]) > FLAT_NY:
             flip = n[1] > 0
@@ -1011,6 +1015,12 @@ def scenery(course: Ps2Course, frame: Frame, keep_near, thin: float = THIN, road
                 [q for q, d in zip(near, _road_distance(near, keep_near)) if d < NEAR_PROPS]
         n2, p2 = n2 + n3, p2 + p3
     quads, n, pairs = quads + props, n + n2, pairs + p2
+    # A custom track (report 26): each face is seen from its front only. The encoder draws a one-sided face from the side its
+    # corners go clockwise around (measured on Monaco: with the winding of the model, the road and the tunnel walls were not
+    # drawn and the land was drawn from below). So the corners go the other way here.
+    sided = getattr(course, "one_sided_scenery", False)
+    if sided:
+        quads = [WorldQuad((q.p[0], q.p[3], q.p[2], q.p[1]), q.rgb, True, q.palette) for q in quads]
     if not quads:
         raise ConvertError(f"{course.name}: no scenery meshes")
     kept, dropped = thin_roadside(quads, thin, keep_near, far_cut, upright_keep)
@@ -1023,7 +1033,7 @@ def scenery(course: Ps2Course, frame: Frame, keep_near, thin: float = THIN, road
     extra = [q for b in banners for q in b[0]] + flags[0]
     n4, p4 = sum(b[1] for b in banners) + flags[1], sum(b[2] for b in banners) + flags[2]
     kept, n, pairs = kept + extra, n + n4, pairs + p4
-    kept, turned = orient(kept, keep_near)
+    kept, turned = orient(kept, keep_near, keep_one_sided=sided)
     sea = None
     if road_floor is not None:
         kept, sea = lift_water(kept, road_floor)

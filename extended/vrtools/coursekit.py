@@ -84,7 +84,7 @@ def ground_walls(tris: np.ndarray, index) -> np.ndarray:
 
 def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, ground: np.ndarray, tarmac: np.ndarray,
                 line: np.ndarray, gates: list, start_height: float | None = None, sky=((70, 120, 200), (220, 230, 250)),
-                pit=None):
+                pit=None, one_sided: bool = False):
     """The course `name`.
     - `scenery`: the triangles that the player sees (N, 3, 3). `colour_of`: for each one its entry of `colours`, a list
       of at most 256 (r, g, b).
@@ -99,6 +99,10 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
     - `pit` (report 12 of docs/ROADMAP.md): (the points (x, z) of the middle of the pit lane, in the race direction, the place
       (x, z) of the pit box), or None. The lane is road of `ground` beside the road, apart from it (`custom.pit_lane`). The PS2
       course path makes the pit stop from them (`convert.ps2course.pit_lane`: the paths PIT01 and PIT00).
+    - `one_sided` (report 26): each face of `scenery` is seen from its front only, the side its corners go anticlockwise
+      around (the front of a face of an OBJ model). The arcade then does not draw its back. Without it, the arcade draws
+      each face from both sides, and with no depth buffer a face seen from its back can come in front of nearer faces: a
+      tunnel wall seen from outside, a roof seen from inside a tunnel.
     The report of the course is its `source_report`."""
     from vrtools.convert.ps2course import _TriIndex
     from vrtools.ps2 import model, picture, vcp
@@ -180,6 +184,7 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
     course = PlainCourse(index=0, road=[road], walls=[walls], paths=paths, checkpoints=gate_mesh, sections=[mesh], props=[],
                          tunnels=[], shadows=[], split_sections=[mesh], split_props=[], atlases={"cous00": atlas},
                          skies={"sky0a": sky_picture, "sky0b": sky_picture})
+    course.one_sided_scenery = one_sided
     course.source_report = {"triangles": len(scenery), "ground_triangles": len(ground), "tarmac_triangles": int(tarmac.sum()),
                             "wall_pieces": len(wall_tris) // 2, "line_points": len(line),
                             "line_points_off_the_ground": off_ground, "line_points_off_the_tarmac": off_tarmac,
