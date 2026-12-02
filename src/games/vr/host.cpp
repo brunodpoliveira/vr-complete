@@ -132,7 +132,9 @@ public:
 	{
 		if (channel != 0) return game_host::analog_key_input(machine, channel, low, high, value);
 		const bool entering_initials = machine.work_ram()[0x1138] == 0x1e && machine.read32(0x5018fc) != 0;
-		const bool selecting_course = in_course_selection(machine);
+		// (the cursor of the course wheel only: on the direction and weather screens the wheel goes to the game as it is, as in
+		// the arcade game, his report of 2026-12-02)
+		const bool selecting_course = in_course_wheel(machine);
 		using screen = menu_steering::screen;
 		const auto frame = machine.frame_number();
 		const float seconds = steering_frame && *steering_frame == frame ? 0 : menu_steering::FRAME_SECONDS;
@@ -141,7 +143,7 @@ public:
 		const float speed = float(machine.read32(0x400d14));
 		// (docs/ROADMAP.md, M10: on a course pack the cursor has one position for each course of its wheel)
 		return menu_wheel.update(entering_initials ? screen::initials : selecting_course ? screen::course : screen::none,
-			low, high, value, standard_steering, speed, seconds, int(courses.size()), pack_total);
+			low, high, value, standard_steering && !in_course_selection(machine), speed, seconds, int(courses.size()), pack_total);
 	}
 
 	std::vector<std::string> variant_courses(const std::vector<uint8_t> &program) const override { return course_pack_names(program); }

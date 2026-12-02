@@ -889,6 +889,12 @@ bool in_course_selection(model1 &machine)
 		machine.work_ram()[0x1138] == 0x10 && machine.camera() == 0x502150;
 }
 
+bool in_course_wheel(model1 &machine)
+{
+	// the sub-screen byte of the select phase (course_chooser::frame): 0 the course wheel, 1 the direction, 3 the weather
+	return in_course_selection(machine) && machine.read8(0x502295) == 0;
+}
+
 // OPTION-B: the course select FC26C8..FC28A7 and the builder's two screens. A C++ course select
 // would take the menu's choice at once; here the host plays the screens with the wheel and pedal.
 // The builder's RAM (extended/vrtools/arcade/dirscreen.py, weather/screen.py): 502295 is the

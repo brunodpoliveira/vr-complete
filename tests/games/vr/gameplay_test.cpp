@@ -25,7 +25,14 @@ static void local_join_screens()
 		assert((game::vr::in_attract_mode(machine) || game::vr::in_course_selection(machine)) ==
 			(phase == 0x03 || phase == 0x07 || phase == 0x10));
 	}
+	// the course wheel only: the sub-screen byte 0x502295 is 0 (1: COURSE DIRECTION, 3: COURSE WEATHER, his report of
+	// 2026-12-02: the course cursor held the wheel on those screens)
 	machine.work_ram()[0x1138] = 0x10;
+	for (uint8_t sub : {0, 1, 2, 3, 4, 5}) {
+		machine.write8(0x502295, sub);
+		assert(game::vr::in_course_selection(machine) && game::vr::in_course_wheel(machine) == (sub == 0));
+	}
+	machine.write8(0x502295, 0);
 	machine.write32(camera_address, 0x502000);
 	assert(!game::vr::in_course_selection(machine));
 	machine.write32(camera_address, 0x502150);

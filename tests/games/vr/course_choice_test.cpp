@@ -190,6 +190,17 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				if (auto state = machine ? std::dynamic_pointer_cast<game::vr::gameplay_state>(machine->game_state()) : nullptr)
 					state->standings.enabled = false;
 		const uint8_t phase = m.work_ram()[0x1138];
+		// VR_LOG_SELECT=1 (his report of 2026-12-02: the wheel does not change the direction and the weather): on the select
+		// screens, each change of the sub-screen byte (0x502295) with the camera and in_course_selection
+		if (getenv("VR_LOG_SELECT") && phase == 0x10) {
+			static int seen = -1;
+			const int key = m.read8(0x502295) << 1 | int(game::vr::in_course_selection(m));
+			if (key != seen) {
+				seen = key;
+				fprintf(stderr, "select: frame %d sub-screen %u camera %06x in_course_selection %d\n", frame, m.read8(0x502295),
+					m.camera(), int(game::vr::in_course_selection(m)));
+			}
+		}
 		if (phase_log && phase != phase_seen) {   // VR_LOG_PHASES: each change of the game's phase, and 2400 frames after the race
 			const uint32_t player = m.read32(0x501320);
 			fprintf(stderr, "phase: frame %d (race frame %d): %02x to %02x, player position %d, time left %d\n", frame, racing, phase_seen, phase,
