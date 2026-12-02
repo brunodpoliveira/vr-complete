@@ -192,6 +192,15 @@ public:
 			const int laps = atoi(it->second.c_str());
 			race_laps = std::find(LAP_CHOICES.begin(), LAP_CHOICES.end(), laps) != LAP_CHOICES.end() ? laps : 5;
 		}
+		if (const auto it = settings.find("race_standings"); it != settings.end()) standings_on = it->second != "off";
+		if (const auto it = settings.find("driver_names"); it != settings.end()) {   // (three letters each, with commas or spaces)
+			driver_names.clear();
+			std::string name;
+			for (const char c : it->second + ",") {
+				if (c == ',' || c == ' ') { if (!name.empty()) driver_names.push_back(name); name.clear(); }
+				else name += c;
+			}
+		}
 		if (const auto it = settings.find("championship"); it != settings.end()) cup_state = championship::from_text(it->second);
 		if (const auto it = settings.find("relody"); it != settings.end()) relody_on = it->second == "on";
 		if (const auto it = settings.find("relody_opinions"); it != settings.end()) opinions = relody_opinions::from_text(it->second);
@@ -266,6 +275,12 @@ public:
 		if (manual_gears) fprintf(f, "transmission = manual\n");
 		if (race_clock) fprintf(f, "race_clock = %s\n", race_clock == 1 ? "arcade" : "off");
 		if (race_laps != 5) fprintf(f, "race_laps = %d\n", race_laps);
+		if (!standings_on) fprintf(f, "race_standings = off\n");
+		if (!driver_names.empty()) {
+			std::string names;
+			for (const auto &name : driver_names) names += (names.empty() ? "" : ",") + name;
+			fprintf(f, "driver_names = %s\n", names.c_str());
+		}
 		if (cup_state.running()) fprintf(f, "championship = %s\n", cup_state.text().c_str());
 		if (relody_on) fprintf(f, "relody = on\n");
 		if (opinions.text() != relody_opinions{}.text()) fprintf(f, "relody_opinions = %s\n", opinions.text().c_str());
@@ -464,6 +479,16 @@ private:
 					const auto at = std::find(LAP_CHOICES.begin(), LAP_CHOICES.end(), race_laps);
 					const int n = int(LAP_CHOICES.size()), i = at == LAP_CHOICES.end() ? 1 : int(at - LAP_CHOICES.begin());
 					race_laps = LAP_CHOICES[size_t(((i + d) % n + n) % n)];
+					ctx->settings_changed();
+				} });
+			items.push_back({ "Standings",
+				"In a race of one cabinet, five lines in place of the lap times: the leader with the race time, the car in front "
+				"of you, you, the car behind and the last car, each with the gap to the leader. Your line also shows the gap to "
+				"the car in front. The names are from the ranking table of the game. Put your own names in settings.ini, for "
+				"example driver_names = ABC,DEF.",
+				[this] { return std::string(standings_on ? "On" : "Off"); },
+				[this](int) {
+					standings_on = !standings_on;
 					ctx->settings_changed();
 				} });
 			items.push_back({ "Weather",
@@ -762,6 +787,9 @@ private:
 	int race_clock = 0;                     // 0 for the car, 1 the arcade's, 2 no time limit (gameplay_state::race_clock)
 	int race_laps = 5;
 	static constexpr std::array<int, 6> LAP_CHOICES{ 3, 5, 8, 10, 15, 20 };
+	// The menu's Standings row and the setting driver_names (report 7 of the project owner, docs/STUDY-4B.md)
+	bool standings_on = true;
+	std::vector<std::string> driver_names;
 	// A race keeps the cars that it started with (report 1 of the project owner, docs/ROADMAP.md): the game loads the
 	// models of a car with the course, and the handling of a new car in the middle of a race is a new car under the
 	// player. From the load of the course (phase 11) to the results (phase 1D) a new choice waits for the next race.
@@ -865,6 +893,10 @@ private:
 	{
 		if (car_pending && !in_race()) apply_car();   // (a car that the player chose in a race)
 		if (ctx) set_race_rules(ctx->machine, race_clock, race_laps);
+		if (auto state = ctx ? std::dynamic_pointer_cast<gameplay_state>(ctx->machine.game_state()) : nullptr) {
+			state->standings.enabled = standings_on;
+			if (state->standings.custom_names != driver_names) state->standings.custom_names = driver_names;
+		}
 		if (!ctx || ctx->link_player) return;
 		const uint8_t phase = ctx->machine.work_ram()[0x1138];
 		pilot_frames = phase == 0x14 ? pilot_frames + 1 : 0;

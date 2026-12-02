@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../game.h"
+#include "standings.h"
 #include <string>
 #include <vector>
 
@@ -36,6 +37,7 @@ struct gameplay_state : game::gameplay_state
 	};
 	std::array<observed_car, 16> observed_cars{};
 	int observed_racers = 0;
+	race_standings standings;   // report 7 of docs/ROADMAP.md (standings.h)
 };
 
 gameplay_callbacks create_gameplay(model1 &machine);

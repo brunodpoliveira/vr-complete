@@ -101,8 +101,8 @@ static void dump_tiles(model1 &m, const std::string &dir, const std::string &tag
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
 {
 	model1 m{ model1::regions(regions) };
-	// (the study log of gameplay.cpp needs the drawing, and so does VR_SHOT_AFTER)
-	m.set_drawing(getenv("VR_LOG_CAR_OBJECTS") != nullptr || getenv("VR_SHOT_AFTER") != nullptr);
+	// (the study log of gameplay.cpp needs the drawing, and so do VR_SHOT_AFTER and VR_SHOT_RACE)
+	m.set_drawing(getenv("VR_LOG_CAR_OBJECTS") != nullptr || getenv("VR_SHOT_AFTER") != nullptr || getenv("VR_SHOT_RACE") != nullptr);
 	std::unique_ptr<model1> reference;
 	if (lockstep) {
 		reference = std::make_unique<model1>(model1::regions(regions));
@@ -182,6 +182,10 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	int phase_frame = -1;   // (VR_DUMP_PHASES: the frame of the last phase change)
 	for (int frame = 1; frame <= 7000 + drive + (phase_log ? after_limit : 0) && racing < drive && ok; frame++) {
 		chooser.frame(m);
+		if (frame == 1 && getenv("VR_TEST_STANDINGS") && !atoi(getenv("VR_TEST_STANDINGS")))   // (report 7: the list off)
+			for (model1 *machine : { &m, reference.get() })
+				if (auto state = machine ? std::dynamic_pointer_cast<game::vr::gameplay_state>(machine->game_state()) : nullptr)
+					state->standings.enabled = false;
 		const uint8_t phase = m.work_ram()[0x1138];
 		if (phase_log && phase != phase_seen) {   // VR_LOG_PHASES: each change of the game's phase, and 2400 frames after the race
 			const uint32_t player = m.read32(0x501320);
@@ -192,7 +196,10 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		}
 		// VR_SHOT_AFTER=N with VR_DUMP_DIR (the study of the finish scene, batch 4b): after the race, the drawn picture each
 		// N frames, as shot-FRAME-PHASE.ppm
-		if (const char *e = getenv("VR_SHOT_AFTER"); e && getenv("VR_DUMP_DIR") && racing > 600 && phase != 0x14 && frame % std::max(1, atoi(e)) == 0) {
+		// VR_SHOT_RACE=N: the same picture at race frame N
+		const char *after = getenv("VR_SHOT_AFTER"), *at = getenv("VR_SHOT_RACE");
+		if (getenv("VR_DUMP_DIR") && ((after && racing > 600 && phase != 0x14 && frame % std::max(1, atoi(after)) == 0) ||
+			(at && phase == 0x14 && racing == atoi(at)))) {
 			const bitmap_rgb32 &b = m.frame();
 			char name[64];
 			snprintf(name, sizeof name, "/shot-%05d-%02x.ppm", frame, phase);
@@ -278,6 +285,13 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 					fprintf(stderr, "\n");
 				}
 				if (const char *e = getenv("VR_DUMP_TILES"); e && racing == atoi(e) && getenv("VR_DUMP_DIR")) dump_tiles(m, getenv("VR_DUMP_DIR"), "");
+				// VR_LOG_STANDING_LINES=N (report 7): each N race frames, the lines of the list in the race (src/games/vr/standings.h)
+				if (const char *e = getenv("VR_LOG_STANDING_LINES"); e && racing % std::max(1, atoi(e)) == 0)
+					if (auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(m.game_state())) {
+						fprintf(stderr, "list: race frame %d:", racing);
+						for (const auto &l : state->standings.lines()) fprintf(stderr, " [%s]%s", l.text.c_str(), l.player ? "*" : "");
+						fprintf(stderr, "\n");
+					}
 				if (autopilot) {   // (a hole in the road shows as a car that stops, or as a height far from the road's)
 					uint32_t bits = m.read32(player + 0x22);
 					float y;

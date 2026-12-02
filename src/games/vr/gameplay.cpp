@@ -393,6 +393,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return uint16_t(snapshot.race[offset] | uint16_t(snapshot.race[offset + 1]) << 8);
 	};
 	callbacks.frame_end = [&machine, state] {
+		state->standings.frame(machine);   // (report 7: the list in place of the lap time box, before the screen is drawn)
 		if (state->attract_rank_pending) {
 			state->attract_rank_pending = false;
 			if (machine.nvram()[CAR0_RANK] == 0) machine.nvram()[CAR0_RANK] = CAR0_ATTRACT_RANK;
