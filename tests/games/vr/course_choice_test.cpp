@@ -103,6 +103,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	model1 m{ model1::regions(regions) };
 	// (the study log of gameplay.cpp needs the drawing, and so do VR_SHOT_AFTER and VR_SHOT_RACE)
 	m.set_drawing(getenv("VR_LOG_CAR_OBJECTS") != nullptr || getenv("VR_SHOT_AFTER") != nullptr || getenv("VR_SHOT_RACE") != nullptr);
+	// VR_SHOT_ASPECT=W/H as a number, for example 1.7778 (report 7.1): the pictures are wide, as in the host, with the HUD
+	// pinned to the edges (model1::pin_hud_tiles).
+	if (const char *e = getenv("VR_SHOT_ASPECT")) m.set_aspect(float(atof(e)));
 	std::unique_ptr<model1> reference;
 	if (lockstep) {
 		reference = std::make_unique<model1>(model1::regions(regions));

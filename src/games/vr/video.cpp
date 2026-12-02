@@ -106,7 +106,9 @@ const video_traits VIDEO{ .smooth_frames = true,
 	.right_edge_objects = { 0x1031c7 },
 	.edge_views = { { -232, 134, -1 }, { 149, 12, 1 } },   // position pointer; circuit map and its cars
 	.edge_viewports = { { 405, 59, 1 } },   // Live Monitor's commentator window
-	.hud_tile_groups = { { 0x1180, 0x11bc } },   // position gauge, beside the large GO! tiles
+	// position gauge, beside the large GO! tiles; the large font of POSITION, TIME and the EXTEND TIME banner, so that the
+	// banner does not join the standings of report 7 (docs/ROADMAP.md) and pull them into the middle each time it flashes
+	.hud_tile_groups = { { 0x1180, 0x11bc }, { 0x0400, 0x05ff } },
 	.wide_tile_slides = { { 0x07, 1, 480 }, { 0x1c, 1, 480 } },   // linked-play notice and results
 	// FFE3C6/FFE444 average these whole-pixel scrolls on even video frames; odd frames
 	// use the current pair directly. Keep the half-pixels lost by the tile-register writes.
