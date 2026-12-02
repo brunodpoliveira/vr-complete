@@ -1,0 +1,161 @@
+# Study: RELODY level 2, the opponent driver in C++ (M12)
+
+Started 2026-12-02. This study finds the routine of the arcade program that drives the other cars. It gives the plan to replace that routine with C++, step by step, so that the project can change how the other drivers race. It is the first routine of option B (`docs/OPTION-B.md`).
+
+The addresses come from the arcade program (the boot pair, FC0000 to FFFFFF) and from `assets/games/vr/vr_map.txt`. This file describes the code in words. It has no bytes of the program.
+
+## The result in short
+
+- The opponent driver is the routine FEC69D. It ends with its return at FECEC4. It has about 490 instructions.
+- The game calls it one time in each frame for each car that the program drives.
+- Part 1 (FEC69D to FEC7A6) is in C++ now: `src/games/vr/opponent.cpp`. It gives the same reads, writes, registers and flags as the arcade code. The setting `relody_level = 2` (settings.ini) and the test switch `VR_TEST_RELODY2=1` turn it on. It is off by default.
+- The recompiler runtime has a new hook for this: `rec::set_override` (`src/rt/rec_rt.h`).
+
+## How the game drives a car
+
+The cars are a linked list of records from 400D00 (0x280 bytes each). The loop at FE1C09 takes each record with bit 31 of +0 set and calls the handler at +A of the record (`jsr [A[R25]]`). Then it goes to the next record (+6 is the offset to the next record). R25 is the car record in each handler. R24 is the input port of the TGP (the coprocessor) and R23 its output port in the I/O space. The handlers use these two registers as they come.
+
+The handlers that call FEC69D:
+
+| Call site | Handler | What the handler is |
+| --- | --- | --- |
+| FEA99D | FEA945 | The race handler of another driver. It sets the speed +14 from +44 (x 115.2, a TGP product), then calls FECEC5 and FED42A, then FEC69D. |
+| FEA884 | FEA810 | The handler of another driver in a phase before the race (the grid and the start). |
+| FE923D | FE91B4 | A handler of the car of the player: the program drives it while the steering fades in. |
+| FE955D | FE94F2 | A handler that the race handler of the player (FE8E18) calls at FE8F29. It counts +18F down and drives the car with FEC69D. |
+
+So a change of FEC69D changes the car of the player in two cases (FE91B4, FE94F2), not only the other drivers. A behaviour change must test that R25 is not the record of the player (the cell 501320 points at it).
+
+## What FEC69D reads and writes
+
+### Inputs
+
+| Where | What |
+| --- | --- |
+| R25 | The car record |
+| R23, R24 | The TGP ports |
+| +DD | The address of the line table of the car (16 bytes for each point: x at +0, z at +4, pitch at +8, roll at +C, the road point at +E, the heading word at +A) |
+| +E1 | The place of the car in its line, as a byte offset into the table |
+| +E3 | The count of points in the line |
+| +A6 | The road point of the car |
+| +0 bit 8 | A state bit. When it is set, the pace is 0. |
+| +3C | The performance number of the car (RELODY level 1 changes it) |
+| +1B1 | The place of the point two ahead (part 1 writes it) |
+| +19C, +198 | The two neighbour cars that the pass logic looks at. When the neighbour is the player, the code uses the record at 40C900. |
+| +140 | State bits. Bit 0 turns the pass logic on. Bits 0 and 5 make the steer faster. |
+| +14, +1E, +26, +36, +44, +ED, +F1, +F5, +30 | Speed, position x and z, yaw, the speed in the unit of the physics, and three values of the side position (ED, F1, F5) and the lane (+30) |
+| 501950 | The table of road points (8 bytes each, the road point number at +4) |
+| 501320 | The car record of the player |
+| 40D826, 40D827, B00002 | Linked play: the link mode, the number of the cabinet, and the byte of the link board |
+| 40D826 > 1, +1AF of the neighbour | The pass logic against a linked player |
+
+### Outputs
+
+| Where | What |
+| --- | --- |
+| +E1 | The next line point when the car is at or past its line point. After the last point it goes back to the first. |
+| +1B1 | The place of the point two ahead |
+| +48 | The working performance of this frame (the pace). The speed of the car follows it (M9 measured this for +3C). The race handler calls FED42A before FEC69D, so the reader is probably FED42A in the next frame. This study did not read FED42A. |
+| +36, +2C | The yaw. The pass logic nudges it (at most 1800 hex, a quarter of the difference to the neighbour). Then the steer turns it toward the target point by 1/N of the angle in each frame. |
+| +2A, +2E | Pitch and roll, toward the values of the line point by 1/N |
+| +C1, +C9 | The movement of this frame in x and z (TGP functions E8 and F0) |
+| +1E, +26 | The position: the routine adds +C1 and +C9 |
+| R0 to R22, R27 | Scratch registers. The callers that this study read set their registers again after the call. Part 1 keeps them the same as the arcade code all the same. |
+
+### The three parts
+
+1. **Line and pace (FEC69D to FEC7A6).** The car goes to its next line point when its road point reaches the road point of the line point. The target is the point two ahead. The pace is the performance number of the car on a straight. In a turn it is a corner pace from the TGP: 2.847 less the size of the turn x 6.7E-5. The turn is the change of the heading word between the target point and the point after it. The pace is never above the performance number. One special case: in the frame after the line goes back to its first point, the pace is 2.847 (the performance number of the arcade car), with no cap.
+2. **Brake and pass (FEC7A7 to FECDD0).** Two passes of the same logic, the first against +19C, the second against +198. Each pass gets the distance to the neighbour from the TGP (function 2180). Near the neighbour, it chooses a lane to the left or to the right of the line (TGP function C00, 12 values for a road point), and it moves the target point to the side. In the second pass, near a neighbour that is not faster, the code changes +48 by the difference of the two paces (TGP functions 80 and 0). When the neighbour is very close (6 or less), it nudges the yaw away.
+3. **Steer and move (FECDD1 to FECEC4).** The TGP gives the distance and the angle to the target point. The routine turns the yaw, the pitch and the roll toward the target, and moves the car along its new yaw by its speed.
+
+So the behaviour that M12 asks for is in part 2 (block, defend, attack, let pass) and part 1 (pace, mistakes in a turn). Part 3 is the plain physics of an opponent.
+
+## How C++ takes the place of a routine
+
+Before this study, the host changed the game in two ways. It wrote RAM between frames (RELODY level 1 writes +3C, +DD, +E1 and +E3 from `relody.cpp`), and it changed values on reads (`copro_result`, `read32_value` in `gameplay.cpp`, for example the tyre wear at FE907C). Neither way can replace the logic of a routine.
+
+The native recompiler sends each call of the game code through `rec::call` (`src/rt/rec_rt.cpp`). A `bsr` runs its own handler first (it pushes the return address and sets PC), then the native code calls `rec::call(PC)`. This study adds three calls to the runtime:
+
+- `rec::set_override(addr, fn)`: when the game calls `addr`, `fn` runs. When `fn` returns false, the recompiled code runs as before.
+- `rec::resume(entry, at)`: runs the recompiled function `entry` from its instruction `at` until its return. The native code of a function starts with a dispatch on PC, so it can start at each instruction of its body.
+- `rec::tick(n)`: counts `n` instructions (8 cycles each), and then lets the slice end and an interrupt start, as after an instruction.
+
+The game code is in each binary, but the runtime is not (for example `vr_profile_test`). So the game code reaches the three calls through pointers in `src/rt/rec_override.h`, and `rec_rt.cpp` sets them. The interpreter does not use the hook.
+
+## Part 1 in C++ (step 1, done)
+
+`drive_part1` in `src/games/vr/opponent.cpp` does part 1. Then it calls `rec::tick` with the count of the arcade instructions on the path that it took, and `rec::resume(FEC69D, FEC7A7)`. The recompiled code does parts 2 and 3 and the return.
+
+What makes it the same as the arcade code:
+
+- It does each read and write of the arcade code in the same order, through the same bus calls (`v60_device::data_read16` and the others). A 16-bit write at an odd address goes through the same path.
+- It sets PC to the address of each arcade instruction before the bus access. The hooks of the host (`copro_write`, `copro_result`, `read32_value`, `work_ram_written`) read PC.
+- It writes the same TGP words and reads the same results. The machine runs the program of the TGP itself (`model1_tgp_lle.cpp`) when the set has it. That TGP runs on each write until it waits for more input, so a result is there when the code reads it. If a read stalls all the same, the C++ code does what the native code does: it counts the try as an instruction and reads again.
+- It keeps the same registers, with the 16-bit writes that keep the high half of a register, and the same flags (the arithmetic of the V60 core of MAME).
+- It counts the same instructions, so the cycle count of the frame does not change.
+- It runs only when the program has the arcade bytes of part 1 (an FNV-1a hash of FEC69D to FEC7A6). A pack with the rain module changes FEC7A7 (a jump to its stub), but not part 1.
+
+The one difference: an interrupt that comes during part 1 starts at FEC7A7, not between two instructions of part 1. The tests below show that this does not change the cars.
+
+## The plan in steps
+
+| Step | Work | Test | State |
+| --- | --- | --- | --- |
+| 1 | The hook in the runtime, and part 1 in C++ behind `relody_level = 2` | The drive test with `VR_TEST_RELODY2=1` gives the same car hashes as the reference on the 32 races of the pack r20-a, with each call in C++. With the setting off, the pack test, the drive test and the strict lockstep test pass. | Done 2026-12-02 |
+| 2 | The hook in the interpreter (`src/core/v60_device.cpp`), so the lockstep test can compare the C++ code with the interpreter | The strict lockstep test passes with the setting on | |
+| 3 | Part 3 (steer and move) in C++ | The same as step 1 | |
+| 4 | Part 2 (brake and pass) in C++, the two passes as one function with the neighbour as a parameter | The same as step 1 | |
+| 5 | The whole routine in C++, with no `resume`. Names for the fields of the car record in one header | The same as step 1, and the strict lockstep test of step 2 | |
+| 6 | Behaviour changes (late braking is the first, done 2026-12-02), each behind its own setting and each driven by the opinion of RELODY level 1: defend (a hostile driver in front takes the lane in front of the player in part 2), attack (a hostile driver behind does not lift in the pass logic), mistakes (a cold driver brakes late in a turn in part 1, and sometimes goes wide), give room (a friendly driver takes the far lane) | For each change: a race with the change on and off gives other car hashes. A measure of the change (for example the frames that a driver is in front of the player, as in M9 step 4). With the change off the hashes are the same as the reference. | |
+| 7 | A person races with the changes | The project owner feels the difference | |
+
+The order is part 3 before part 2 because part 3 is short (about 40 instructions) and has no branches to the neighbours. Part 2 is the largest part (about 300 instructions) and has the logic that M12 wants to change.
+
+## Risks
+
+| Risk | What can happen | What the plan does |
+| --- | --- | --- |
+| Interrupt place | An interrupt handler that reads a car record or the TGP during the routine sees another state | The car hashes of 32 races measure it. Step 2 gives a register-exact comparison. |
+| The rain module | A pack changes FEC7A7 to a jump to a stub, and the stub jumps back to FEC7B0. A C++ part 2 must do the work (the working performance times the rain factor). | Part 1 ends before FEC7A7. For part 2, read the stub from `extended/vrtools/arcade/weather/handling.py` and call it from C++, or keep FEC7A7 to FEC7AF in the recompiled code. |
+| Other patches of a pack | A future pack can change bytes in the routine | Each part has a hash of its bytes. On a mismatch the C++ code declines, and the test switch fails the race. |
+| The car of the player | FE91B4 and FE94F2 drive the car of the player with the same routine | A behaviour change tests R25 against 501320. |
+| Linked play | The routine reads the link board (B00002) and the link mode (40D826) | Part 1 keeps these reads. Behaviour changes are for a single race only, as RELODY level 1. |
+| The program of the TGP itself | An output of the TGP can wait, and the arcade code then reads the port again | The C++ code reads again in the same way, with the same cycle count. The first version declined with the program of the TGP itself, and the test found that each race uses it. |
+| Cost | The whole routine is about 490 instructions with 60 TGP accesses | One part at a time, each with the equality test before the next part. |
+| Legal | A readable copy of a routine of Sega is a derived work (`docs/OPTION-B.md`) | The C++ code describes the logic in the words of the project. Keep the branch private, as option B says. |
+
+## Choices made in this study
+
+- Part 1 first, not the whole routine. It is the smallest part that ends at a clean point (FEC7A7) in each pack, and it has the pace, which is the input of RELODY level 1.
+- An override list in `rec::call`, not a change of the native run table. The table belongs to the compiled program and the build of a pack makes a new one. The list stays across a new build.
+- Pointers in `rec_override.h`, so the binaries without the runtime still link.
+- The host compares the bytes of part 1 on each frame with `relody_level = 2`, because the program changes when the player chooses another pack.
+- The setting has no row in the menu yet. Step 1 changes nothing that a player can see.
+- A count of the instructions on each path, so the cycles of a frame stay the same.
+
+## The first behaviour change: late braking
+
+In a turn, part 1 gives each driver the same corner pace (2.847 less the turn x 6.7E-5). The performance number is only a cap. So RELODY level 1, which changes the performance number, can make a driver slower in a turn, but never faster.
+
+With `relody_level = 2` and RELODY on, in the race of the player, a cold or hostile driver near the player brakes late. Its pace in a turn is the corner pace plus a share of the difference to its performance number. The share is 0 at an opinion of -11, and 0.6 (`LATE_BRAKE`) from -40. "Near" is the range of the pace of level 1: to 40 in front of the player, to 60 behind it, and 12 to the side at most. The change is only for the other drivers, never for the car of the player. It changes only R0 at the end of part 1. The flags after part 1 are dead (see below), so no other state changes.
+
+The flags at FEC7A7 are dead: the arcade code at FEC7A7 has two moves and then a compare. The stub of the rain module starts with a compare.
+
+`late_brake_share` in `src/games/vr/opponent.cpp` has the rule. `VR_TEST_RELODY2=2` turns it on in the drive test, with the opinions of `VR_TEST_RELODY`.
+
+## Test results
+
+All on 2026-12-02, on the pack `/home/pc/vr-sets/m6/r20-a`, with the binaries of the branch `vr-relody2`. The tests ran with a copy of `/home/pc/vr-sets/tools/m13-tests.sh` that uses the binaries of the branch (logs `relody2-*` in `/home/pc/vr-sets/logs/`).
+
+| Test | Result |
+| --- | --- |
+| Build (vr-native and the three tests) | Passed |
+| `vr_gameplay_test` (with the new test of the switch and of `late_brake_share`) | Passed |
+| Setting off: pack test | Passed, 15 courses |
+| Setting off: drive test, 32 races of 1,200 race frames | Passed. The 32 car hashes are the same as the reference `m13-drive-r20-a.log`. |
+| Setting off: strict lockstep test | Passed, 32 races the same as the interpreter, with 0 interpreter calls |
+| `VR_TEST_RELODY2=1`: drive test, 32 races | Passed. The 32 car hashes are the same as the reference. The C++ code did 544,831 calls, and 0 calls went to the arcade code. |
+| `VR_TEST_RELODY2=2` against `=1`, each driver at -60, drive test, 32 races | 4 races have other car hashes (Pacific Coast in both directions, Highland, Sand Park), with 5 to 28 late brakes. The test driver of the drive test goes straight into the walls, so it is near the other cars only at the start. |
+| The same with the test driver of the program (`--autopilot`), Amazon Falls, 3,600 race frames | 181 late brakes, other car hashes (7d42d39a against e5cbbc1d). The lap of the test driver is the same (2,768 frames). |
+
+The first run of the C++ code declined each call: it declined with the program of the TGP itself, and each race uses that program. The hashes were the same, because the arcade code ran. The test switch now fails a race when a call goes to the arcade code.

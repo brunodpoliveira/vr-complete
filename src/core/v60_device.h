@@ -72,6 +72,14 @@ public:
 	uint8_t *flags_ptr() { return &m_flags.CY; }
 	const uint8_t *irq_line_ptr() const { return &m_irq_line; }
 	uint8_t data_read8(uint32_t a) { return m_program->read_byte(a); }
+	// The other reads and writes as the handlers do them, for a routine of the game in C++ (rec::set_override)
+	uint16_t data_read16(uint32_t a) { return m_program->read_word_unaligned(a); }
+	uint32_t data_read32(uint32_t a) { return m_program->read_dword_unaligned(a); }
+	void data_write16(uint32_t a, uint16_t v) { m_program->write_word_unaligned(a, v); }
+	void data_write32(uint32_t a, uint32_t v) { m_program->write_dword_unaligned(a, v); }
+	uint32_t io_read32(uint32_t a) { return m_io->read_dword_unaligned(a); }
+	// After io_read32: true when the device stalled the read (stall()), as opINW sees it. The flag is then clear again.
+	bool take_stall() { const bool stalled = m_stall_io != 0; m_stall_io = 0; return stalled; }
 	// The program space's plain RAM at [a, a + len), or nullptr (v60_bus::direct)
 	const uint8_t *data_direct(uint32_t a, uint32_t len) { return m_program->io ? nullptr : m_program->bus.direct(a & 0xffffff, len); }
 	// Takes a pending interrupt if the line is up and PSW.IE allows; true if one was entered.

@@ -16,6 +16,7 @@
 #include "../../../src/games/vr/championship.h"
 #include "../../../src/games/vr/cup_table.h"
 #include "../../../src/games/vr/gameplay.h"
+#include "../../../src/games/vr/opponent.h"
 #include "../../../src/games/vr/relody.h"
 #include "../../../src/games/vr/romset.h"
 #include "../../../src/host/backgrounds.h"
@@ -172,6 +173,13 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	rec::native_stats stats;
 	if (!rec::build_native(m.program_rom(), map, &stats)) { fprintf(stderr, "cannot build native code\n"); return false; }
 	m.run_cpu = [](int cycles) { rec::run(cycles); };
+	// VR_TEST_RELODY2=1 (docs/STUDY-RELODY2.md, M12): the C++ opponent driver (part 1) in place of the arcade code. The
+	// cars after the race must be the same as without it, and the line gives how many calls the C++ code did.
+	const bool relody2 = getenv("VR_TEST_RELODY2") != nullptr;
+	if (relody2) {
+		game::vr::set_opponent_routine(m, true);
+		game::vr::reset_opponent_routine_counts();
+	}
 	m.reset();
 	if (const char *e = getenv("VR_TEST_RACE_TYPE")) {   // (the first start writes the settings memory; the game reads it at a start)
 		for (int frame = 0; frame < 900; frame++) m.run_frame();
@@ -201,6 +209,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	const char *relody = getenv("VR_TEST_RELODY");
 	const bool relody_acts = relody && strchr(relody, ',');
 	if (relody_acts) opinions = game::vr::relody_opinions::from_text(relody);
+	// VR_TEST_RELODY2=2: also the first behaviour of level 2, late braking, with the opinions of VR_TEST_RELODY
+	game::vr::set_opponent_behaviour({ relody2 && atoi(getenv("VR_TEST_RELODY2")) == 2, opinions.value });
 	int relody_counts[7] = {};
 	double near_side = 0;   // the sum of how far to the side the nearest driver in front of the player is, and its frames
 	int near_frames = 0;
@@ -700,6 +710,14 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			for (int f : pilot.lap_frames()) printf(" %d", f);
 			printf("; race frames %d, with the car stopped %d, height of the car from %.1f to %.1f (%.1f on the grid); the other drivers: %d frames stopped, %d frames in a fast turn; pit stops %d of %d\n", racing, stopped_frames, lowest_height, highest_height, start_height, rivals_stopped, rivals_spinning, pit_stops, pit_first);
 		}
+	}
+	if (relody2) {
+		const auto counts = game::vr::opponent_routine_counts();
+		printf("%-14s %-7s %-4s: opponent driver: %llu calls in C++, %llu to the arcade code, %llu late brakes\n", names[size_t(course)].c_str(),
+			reverse ? "reverse" : "normal", rain ? "rain" : "dry", (unsigned long long)counts.cpp, (unsigned long long)counts.declined,
+			(unsigned long long)counts.late_brakes);
+		if (!counts.cpp || counts.declined) { fprintf(stderr, "the C++ opponent driver did not do all calls\n"); ok = false; }
+		game::vr::set_opponent_routine(m, false);
 	}
 	fflush(stdout);
 	rec::detach(m.cpu());

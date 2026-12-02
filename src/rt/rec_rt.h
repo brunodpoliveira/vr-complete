@@ -27,6 +27,17 @@ void reset_fallbacks();
 void leave(uint32_t fn, uint32_t to);     // a function jumping somewhere outside its body
 void len_mismatch(uint32_t addr, uint32_t n, uint32_t want);
 
+// Option B (docs/OPTION-B.md, docs/STUDY-RELODY2.md): a routine of the game in C++. When the game calls `addr`, `fn` runs
+// in place of the recompiled code. When `fn` returns false, the recompiled code runs. One list for the process.
+// A null `fn` removes the entry. The interpreter does not use this list.
+void set_override(uint32_t addr, bool (*fn)(v60_device &));
+// For an override: runs the recompiled function that starts at `entry` from its instruction `at` until the function
+// returns. PC is `at` first.
+void resume(uint32_t entry, uint32_t at);
+// For an override: counts `n` instructions as the recompiled code does (8 cycles each). Then, as after an instruction,
+// the slice can end and an interrupt can start at PC.
+void tick(int n);
+
 // Host side
 // game: whose code it is (the entries it falls back to the interpreter for are noted in
 // build/cov/<game>/runtime_entries.txt when that folder is there; REC_RUNTIME_ENTRIES: elsewhere)

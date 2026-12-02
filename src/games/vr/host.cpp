@@ -7,6 +7,7 @@
 #include "controls.h"
 #include "gameplay.h"
 #include "link.h"
+#include "opponent.h"
 #include "relody.h"
 #include "romset.h"
 #include <random>
@@ -207,6 +208,7 @@ public:
 		if (const auto it = settings.find("relody"); it != settings.end()) relody_on = it->second == "on";
 		if (const auto it = settings.find("relody_notes"); it != settings.end()) relody_notes = it->second == "marks" ? 1 : it->second == "off" ? 2 : 0;
 		if (const auto it = settings.find("relody_opinions"); it != settings.end()) opinions = relody_opinions::from_text(it->second);
+		if (const auto it = settings.find("relody_level"); it != settings.end()) relody_level = it->second == "2" ? 2 : 1;
 		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
 			if (it->second == "on" || it->second == "off") lod = it->second == "on";
@@ -288,6 +290,7 @@ public:
 		if (relody_on) fprintf(f, "relody = on\n");
 		if (relody_notes) fprintf(f, "relody_notes = %s\n", relody_notes == 1 ? "marks" : "off");
 		if (opinions.text() != relody_opinions{}.text()) fprintf(f, "relody_opinions = %s\n", opinions.text().c_str());
+		if (relody_level == 2) fprintf(f, "relody_level = 2\n");
 	}
 
 	void start(host_context &context) override
@@ -920,6 +923,9 @@ private:
 	{
 		if (car_pending && !in_race()) apply_car();   // (a car that the player chose in a race)
 		if (ctx) set_race_rules(ctx->machine, race_clock, race_laps);
+		// RELODY level 2 (docs/STUDY-RELODY2.md): the C++ opponent driver. Only the settings file turns it on for now. On each
+		// frame, because the call compares the bytes of the program again (another pack).
+		if (ctx && relody_level == 2) set_opponent_routine(ctx->machine, true);
 		if (ctx) fill_roster();
 		if (auto state = ctx ? std::dynamic_pointer_cast<gameplay_state>(ctx->machine.game_state()) : nullptr) {
 			state->standings.enabled = standings_on;
@@ -1086,6 +1092,7 @@ private:
 	// RELODY (docs/ROADMAP.md, M9; relody.h has the rules): in the player's own race the drivers' pace follows their opinions,
 	// and what happens in the race changes the opinions. The opinions stay in the settings.
 	bool relody_on = false;
+	int relody_level = 1;   // 2: the C++ opponent driver (settings.ini: relody_level = 2; docs/STUDY-RELODY2.md)
 	int relody_notes = 0;   // report 3: 0 notes and marks in the game screen, 1 marks only, 2 off
 	relody_opinions opinions;
 	relody_observer relody_watch;
@@ -1117,6 +1124,8 @@ private:
 			rival_share_told = true;
 		}
 		if (phase == 0x12) rival_share_told = false;
+		// RELODY level 2 (docs/STUDY-RELODY2.md): in a race with RELODY, a cold or hostile driver near the player brakes late
+		set_opponent_behaviour({ race && relody_level == 2, opinions.value });
 		if (race) {
 			// The notes to the player (report 3 of the project owner, docs/ROADMAP.md): what a driver thinks now, at each
 			// event that changes its opinion much, and when a driver blocks the player or gives room. One note for each

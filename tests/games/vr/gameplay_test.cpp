@@ -1,4 +1,5 @@
 #include "../../../src/games/vr/gameplay.h"
+#include "../../../src/games/vr/opponent.h"
 #include "../../../src/games/vr/profile.h"
 #include "../../../src/machine/model1.h"
 #include "../../../src/host/regions.h"
@@ -41,6 +42,30 @@ static void local_join_screens()
 	assert(!game::vr::in_course_selection(machine));
 	machine.forget_camera();
 	assert(!game::vr::in_course_selection(machine));
+}
+
+// RELODY level 2 (docs/STUDY-RELODY2.md): the switch of the C++ opponent driver. A program with other bytes in the routine
+// (here: no program) does not match, so the C++ code declines each call and the arcade code runs.
+static void opponent_routine_switch()
+{
+	model1::regions regions;
+	regions.title = game::id{ "vr" };
+	model1 machine(std::move(regions));
+	assert(!game::vr::opponent_routine_matches(std::vector<uint8_t>(0x1000000, 0)));
+	assert(!game::vr::opponent_routine_matches({}));
+	assert(!game::vr::opponent_routine_on(machine));
+	game::vr::set_opponent_routine(machine, true);
+	assert(game::vr::opponent_routine_on(machine));
+	game::vr::set_opponent_routine(machine, false);
+	assert(!game::vr::opponent_routine_on(machine));
+	game::vr::reset_opponent_routine_counts();
+	assert(game::vr::opponent_routine_counts().cpp == 0 && game::vr::opponent_routine_counts().declined == 0);
+	// Late braking: only a cold or hostile driver near the player, full at Hostile (-40)
+	using game::vr::late_brake_share;
+	assert(late_brake_share(0, 10, 0) == 0 && late_brake_share(-11, 10, 0) == 0 && late_brake_share(60, 10, 0) == 0);
+	assert(late_brake_share(-40, 10, 0) == game::vr::LATE_BRAKE && late_brake_share(-100, -30, 5) == game::vr::LATE_BRAKE);
+	assert(late_brake_share(-20, 10, 0) == game::vr::LATE_BRAKE / 2);
+	assert(late_brake_share(-60, 45, 0) == 0 && late_brake_share(-60, -65, 0) == 0 && late_brake_share(-60, 10, 13) == 0);
 }
 
 static void rear_sky_heading()
@@ -1452,6 +1477,7 @@ int main(int argc, char **argv)
 	machine_settings(false);
 	machine_settings(true);
 	local_join_screens();
+	opponent_routine_switch();
 	rear_sky_heading();
 	rear_camera_pivot();
 	observed_race();
