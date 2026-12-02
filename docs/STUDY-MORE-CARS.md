@@ -1,0 +1,156 @@
+# Study: more than 16 cars in a race (stretch goal, up to 40)
+
+Started 2026-12-02, on the word of the project owner: "Do the study now". This study changes nothing in the game. It finds each place where the arcade program and this project limit a race to 16 cars, the free RAM for more car records, and the cost of each car in frame time. The goal comes from his list of 2026-11-30: "edit how many opponents on track (to add up to 40)".
+
+The addresses come from the arcade program (the boot pair, FC0000 to FFFFFF), disassembled with `build/bin/model1dis` from each function start in `assets/games/vr/vr_map.txt`. This file describes the code in words. It has no bytes of the program.
+
+## The result in short
+
+- **It is possible.** The arcade program does not count to 16 in its loops. It keeps the car count in two RAM cells: 501114 (16) and 501118 (15, the count less one). The game start writes them at FE110F, FE115F and FE118D. About 55 places read them.
+- **The car records must stay one block.** The 16 records (0x280 bytes each) are at 400D00 to 4034FF. Seven routines get a car from the first car plus a step of 0x280. So the records for 40 cars must be one block of 0x6400 bytes (25 KB) in a new place.
+- **Free RAM is there.** Work RAM 503100 to 51FFFF (115 KB) has no use in a race. The Extended project measured that the game does not touch 500000 to 53EFFF after the boot clear, except its own low cells. Its storm uses 520000 and up.
+- **The layout is data.** A table in the program ROM (FD26E4, 197 entries, count at FD26E0) gives each object of the game its place, its size and its handler. A builder patch of this table can move the car block. No code must move.
+- **About 12 fixed tables need a change.** Some tables have one entry for each car number (0 to 15): the car table, the start order, a sound table, and three tables of linked play. The full list is below.
+- **Our own code reads 16 in about 110 lines in 15 files.** The championship and RELODY save formats also keep 16 drivers.
+- **Measured:** the count cells work. With `VR_STUDY_CARS=4`, 8 or 12 the game races 4, 8 or 12 cars with no fault. The free RAM stayed unchanged for 15,000 frames.
+- **Speed:** each car costs about 0.05 to 0.14 ms of emulation time in a frame. 24 more cars add about 1 to 3 ms. A frame has 16.7 ms. See "Measurements".
+
+## How the game keeps its objects
+
+The boot routine FE14BF builds a list of 197 objects from 400000, from the ROM table at FD26E4. Each table entry has 18 bytes: the flags (+0), an id byte (+4), the size of the record (+6), the handler (+A) and a RAM cell that gets the address of the record (+E). The size is also the offset to the next record. The main loop FE1BEA walks the 197 records with `add.w 6[R25], R25` and calls the handler at +A of each record with bit 31 of +0 set.
+
+The objects (the full dump is made by the study script in the scratchpad):
+
+| Entries | RAM | Record size | What | Cell of the first |
+| --- | --- | --- | --- | --- |
+| 0 to 10 | 400000 to 400CFF | 0x80 to 0x280 | Game control objects. Entry 10 (400A80) keeps a table of the car records by car number at +1E. | 501390 for entry 10 |
+| 11 | 400D00 | 0x280 | Car 0, the player's car (handler FE8925) | 501320 |
+| 12 to 26 | 400F80 to 4034FF | 0x280 | Cars 1 to 15 (handler FE89D2). Id byte 1 to 15. | 501324 for car 1 |
+| 27 to 44 | 403500 to 404580 | 0x80 to 0x280 | Other game objects | |
+| 45 to 65 | 404580 to 407780 | 0x280 | 21 records with handler FF7197 (indexed as 501350 + n x 0x280, 177 places) | 501350 |
+| 66 to 193 | 407880 to 40B880 | 0x80 | A pool of 128 small records | 501358 |
+| 194 to 196 | 40B880 to 40BC80 | | Other game objects | |
+
+The objects end at 40BC80. The battery RAM from 40C000 keeps the settings and the link state. So the battery RAM has no room for 24 more car records.
+
+## Each place that limits the race to 16 cars
+
+### A. Loops that use the count (no change needed)
+
+These walk the car list from 501320 or 501324 with the +6 link, for 501114 or 501118 cars. They work for any count when the records are linked.
+
+| Address | What |
+| --- | --- |
+| FE1DD0, FE22C9, FE2458, FE2A23, FE42A4, FE4C32 | Each phase turns on the other cars and sets their handler. |
+| FE1EF8, FE28A8, FE2BF7, FE2C7F, FE2D72, FE30A1, FE3513, FE3779, FE3BA5, FE5096, FE6526 | Each phase turns off the other cars. |
+| FC0EFF | The race start calls FE8918 for each other car. |
+| FEA4A0, FEA597 | The rank sort. It uses a table at 503080: 8 bytes for each car (503080 to 5030FF for 16 cars). For 40 cars the table ends at 5031BF. That RAM is free (see "Free RAM"). |
+| FE8905, FE4A5E, FC2383, FF50CD, FF48CF | The place of a car (+123) against the count, and the place on the screen. The place text has two digits and handles 11 to 13 as "TH" (FC2398, FF50F1). |
+| FE8C63 | The start point on a rolling grid: the line point E3 less (count - car number) x 3. It works for any count. The course must have room on its line. |
+| FE7210, FEF9BF | The table of car records by car number in entry 10 (400A9E). 4 bytes each. The record has room for 152 cars and uses no other field after +1E. |
+| FEFD90, FEFDE6, FFCB7C | The draw of the other cars and a camera list. They walk with +6. |
+
+The car-to-car logic of a driver looks only at the car before it (+198) and the car after it (+19C), which the rank sort sets. So the cost of contact grows with the count, not with its square.
+
+### B. Code that needs one block of car records
+
+| Address | What |
+| --- | --- |
+| FEAD47 (FEAD50, FEADAD, FEAEF7) | The course map draws a mark for each car. It starts at the last car (the first car + count x the step - the step) and goes back by the step. |
+| FEB56D (FEB5AE, FEB643, FEB68F) | A visibility test of each other car with the TGP. It steps by the size of car 1. |
+| FEE2CD (FEE309), FEE36F (FEE676), FF0737 (FF071B), FF07F7 (FF07DC, FF0850), FEFF97 (FF06E4) | The cameras of the attract and of the replay: car = the first car + n x the step. Most take n from 0 to 7. FEE676 takes any n. |
+
+With all cars in one block in the new place, these work with no change.
+
+### C. Tables with one entry for each car number
+
+The id byte (+4) of a car is its number: 0 for the player, 1 to 15 for the others. These tables have 16 entries.
+
+| Table | What | Change for 40 cars |
+| --- | --- | --- |
+| FCD395 (and FCD195 for the player colours), read at FE8A91 | The car table: 32 bytes for each car. Five model pointers, the line, the start point, the performance number. | A new table of 40 records in a free ROM area, and the two addresses in FE8A91. The builder already writes this table for the car directory. |
+| FE45E6, read at FE45D1 | The start order: a row of 16 car numbers for each cabinet. The row is chosen by 40DCA2 (the cabinet number) and `mul.w #10`. | New rows of 40 bytes, and the row size. |
+| FEA7F0, read at FEA57C and FEA6A5 | A sound code for each car number (the voice when a car passes). 16 halfwords. | 40 halfwords. Repeat the 16 codes. |
+| B00144, written at FE1934 | Linked play: the master writes 8 bytes for each car into the memory of the link board, from B00144 (B00000 + 0x144). For 16 cars the table ends at B001C3. The first cabinet record starts at B001D4 (table FE1AE2). | 40 cars write past B001D4 into the cabinet records. Move the table, or keep linked play at 16 cars. |
+| 40D808 record + 0x144, read at FE8A2A and FEEEE7 | Linked play: the same 8 bytes for each car, read back on each cabinet. | The same as B00144. |
+| 40D839, read at FEEEBC | Linked play: one byte for each car number (the cabinet of a car). | 40 bytes, in battery RAM that is not used. Or keep linked play at 16. |
+| B00114, written at FE190B | Linked play: one byte for each car number in the link board memory (B00000 + 0x114). | 40 bytes end at B0013B, before B00144. Check the cells from B00124 first. |
+| 40D833, read with `test1 R0` at FE19EC, FEADE7, FEAF31 and two more | A bit for each car that a person drives. `test1` reads one 32-bit word, so car numbers 32 to 39 read the bits of cars 0 to 7. The course map then shows car 32 as a person's car. | A patch of the five places, or give the 24 new cars the numbers 16 to 39 and test a second word for 32 and up. |
+| FF4061, FF5A48 | A value for the player's car number only (a pit table, a per-cabinet byte). | No change. The player is always a car number below 8. |
+
+### D. Other limits
+
+| What | Where | Note |
+| --- | --- | --- |
+| The draw budget | 5011B0, set to 157C at FE11BD. The draws at FF848A and FF84A2 take from it. | 40 cars take more of the budget, and the scenery far away can drop. Our program already returns an endless budget for these reads when the car detail setting is on (`gameplay.cpp`, `read32_value`). |
+| The time table | 502800, 4 bytes for each object of the main loop (FE1C4A). | 221 objects end at 502B74. That RAM is not used (the dumps show zero to 503000). |
+| The lines of the other drivers | 7 line tables, two drivers on each line. | 40 cars share the 7 lines: about 6 cars on each line. RELODY level 2 can give lines of its own. |
+| The start grid | The car table gives each car a start point. | 40 cars need a grid of 20 rows. On a short start straight the last rows stand in the last turn. Our grid in pairs (report 14) computes the places. |
+
+### E. Our own code
+
+Each line below reads 16 cars or 15 drivers. All must read the count.
+
+| File | Lines | What |
+| --- | --- | --- |
+| `gameplay.cpp`, `gameplay.h` | about 28 | The car records (0x400d00 to 0x403280), the colours and models of the other cars, the Live Monitor of linked play |
+| `championship.cpp`, `.h` | about 22 | The points of 16 drivers, in the settings key `championship` |
+| `relody.cpp`, `.h` | about 18 | The opinions of 15 drivers, in the settings key `relody_opinions` |
+| `standings.cpp`, `.h` | about 20 | The list in the race and the battle line |
+| `cup_table.cpp`, `.h` | about 7 | The cup table on the RESULT screen. 40 rows do not fit on one screen. |
+| `autopilot.cpp`, `opponent.cpp`, `host.cpp`, `script.cpp`, `video.cpp` | about 12 | The test driver, the C++ opponent driver, the names |
+| `tests/games/vr/*.cpp` | many | The tests read the 16 records |
+
+The saved championship and the saved RELODY opinions need a new format that keeps up to 40 drivers. An old save must still load.
+
+## Free RAM
+
+| Proof | Result |
+| --- | --- |
+| Seven RAM dumps in a race (frames 200 to 5000, `VR_RAM_DUMP`) | Work RAM from 5030C0 to 53FFFF is zero in each dump. |
+| The Extended project (`extended/vrtools/arcade/weather/carrier.py`, spike 70's RAM check) | The boot clears 500000 to 53EFFF at FE1469. Nothing else touches this range in a race, the results, the name entry, the attract or a second game. The storm uses 520000 to 53EFFF. The test menu's memory test writes over all of it (not in a race). |
+| The canary test of this study (`VR_STUDY_CANARY=1`) | 503100 to 51FFFF filled with A5 after the boot. 0 bytes changed in 15,000 frames: the course choice, the grid, a race, the end of the race and the attract. |
+
+The car block for 40 cars can go at 510000 to 5163FF. The rank table grows into 503100 to 5031BF. Both are below the storm RAM. The new block must be in `extended/vrtools/arcade/weather/layout.py` as a block, so that no later patch takes it.
+
+## Measurements
+
+Measured 2026-12-02 with the study switches in `gameplay.cpp` (branch `vr-more-cars-study`) and `/home/pc/vr-sets/tools/cars-study.sh`. The program drives Bay Bridge by itself, hidden, for 4000 frames. `VR_STUDY_CARS=N` writes N and N - 1 into the count cells after the game start writes 16 and 15.
+
+### The count cells
+
+- With N = 4, 8 and 12 the grid phase turned on N records, and the race ran with N cars to its end (the log line "active records").
+- With N = 1 the boot did not end. A count of 1 makes 501118 zero, and a `dbr` loop with zero runs 2^32 times. So the smallest count is 2. The study writes the count also in the boot, where the game does not expect it. A real change writes it only at the game start.
+
+### The cost of each car
+
+Two rounds, in the order 16, 12, 8, 4. Another session ran builds and tests at the same time (load 11 on 4 cores), so each value has a large noise. On a quiet PC the emulation time on a dry Bay Bridge is 2.4 ms (M8 measurement).
+
+| Cars | Emulation, round 1 (ms) | Emulation, round 2 (ms) | Mean (ms) | Render, mean (ms) |
+| --- | --- | --- | --- | --- |
+| 4 | 6.02 | 4.75 | 5.39 | 15.9 |
+| 8 | 5.53 | 6.19 | 5.86 | 15.3 |
+| 12 | 8.46 | 6.79 | 7.63 | 16.8 |
+| 16 | 6.30 | 7.00 | 6.65 | 15.3 |
+
+- A straight line through the means gives 0.14 ms for each car under this load. The load made all times about 2.7 times the quiet time. So on a quiet PC a car costs about 0.05 ms.
+- 40 cars: about 1.2 ms more on a quiet PC, about 3.3 ms more under this load. The frame has 16.7 ms. Rain adds up to 12 ms on two road parts (M8). Rain with 40 cars can then miss frames on those road parts.
+- The render time shows no trend with the count in this noise. The GPU draws the cars, and 24 more cars of about 100 to 300 faces each are small against the course.
+- To confirm: run `cars-study.sh` again on a quiet PC, and add a rain run.
+
+## A plan, if the project owner wants it
+
+1. The builder moves the car block: entry 10's size jumps from 400A80 to 510000, 40 car records follow, and the last car's size jumps back to 403500. The count at FD26E0 grows by 24. The table moves to free ROM. (1 day)
+2. The three count writes at FE110F, FE115F and FE118D take the count from a new setting (16 to 40). (2 hours)
+3. The car table, the start order and the sound table get 40 entries. The 40D833 tests get a patch. (1 day)
+4. Linked play stays at 16 cars at first. The count setting is 16 in a linked race. (2 hours)
+5. Our own code reads the count. The championship and RELODY get a save format for 40 drivers. The cup table gets pages. (2 to 3 days)
+6. Tests: the lockstep test with 16 cars must give the same hashes as today. Races with 24, 32 and 40 cars on each course, with the autopilot. (1 to 2 days)
+
+The total is about 1 to 2 weeks. The risk that stays: a routine that this study did not find, which keeps a table of 16 by car number and has no reference to the count cells. The search covered each reference to the count cells, the car base cells, the 0x280 step and the car number byte. A table that the code reaches only through a pointer can still hide.
+
+## Questions for the project owner
+
+1. Do you want linked play with more than 16 cars, or only a race of one cabinet?
+2. What is the largest count that you want: 40, or a setting from 16 to 40?
+3. On the RESULT screen, the cup table has 16 rows. With 40 drivers: the top 16 and your place, or pages?

@@ -396,6 +396,39 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return uint16_t(snapshot.race[offset] | uint16_t(snapshot.race[offset + 1]) << 8);
 	};
 	callbacks.frame_end = [&machine, state] {
+		// STUDY (docs/STUDY-MORE-CARS.md): VR_STUDY_CARS=N (1 to 15) races N cars in place of 16. The game start
+		// writes 16 to 501114 and 15 to 501118 (FE110F), and the grid phase activates that many records (FE1DD0).
+		static const int study_cars = getenv("VR_STUDY_CARS") ? atoi(getenv("VR_STUDY_CARS")) : 0;
+		if (study_cars > 0 && study_cars < 16 && machine.read8(0x501114) == 0x10) {
+			machine.write8(0x501114, uint8_t(study_cars));
+			machine.write8(0x501118, uint8_t(study_cars - 1));
+			fprintf(stderr, "study: car count 16 -> %d\n", study_cars);
+		}
+		// STUDY: VR_STUDY_CANARY=1 fills 503100-51FFFF (the room for the moved car records) with A5 after the boot
+		// clear (FE1469), and reports each 600 frames how many bytes the game changed there.
+		static const bool study_canary = getenv("VR_STUDY_CANARY") != nullptr;
+		if (study_canary) {
+			static uint32_t frames = 0;
+			constexpr uint32_t from = 0x503100, to = 0x520000;
+			if (++frames == 300) {
+				for (uint32_t a = from; a < to; a++) machine.write8(a, 0xa5);
+				fprintf(stderr, "study: canary set %06x-%06x\n", from, to);
+			} else if (frames > 300 && frames % 600 == 0) {
+				uint32_t changed = 0, first = 0;
+				for (uint32_t a = from; a < to; a++)
+					if (machine.read8(a) != 0xa5 && !changed++) first = a;
+				fprintf(stderr, "study: canary frame %u phase %02x changed %u first %06x\n", frames, machine.read8(0x501138), changed, first);
+			}
+		}
+		if (study_cars) {
+			static uint32_t frames = 0;
+			if (++frames % 600 == 0) {
+				int active = 0;
+				for (uint32_t k = 0; k < 16; k++) active += machine.read32(0x400d00 + 0x280 * k) >> 31;
+				fprintf(stderr, "study: frame %u phase %02x count %u active records %d\n", frames,
+					machine.read8(0x501138), machine.read8(0x501114), active);
+			}
+		}
 		state->standings.frame(machine);   // (report 7: the list in place of the lap time box, before the screen is drawn)
 		state->cup.frame(machine);         // (report 2.4: the cup table on the RESULT screen)
 		if (state->attract_rank_pending) {
