@@ -33,7 +33,8 @@ from vrtools.arcade import shape
 from vrtools.arcade.romset import V60_PROGRAM, RomSet
 from vrtools.arcade.spawn import SPAWN_LIST_BYTES, decode_spawn_list, encode_spawn_list, replace_entities
 from vrtools.arcade.title import install_title
-from vrtools.convert.backdrop import CODE_LIMIT, TOP_CODE, convert_panorama
+from vrtools.convert.backdrop import CODE_LIMIT, TOP_CODE, convert_panorama, png, saturn_rgb
+from vrtools.convert.backdrop import picture as band_picture
 from vrtools.convert.collision import saturn_collision
 from vrtools.convert.geometry import OUTSIDE_MAP_MAX, ConvertError, convert_tiles, placed
 from vrtools.convert.silhouette import FarCopy
@@ -274,6 +275,34 @@ def backdrop_for(rs: RomSet, bank: int, sat_pano: SaturnPanorama, column_offset:
     return p, rep
 
 
+def backdrop_picture(rgb, column_offset: int):
+    """vr-complete (report 20): the course's band as one picture (`convert.backdrop.picture`) with `backdrop_for`'s placement.
+    `rgb`: the Saturn-shaped panorama, (256 · k, 1280 · k, 3) floats 0..31."""
+    return band_picture(rgb, BACKDROP_TOP_ROW, column_offset, v_scale=BACKDROP_V_SCALE)
+
+
+BACKDROP_FOLDER = "backdrops"
+
+
+def write_backdrops(out: Path, converted: list) -> int:
+    """vr-complete (report 20): each converted course's band picture as BACKDROP_FOLDER/<map SHA-1>.png in the set's folder
+    `out` (an earlier build's folder removed first). The runtime finds the panoramas in the set's program by their GFX_MAGIC,
+    hashes each one's tile map as `backdrop_for` does, and draws the picture of that name in place of the tiles. A course from
+    an older stage file has no picture: the runtime then draws its tiles. Returns the count of pictures written."""
+    import shutil
+    folder = Path(out) / BACKDROP_FOLDER
+    shutil.rmtree(folder, ignore_errors=True)
+    written = set()
+    for c in converted:
+        pic, rep = getattr(c, "backdrop_picture", None), (c.report or {}).get("backdrop") or {}
+        if pic is None or not rep.get("map_sha1") or rep["map_sha1"] in written:
+            continue
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{rep['map_sha1']}.png").write_bytes(png(pic))
+        written.add(rep["map_sha1"])
+    return len(written)
+
+
 @dataclass(frozen=True)
 class Reversed:
     """Phase 26: a course's reverse variant as the conversion leaves it, installed by `ten_course_set` (`install_reverse`):
@@ -300,6 +329,8 @@ class Converted:
     picture: object = None               # Phase 21: the select picture without its name (convert/preview.py), uint8 168 x 128 x 3
     reverse: Reversed | None = None      # Phase 26: the reverse variant (CoursePlan.reverse), not yet in the ROM
     far_cells: dict | None = None        # Phase 31 (prototype): {cell: WorldQuads} of the cells that carry a far copy, not yet in the ROM
+    backdrop_picture: object = None      # vr-complete (report 20): the band as one picture (`convert.backdrop.picture`), uint8
+                                         # (rows · 8, 2048, 3); the builder writes it beside the set (`write_backdrops`)
 
 
 def _blocks_limit(code_base: int) -> int:
@@ -1019,13 +1050,14 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
         rtables = with_tunnel_flags(rtables, tunnel) if reverse else None
         try:
             out, cell_map = install_collision(rs, col, tgp_slot, cell_offsets=cells)      # refuses original or taken slots
-            gfx_dir, backdrop_report = None, None
+            gfx_dir, backdrop_report, backdrop_pic = None, None, None
             if backdrop and saturn_cue is not None:
                 pano, backdrop_report = heavy.backdrop if heavy and heavy.backdrop else \
                     backdrop_for(rs, bank, load_saturn_backdrop(saturn_cue, name), column_offset_for(sat, min_coverage))
                 out, image = place_blob(out, bank, lambda b: encode_panorama(pano, b)[0])
                 blob, gfx_dir = encode_panorama(pano, image)                                # the directory follows GFX_MAGIC
                 backdrop_report["bytes"] = len(blob)
+                backdrop_pic = backdrop_picture(saturn_rgb(load_saturn_backdrop(saturn_cue, name)), backdrop_report["column_offset"])
             out, base = place_blob(out, bank, lambda b: build_course_blob(out, host, tables, cell_map, col.surface, b, gfx_dir))
         except PatchError as e:
             raise PatchError(f"{name}: {e} (TGP budget left {tgp_budget(rs)} words, "
@@ -1095,7 +1127,7 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
     e = CourseEntry10(name, label, bank, base, tgp_slot, template, tile_table, spawn, pit_quad, pa, pb, art, music, race,
                       laps if race_blob is not None else 0, MAP_TX_SHIFTED if left else MAP_TX, MAP_CROSS_SHIFTED if left else 0,
                       OFF_COURSE_LIMIT, map_obj=map_obj, pit_box=box)
-    return out, Converted(e, lap, cl, report, picture, rev, far_cells)
+    return out, Converted(e, lap, cl, report, picture, rev, far_cells, backdrop_pic)
 
 
 MAP_FLOOR_RADIUS = 60.0     # the outline lies under every collision quad corner this near (the road, its run-off, the pit lane)

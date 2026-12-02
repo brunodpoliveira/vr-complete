@@ -1436,6 +1436,39 @@ def join_stretches(*groups, gap: int = 2) -> tuple[tuple[int, int], ...]:
     return tuple((a, b) for a, b in out)
 
 
+def _axis(src: int, dst: int, wrap: bool) -> np.ndarray:
+    """(dst, src) weights of one axis of a resize: each output pixel the mean of the source pixels it covers when it shrinks,
+    the two nearest blended when it grows; `wrap`: the axis is a circle."""
+    m = np.zeros((dst, src))
+    k = src / dst
+    for o in range(dst):
+        if k > 1:
+            a, b = o * k, (o + 1) * k
+            for i in range(int(a), int(np.ceil(b))):
+                m[o, i % src] += (min(b, i + 1) - max(a, i)) / k
+        else:
+            x = (o + 0.5) * k - 0.5
+            x = x if wrap else min(max(x, 0.0), src - 1.0)
+            i0 = int(np.floor(x)); f = x - i0
+            m[o, i0 % src if wrap else max(i0, 0)] += 1 - f
+            m[o, (i0 + 1) % src if wrap else min(i0 + 1, src - 1)] += f
+    return m
+
+
+def panorama_rgb(course: Ps2Course, k: int = 2) -> np.ndarray:
+    """vr-complete (report 20): `panorama`'s picture before its 256 colours, smooth and k times as large: (256 · k, 1280 · k, 3)
+    floats 0..31 (the sky resized by area and by blends, not by the nearest pixel), for the band picture
+    (`tencourse.backdrop_picture`)."""
+    sky = np.concatenate([course.skies["sky0a"].rgb(), course.skies["sky0b"].rgb()], axis=1).astype(float)
+    below = (np.concatenate([course.skies["sea0"].rgb()] * 2, axis=1).astype(float) if "sea0" in course.skies
+             else np.repeat(sky[-1:], 64, axis=0))
+
+    def fit(img, h, w):
+        ay, ax = _axis(img.shape[0], h, False), _axis(img.shape[1], w, True)
+        return np.tensordot(np.tensordot(ay, img, axes=(1, 0)), ax, axes=(1, 1)).transpose(0, 2, 1)
+    return np.concatenate([fit(sky, 104 * k, 1280 * k), fit(below, 152 * k, 1280 * k)], axis=0) / 8.0
+
+
 def panorama(course: Ps2Course):
     """The sky's two halves side by side as a Saturn-shaped panorama (1280 × 256, 256 RGB555 colours) for `convert_panorama`:
     the sky in rows 0..103 (the Saturn's horizon near row 100), below it the sea picture where the course has one, else the

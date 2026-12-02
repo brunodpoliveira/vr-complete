@@ -225,6 +225,12 @@ public:
 	// the background export's (stage_<name>.png); false for a name it doesn't know.
 	std::vector<std::string> sky_names() const;
 	bool load_sky(const std::string &name, std::vector<uint32_t> xrgb, int w, int h);
+	// A panorama the game's own records do not hold (a course pack's backdrop, report 20 of docs/ROADMAP.md): its 256 x rows
+	// tile map entries as the game streams them, and the picture drawn in its place above 1x. `ref`: the palette the picture's
+	// colours go with (0RGB, 16 for each line from ref_line on); while the game's palette differs (the rain's grey, a fade),
+	// the picture takes the colour change that maps the one onto the other. Before the first frame only. False: not used.
+	bool add_sky(const std::string &name, std::vector<uint16_t> entries, int rows, int ref_line, std::vector<uint32_t> ref,
+				 std::vector<uint32_t> xrgb, int w, int h);
 	// The stages' own skies above 1x: softened and smoothly enlarged, or the original pixels.
 	void set_sky_filter(bool smooth);
 	struct free_cam_pose
@@ -650,6 +656,9 @@ private:
 		int period = 256;                            // columns before the panorama repeats
 		uint64_t pen_sig = 0, pending_sig = 0;       // the palette it was built with; a new one, settling
 		int pending_count = 0;
+		bool identity = true;                        // sky_identity knows it (add_sky's: no, so a scene cut is told as before)
+		int ref_line = 0;                            // add_sky: the palette of the picture's colours, and the picture in them
+		std::vector<uint32_t> ref, base_px;
 	};
 	std::vector<sky_art> m_skies;
 	struct screen_art { std::string name; std::vector<uint32_t> px; int w = 0, h = 0; };
@@ -668,6 +677,8 @@ private:
 	int m_cut_frame = -1;                              // the newest cut (its list's frame)
 	bool m_sky_settling_now = false;                   // this picture is just after a cut, the sky still moving into place
 	void init_skies();
+	void finish_sky(sky_art &a);
+	bool tint_sky(sky_art &a);
 	bool prepare_sky(sky_art &a);
 	using rows_fn = std::function<void(int, const std::function<void(int, int)> &)>;
 	static std::vector<uint32_t> soften(const std::vector<uint32_t> &px, int w, int h, const rows_fn &rows);
