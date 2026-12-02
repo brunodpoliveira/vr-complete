@@ -112,16 +112,16 @@ static game::vr::cup_lines example_cup(model1 &m, bool final_race)
 	cup.start("Arcade Cup");
 	race_result r;
 	r.finished = true;
-	for (int d = 0; d < DRIVERS; d++) r.places[size_t(d)] = d == 0 ? 4 : d <= 4 ? d - 1 : d;
+	for (int d = 0; d < ARCADE_CARS; d++) r.places[size_t(d)] = d == 0 ? 4 : d <= 4 ? d - 1 : d;
 	cup.add(r);
 	if (final_race) {
-		for (int d = 0; d < DRIVERS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
+		for (int d = 0; d < ARCADE_CARS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
 		cup.add(r);
 	}
 	const auto before = cup.standings();
-	for (int d = 0; d < DRIVERS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
+	for (int d = 0; d < ARCADE_CARS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
 	cup.add(r);
-	std::array<int, 16> opinions{};
+	std::array<int, MOST_CARS> opinions{};
 	for (int d = 1; d < 16; d++) opinions[size_t(d)] = d % 3 == 0 ? -30 : d % 3 == 1 ? 25 : 0;
 	return make_cup_lines("Arcade Cup", final_race ? 3 : 2, 3, before, cup.standings(), short_driver_names(m, {}), &opinions, !final_race);
 }
@@ -166,6 +166,11 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		sscanf(e, "%d,%d", &clock, &laps);
 		game::vr::set_race_rules(m, clock, laps);
 		if (reference) game::vr::set_race_rules(*reference, clock, laps);
+	}
+	// VR_TEST_CARS=N (docs/STUDY-MORE-CARS.md, step 2): the menu row Cars, 16 to 40, in a pack with room for 40 cars
+	if (const char *e = getenv("VR_TEST_CARS")) {
+		game::vr::set_car_count(m, atoi(e));
+		if (reference) game::vr::set_car_count(*reference, atoi(e));
 	}
 	rec::hints map;
 	if (!map.read("assets/games/vr/vr_map.txt") || !map.read("assets/games/vr/vr_pack_map.txt")) { fprintf(stderr, "cannot read the native maps\n"); return false; }
@@ -564,7 +569,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		static int dumped = -1;
 		if (ram_dump && m.work_ram()[0x1138] == 0x14 && racing != dumped && dump_now() && (dumped = racing) >= 0) {
 			// VR_RAM_DUMP=folder (a study): the work RAM and the battery RAM on each 20th race frame from 200 to 980
-			const std::string path = std::string(ram_dump) + "/ram-" + std::to_string(racing) + ".bin";
+			// (a reverse race gets its own name, docs/STUDY-MORE-CARS.md step 5: the grids of both directions)
+			const std::string path = std::string(ram_dump) + "/ram-" + std::to_string(racing) + (reverse ? "-reverse" : "") + ".bin";
 			if (FILE *f = fopen(path.c_str(), "wb")) {
 				fwrite(m.work_ram().data(), 1, m.work_ram().size(), f);
 				fwrite(m.nvram().data(), 1, m.nvram().size(), f);

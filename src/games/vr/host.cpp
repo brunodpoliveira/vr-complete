@@ -188,6 +188,8 @@ public:
 		if (const auto it = settings.find("course_autostart"); it != settings.end()) autostart_pending = it->second == "1";
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
 		if (const auto it = settings.find("other_cars"); it != settings.end()) rival_cars = it->second == "mixed" ? 1 : it->second == "yours" ? 2 : 0;
+		if (const auto it = settings.find("cars_in_race"); it != settings.end())   // (docs/STUDY-MORE-CARS.md, step 2)
+			car_count = std::clamp(atoi(it->second.c_str()), ARCADE_CARS, MOST_CARS);
 		if (const auto it = settings.find("transmission"); it != settings.end()) manual_gears = it->second == "manual";
 		if (const auto it = settings.find("race_clock"); it != settings.end())
 			race_clock = it->second == "arcade" ? 1 : it->second == "off" ? 2 : 0;
@@ -277,6 +279,7 @@ public:
 		if (autostart) fprintf(f, "course_autostart = 1\n");
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
 		if (rival_cars) fprintf(f, "other_cars = %s\n", rival_cars == 1 ? "mixed" : "yours");
+		if (car_count != ARCADE_CARS) fprintf(f, "cars_in_race = %d\n", car_count);
 		if (manual_gears) fprintf(f, "transmission = manual\n");
 		if (race_clock) fprintf(f, "race_clock = %s\n", race_clock == 1 ? "arcade" : "off");
 		if (race_laps != 5) fprintf(f, "race_laps = %d\n", race_laps);
@@ -460,6 +463,22 @@ private:
 						apply_car(true);
 						ctx->settings_changed();
 					} });
+			if (has_room_for_cars(ctx->machine))
+				items.push_back({ "Cars",
+					"How many cars race, with yours: 16 as in the arcade game, up to 40. A linked race always has 16 cars. "
+					"A cup keeps the count that it started with. A first version: the cars after the 16th do not have correct "
+					"models, lines and start places yet.",
+					[this] { return std::to_string(car_count); },
+					[this](int d) {
+						// (as the car: a cup keeps the count that it started with)
+						if (cup_race_next()) {
+							if (ctx->toast) ctx->toast("A championship runs: the count of cars stays the same to its end.");
+							return;
+						}
+						car_count = std::clamp(car_count + (d < 0 ? -4 : 4), ARCADE_CARS, MOST_CARS);
+						ctx->settings_changed();
+						if (in_race() && ctx->toast) ctx->toast("The count of cars changes at the next race.");
+					} });
 			items.push_back({ "Transmission",
 				"The gears of your car when the program answers the course screen for you: a course from this menu, or a race of a "
 				"cup. Manual has 7 gears, and you change them with Shift Up and Shift Down. When you answer the course screen "
@@ -508,7 +527,7 @@ private:
 				} });
 			// The championship (docs/ROADMAP.md, M8), in each course set (modes_open).
 			if (modes_open() && !cups(courses).empty())
-				items.push_back({ "Championship", "A cup is a list of courses. Each race gives points to the 16 drivers by their places. "
+				items.push_back({ "Championship", "A cup is a list of courses. Each race gives points to the drivers by their places. "
 					"The cup continues when you start the program again.",
 					[this] { return cup_summary(); }, {}, [this] { ctx->push_page(championship_page()); } });
 			// RELODY (docs/ROADMAP.md, M9), in each course set too.
@@ -793,6 +812,7 @@ private:
 	// The menu's Race clock and Race length rows (reports 5, 9 and 11 of the project owner, docs/ROADMAP.md).
 	int race_clock = 0;                     // 0 for the car, 1 the arcade's, 2 no time limit (gameplay_state::race_clock)
 	int race_laps = 5;
+	int car_count = ARCADE_CARS;     // the menu's Cars row (docs/STUDY-MORE-CARS.md, step 2): the cars of a race of one cabinet
 	static constexpr std::array<int, 6> LAP_CHOICES{ 3, 5, 8, 10, 15, 20 };
 	// The menu's Standings row and the setting driver_names (report 7 of the project owner, docs/STUDY-4B.md). The names
 	// of three letters of the drivers 1 to 15 (championship.h numbers). The first time, the program takes them from the
@@ -808,7 +828,7 @@ private:
 		const auto names = short_driver_names(ctx->machine, driver_names);
 		for (int driver = 1; driver < 16; driver++)
 			if (names[size_t(driver)].empty() || names[size_t(driver)][0] == '#') return;   // (the game's ranking table is not ready yet)
-		driver_names.assign(names.begin() + 1, names.end());
+		driver_names.assign(names.begin() + 1, names.begin() + ARCADE_CARS);   // (15 names: a race of more cars takes the next names of the ranking table)
 		std::string text;
 		for (const auto &name : driver_names) text += (text.empty() ? "" : ",") + name;
 		fprintf(stderr, "driver names: %s (kept in settings.ini)\n", text.c_str());
@@ -818,7 +838,20 @@ private:
 	std::string roster_name(int driver) const
 	{
 		if (driver == 0) return "YOU";
-		return driver >= 1 && size_t(driver - 1) < driver_names.size() ? driver_names[size_t(driver - 1)] : driver_name(driver);
+		if (driver >= 1 && size_t(driver - 1) < driver_names.size()) return driver_names[size_t(driver - 1)];
+		// (a driver after the roster, in a race of more than 16 cars: the next name of the game's ranking table)
+		if (ctx && driver < MOST_CARS) {
+			const std::string name = short_driver_names(ctx->machine, driver_names)[size_t(driver)];
+			if (!name.empty() && name[0] != '#') return name;
+		}
+		return driver_name(driver);
+	}
+	// The drivers of the races now: the cup's count while a cup has a race to come, else the Cars row (16 in a set with no
+	// room for more).
+	int race_drivers() const
+	{
+		if (cup_race_next()) return cup_state.drivers;
+		return ctx && has_room_for_cars(ctx->machine) ? car_count : ARCADE_CARS;
 	}
 	// A race keeps the cars that it started with (report 1 of the project owner, docs/ROADMAP.md): the game loads the
 	// models of a car with the course, and the handling of a new car in the middle of a race is a new car under the
@@ -923,6 +956,7 @@ private:
 	{
 		if (car_pending && !in_race()) apply_car();   // (a car that the player chose in a race)
 		if (ctx) set_race_rules(ctx->machine, race_clock, race_laps);
+		if (ctx) set_car_count(ctx->machine, race_drivers());   // (a cup races the count that it started with)
 		// RELODY level 2 (docs/STUDY-RELODY2.md): the C++ opponent driver. Only the settings file turns it on for now. On each
 		// frame, because the call compares the bytes of the program again (another pack).
 		if (ctx && relody_level == 2) set_opponent_routine(ctx->machine, true);
@@ -1024,7 +1058,7 @@ private:
 				"Your car is the one of the Car row, and it stays the same to the end of the cup.", {}, {},
 				[this, list] {
 					const unsigned seed = cup_random_weather ? unsigned(std::random_device{}() % 1000000000u) + 1u : 0u;
-					cup_state.start(list[size_t(cup_choice)].name, seed);
+					cup_state.start(list[size_t(cup_choice)].name, seed, has_room_for_cars(ctx->machine) ? car_count : ARCADE_CARS);
 					cup_start_pending = true;
 					apply_course_choice();
 					ctx->settings_changed();
@@ -1185,7 +1219,7 @@ private:
 		heading.info = true;
 		heading.heading = true;
 		page.items.push_back(std::move(heading));
-		for (int driver = 1; driver < RELODY_DRIVERS; driver++) {
+		for (int driver = 1; driver < race_drivers(); driver++) {
 			menu_item row{ roster_name(driver), "", {}, {} };
 			row.info = true;
 			row.value = [this, driver] {

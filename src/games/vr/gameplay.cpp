@@ -34,6 +34,7 @@ constexpr uint32_t CAR_CLOCK_CELL = 0x411fec;  // that share for the pack's cloc
 constexpr uint32_t CAR_ENGINE = 72;            // in an entry of 76 bytes or more: the engine pitch's factor and shift (cars.py, ENGINE)
 constexpr uint32_t CAR_ENGINE_CELL = 0x411fc4; // that word for the pack's engine sound routine (0: the arcade's pitch)
 constexpr uint32_t CAR_BRAKE = 76;             // in an entry of 80 bytes or more: the brake force, a float (cars.py, BRAKE)
+constexpr uint32_t CAR_COUNT_CELL = 0x411f80;  // the Cars setting, a byte, for the pack's count routine (morecars.COUNT_CELL)
 constexpr uint32_t CAR_BRAKE_CELL = 0x411fc0;  // that float for the pack's brake code: it must hold one at each moment
 constexpr uint32_t ARCADE_BRAKE = 0x44e38000;  // 1820.0, the arcade's brake force
 constexpr uint32_t CAR_BRAKE_LIMIT_CELL = 0x411fbc;   // the same force with a minus sign: the limit of the net force
@@ -46,6 +47,15 @@ constexpr uint32_t POLYGON_PALETTE = 0x2ec980;
 // The model pointers for the car of the other driver in record `k` (0 to 15) when the other
 // drivers' cars are mixed: the address of five pointers in the directory, or 0 for the arcade's
 // own car. The cars with a model for another driver take turns with the arcade car.
+// The pool of scenery records: 127 records of 0x80 bytes after the record at 407880. A pack with room for 40 cars has 221
+// objects in place of 197 (the count at FD26E0, morecars.py), and it moves the pool to work RAM (extended/vrtools/arcade/morecars.py).
+// Then the cell 501358 gives the pool's first record.
+uint32_t board_first(model1 &machine)
+{
+	return (has_room_for_cars(machine) ? machine.read32(0x501358) : 0x407880) + 0x80;
+}
+uint32_t board_limit(model1 &machine) { return board_first(machine) + 0x80 * 127; }
+
 uint32_t rival_pointers(model1 &machine, const gameplay_state &state, uint32_t k)
 {
 	std::array<uint32_t, 17> with_model{};
@@ -208,7 +218,7 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	// FEFB8F's distant car: the complete one-piece model, outside the arcade's cell mask.
 	// Do not admit it through the CPU's drawing loop: that changes the race's timing.
 	if (ram[0x1138] == 0x03 || ram[0x1138] == 0x14) {
-		for (uint32_t car = 0x400d00; car <= 0x403280; car += 0x280) {
+		for (uint32_t car = CAR_RECORDS; car < car_record(race_car_count(machine)); car += CAR_RECORD_BYTES) {
 			if (!(machine.read32(car) & 0x80000000) || car == machine.read32(0x501320)) continue;
 			const uint32_t cell = machine.read16(car + 0x34);
 			if (cell >= 256) {
@@ -234,11 +244,12 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	// These visibility gates also control collision handling. Full draws saved poses throughout
 	// instead of switching drawing paths at the mask or running extra collision logic.
 	const uint32_t end = machine.read32(0x501368);
-	if (end && (end < 0x407900 || end > 0x410000 || (end - 0x407900) % 0x80)) {
+	const uint32_t first = board_first(machine);
+	if (end && (end < first || end > board_limit(machine) || (end - first) % 0x80)) {
 		fprintf(stderr, "VR draw distance: invalid scenery records end %06x\n", end);
 		std::abort();
 	}
-	for (uint32_t record = 0x407900; record < end; record += 0x80) {
+	for (uint32_t record = first; record < end; record += 0x80) {
 		// FE1C09 skips inactive records, whose old course's handler and pose may remain.
 		if (!(machine.read32(record) & 0x80000000)) continue;
 		const uint32_t handler = machine.read32(record + 0xa);
@@ -398,6 +409,42 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return uint16_t(snapshot.race[offset] | uint16_t(snapshot.race[offset + 1]) << 8);
 	};
 	callbacks.frame_end = [&machine, state] {
+		// STUDY: VR_STUDY_CANARY=1 fills 503100-51FFFF (free in the arcade layout, docs/STUDY-MORE-CARS.md) with A5 after the boot
+		// clear (FE1469), and reports each 600 frames how many bytes the game changed there.
+		static const bool study_canary = getenv("VR_STUDY_CANARY") != nullptr;
+		if (study_canary) {
+			static uint32_t frames = 0;
+			constexpr uint32_t from = 0x503100, to = 0x520000;
+			if (++frames == 300) {
+				for (uint32_t a = from; a < to; a++) machine.write8(a, 0xa5);
+				fprintf(stderr, "study: canary set %06x-%06x\n", from, to);
+			} else if (frames > 300 && frames % 600 == 0) {
+				uint32_t changed = 0, first = 0;
+				for (uint32_t a = from; a < to; a++)
+					if (machine.read8(a) != 0xa5 && !changed++) first = a;
+				fprintf(stderr, "study: canary frame %u phase %02x changed %u first %06x\n", frames, machine.read8(0x501138), changed, first);
+			}
+		}
+		// The Cars setting (docs/STUDY-MORE-CARS.md, step 2): the pack's routine in the boot's setup (FE110F) takes the count
+		// from this cell. The boot runs once, so a new setting goes into the count cells here too: in a set of one cabinet
+		// (40DC8C 0, as the laps), and only when no other car record is on. The game turns cars on and off by the count, so a
+		// count that changes while cars are on can leave a car on. A linked race keeps 16.
+		if (has_room_for_cars(machine)) {
+			const uint8_t want = uint8_t(state->car_count);
+			if (machine.read8(CAR_COUNT_CELL) != want) machine.write8(CAR_COUNT_CELL, want);
+			if (machine.read8(0x40dc8c) == 0 && machine.past_boot() && machine.read8(0x501114) != want) {
+				bool idle = true;
+				for (uint32_t k = 1; k < uint32_t(MOST_CARS) && idle; k++) idle = !(machine.read32(0x400d00 + 0x280 * k) >> 31);
+				if (idle) {
+					machine.write8(0x501114, want);
+					machine.write8(0x501118, uint8_t(want - 1));
+				}
+			}
+		}
+		if (const uint8_t count = machine.read8(0x501114); count != state->race_car_count) {
+			if (count) fprintf(stderr, "VR cars: the game races %u cars\n", count);
+			state->race_car_count = count;
+		}
 		state->standings.frame(machine);   // (report 7: the list in place of the lap time box, before the screen is drawn)
 		state->cup.frame(machine);         // (report 2.4: the cup table on the RESULT screen)
 		if (state->attract_rank_pending) {
@@ -412,7 +459,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// read on the grid, before a stop can use one. A C++ FE901E could read the pit quad of the course itself.
 		if (phase == 0x12 || (phase == 0x14 && !state->tyre_wear_checked)) {
 			const uint32_t player = machine.read32(0x501320);
-			if (player >= 0x400d00 && player <= 0x403280 && !((player - 0x400d00) % 0x280)) {
+			if (car_record_index(player) >= 0) {
 				state->no_tyre_wear = machine.read8(player + 0x1bf) == 0;
 				state->tyre_wear_checked = true;
 			}
@@ -472,8 +519,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// car of the directory that has a model for another driver, or stays the arcade's.
 		if (state->rival_cars && state->cars) {
 			const uint32_t own = machine.read32(0x501320);
-			for (uint32_t k = 0; k < 16; k++) {
-				const uint32_t record = 0x400d00 + 0x280 * k;
+			for (uint32_t k = 0; k < uint32_t(race_car_count(machine)); k++) {
+				const uint32_t record = car_record(int(k));
 				const uint32_t table = rival_table(machine, *state, k);
 				if (record == own || !table) continue;
 				for (const auto &[field, entry] : std::array<std::pair<uint32_t, uint32_t>, 5>{ {
@@ -486,7 +533,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// car's ID, its line, its handling) stay.
 		if (state->car > 0) {
 			const uint32_t player = machine.read32(0x501320);
-			if (player < 0x400d00 || player > 0x403280 || (player - 0x400d00) % 0x280) return;
+			if (car_record_index(player) < 0) return;
 			const uint32_t table = CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(state->car - 1) + 16;
 			for (const auto &[field, entry] : std::array<std::pair<uint32_t, uint32_t>, 5>{ {
 				{ 0x18, 4 }, { 0xac, 0 }, { 0xa2, 8 }, { 0xa8, 12 }, { 0xb0, 16 }
@@ -497,7 +544,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		const uint32_t color = machine.read8(0x40dca2);
 		if (!color) return;   // Preserve the original standalone red model.
 		const uint32_t player = machine.read32(0x501320);
-		if (color >= 8 || player < 0x400d00 || player > 0x403280 || (player - 0x400d00) % 0x280) {
+		if (color >= 8 || car_record_index(player) < 0) {
 			fprintf(stderr, "VR: invalid standalone livery color %u or player record %06x\n", color, player);
 			std::abort();
 		}
@@ -599,7 +646,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		object_effects effect = video_effects(machine, owner, polygon, data);
 		// Full draws collidable props from saved poses throughout, not just outside the mask.
 		// Arcade calls have a nonzero face limit; renderer-only copies walk to the terminator.
-		if (state->extended_draw_distance && size && owner >= 0x407900 && owner < 0x410000) {
+		if (state->extended_draw_distance && size && owner >= board_first(machine) && owner < board_limit(machine)) {
 			const uint32_t handler = machine.read32(owner + 0xa);
 			if (handler == 0xffcc7d || handler == 0xffd2d8 || handler == 0xffc380 || handler == 0xffacf0) {
 				effect.hidden = true;
@@ -610,7 +657,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// A study aid (docs/ROADMAP.md, M7): VR_LOG_CAR_OBJECTS=1 prints each polygon object that a
 		// car draws, one time for each camera, to find what each entry of a model record is for.
 		static const bool log_cars = getenv("VR_LOG_CAR_OBJECTS") != nullptr;
-		if (log_cars && (phase == 0x12 || phase == 0x14) && owner >= 0x400d00 && owner < 0x400d00 + 16 * 0x280 && !((owner - 0x400d00) % 0x280)) {
+		if (log_cars && (phase == 0x12 || phase == 0x14) && car_record_index(owner) >= 0) {
 			static std::set<std::tuple<uint32_t, uint32_t, uint32_t>> seen;
 			const uint32_t car = (owner - 0x400d00) / 0x280;
 			const uint32_t view = machine.read8(0x501d02) & 3;   // (FF1482: the camera index)
@@ -622,8 +669,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		if (owner != machine.read32(0x501320)) {
 			// Another driver's car from the directory has its wheels in its own model: the
 			// arcade's wheel objects for the other cars are not drawn for it.
-			if (state->rival_cars && owner >= 0x400d00 && owner < 0x400d00 + 16 * 0x280 && !((owner - 0x400d00) % 0x280) &&
-				rival_table(machine, *state, (owner - 0x400d00) / 0x280)) {
+			if (state->rival_cars && car_record_index(owner) >= 0 && rival_table(machine, *state, uint32_t(car_record_index(owner)))) {
 				for (const uint32_t wheel : { 0x129583u, 0x129ad5u, 0x12a027u, 0x12a579u, 0x12a822u })
 					if (polygon == wheel) effect.hidden = true;
 				// The stretch goal of batch 9: each other driver's car of the directory has its own paint (rival_livery).
@@ -634,8 +680,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 					for (int scheme = 0; scheme < RIVAL_LIVERIES; scheme++) state->rival_liveries.push_back(rival_livery(palette, scheme));
 				}
 				const uint32_t own = machine.read32(0x501320);
-				const int player = own >= 0x400d00 && own < 0x400d00 + 16 * 0x280 && !((own - 0x400d00) % 0x280) ? int((own - 0x400d00) / 0x280) : -1;
-				const int scheme = rival_livery_scheme(int((owner - 0x400d00) / 0x280), player);
+				const int scheme = rival_livery_scheme(car_record_index(owner), car_record_index(own));
 				if (scheme > 0) {
 					const std::array<uint16_t, 1024> *pens = &state->rival_liveries[size_t(scheme)];
 					effect.material = [pens](uint16_t material) {
@@ -904,6 +949,13 @@ void set_race_rules(model1 &machine, int clock, int laps)
 	state->race_clock = std::clamp(clock, 0, 2);
 	state->race_laps = laps >= 1 && laps <= 99 ? laps : 0;
 }
+
+void set_car_count(model1 &machine, int count)
+{
+	std::static_pointer_cast<gameplay_state>(machine.game_state())->car_count = std::clamp(count, ARCADE_CARS, MOST_CARS);
+}
+
+bool has_room_for_cars(model1 &machine) { return machine.read32(0xfd26e0) == 221; }
 
 void set_car(model1 &machine, int car)
 {

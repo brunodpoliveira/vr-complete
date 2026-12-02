@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cars.h"
+
 #include "../game.h"
 #include "cup_table.h"
 #include "standings.h"
@@ -30,6 +32,8 @@ struct gameplay_state : game::gameplay_state
 	// limit, the clock stands still.
 	int race_clock = 0;
 	int race_laps = 0;           // the laps of the player's own race (report 11). 0: the arcade's 5. Another count: no time limit
+	int car_count = 16;          // the Cars setting (docs/STUDY-MORE-CARS.md, step 2): the cars of a race of one cabinet, 16 to 40
+	uint8_t race_car_count = 0;  // the count that the game uses (501114), for a log line when it changes
 	uint32_t clock_held = 0;     // with no time limit: the clock value that the race started with
 	// Report 12.1: the race started with no pit stop for the player (a course with no pit entry), so its tyres do not wear
 	bool no_tyre_wear = false;
@@ -74,6 +78,10 @@ std::array<uint16_t, 1024> rival_livery(const std::array<uint16_t, 1024> &palett
 int rival_livery_scheme(int k, int player);
 // The race clock (gameplay_state::race_clock) and the laps (gameplay_state::race_laps) of the player's own race.
 void set_race_rules(model1 &machine, int clock, int laps);
+// The cars of a race of one cabinet (gameplay_state::car_count), 16 to 40 (ARCADE_CARS and MOST_CARS, cars.h). Only a pack
+// with room for 40 cars (extended/vrtools/arcade/morecars.py) reads it: has_room_for_cars says if the running set is one.
+void set_car_count(model1 &machine, int count);
+bool has_room_for_cars(model1 &machine);
 float lod_distance(bool enabled, uint32_t caller, float distance);
 int language_value(model1 &machine);   // 0 Japanese, 1 English, -1 before EEPROM initialization
 bool set_language(model1 &machine, int language);

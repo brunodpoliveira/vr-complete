@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../machine/model1.h"
+#include "cars.h"
 #include <array>
 #include <optional>
 #include <string>
@@ -10,7 +11,8 @@
 namespace game::vr {
 
 // The championship (docs/ROADMAP.md, M8): a cup is a list of courses, raced one after the other. Each race gives points to
-// each of the 16 drivers by the place at the race's end. The program keeps the state in the settings, so a cup continues
+// each driver by the place at the race's end: 16 drivers, or the count of the Cars row (up to 40) that the cup started
+// with (docs/STUDY-MORE-CARS.md). The program keeps the state in the settings, so a cup continues
 // after the program starts again. The lock rule (the Saturn and the PS2 courses added) is the host's: it offers the cups
 // only for the pack with all courses.
 
@@ -24,31 +26,39 @@ struct cup
 // pack that has 13 courses or more.
 std::vector<cup> cups(const std::vector<std::string> &pack_courses);
 
-constexpr int DRIVERS = 16;
-// The points for the places 1 to 16.
-constexpr std::array<int, DRIVERS> POINTS{ 25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0 };
+constexpr int DRIVERS = MOST_CARS;   // the most drivers of a cup
+// The points for the places 1 to 40: the first ten score.
+constexpr std::array<int, DRIVERS> POINTS{ 25, 18, 15, 12, 10, 8, 6, 4, 2, 1 };
 
 // What a race gave: the place (0 the first) of each driver at the race's end. Driver 0 is the player. The drivers 1 to 15
-// are the other cars by their place on the starting grid: driver 1 starts next to the player, driver 15 at the front.
+// (or to 39) are the other car records in their order.
 struct race_result
 {
 	bool finished = false;                 // the player completed the race's laps (else the time ended)
+	int drivers = ARCADE_CARS;             // the cars of the race
 	std::array<int, DRIVERS> places{};
 };
 
 struct championship
 {
 	std::string cup;                       // the cup's name; empty: no championship runs
+	int drivers = ARCADE_CARS;             // the drivers of the cup, 16 to 40: the Cars row at the cup's start
 	int race = 0;                          // the next race, from 0; the count of the cup's courses: the cup is complete
 	std::array<int, DRIVERS> points{};     // by driver
 	std::vector<int> player_places;        // the player's place (from 1) in each race done; 0: did not finish
 	unsigned weather = 0;                  // 0: each race on a dry road. Other: the seed of the weather of each race
 
 	bool running() const { return !cup.empty(); }
-	void start(const std::string &name, unsigned weather_seed = 0) { *this = championship{}; cup = name; weather = weather_seed; }
+	void start(const std::string &name, unsigned weather_seed = 0, int driver_count = ARCADE_CARS)
+	{
+		*this = championship{};
+		cup = name;
+		weather = weather_seed;
+		drivers = driver_count >= ARCADE_CARS && driver_count <= DRIVERS ? driver_count : ARCADE_CARS;
+	}
 	void stop() { *this = championship{}; }
 	// A race that the player did not finish (the time ended) gives them no points: they are last, and each other driver
-	// has its place among the 15 other drivers.
+	// has its place among the other drivers.
 	void add(const race_result &result);
 	// The weather of race `number` (from 0): rain in about one race of three when the cup has a weather seed. The seed
 	// makes the weather of each race the same after the program starts again.

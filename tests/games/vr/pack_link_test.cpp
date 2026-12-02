@@ -203,6 +203,8 @@ int main(int argc, char **argv)
 			game::vr::set_machine_setting(*machines[p], game::vr::machine_setting::race_type, atoi(e));   // (false also when the value is the same)
 			if (game::vr::machine_setting_value(*machines[p], game::vr::machine_setting::race_type) != atoi(e)) return 1;
 		}
+		// VR_TEST_CARS=N (docs/STUDY-MORE-CARS.md, step 2): the menu row Cars. A linked race must keep 16 cars.
+		if (const char *e = getenv("VR_TEST_CARS")) game::vr::set_car_count(*machines[p], atoi(e));
 		machines[p]->reset();
 		runtimes[p].attach(machines[p]->cpu(), "vr-pack-link");
 		rec::reset_fallbacks();
@@ -298,6 +300,11 @@ int main(int argc, char **argv)
 		if (!(got[size_t(p)] == wanted)) { printf("%s: NOT the course that must win the vote\n", who); ok = false; }
 		if (rec::fallback_count() && strict) ok = false;
 		if (replicated[p] * 2 < racing[p]) { printf("%s: the other car is at a sent place in less than half of the race frames\n", who); ok = false; }
+		if (getenv("VR_TEST_CARS")) {   // (docs/STUDY-MORE-CARS.md, step 2: a linked race keeps 16 cars)
+			const unsigned count = machines[size_t(p)]->read8(0x501114);
+			printf("%s: the race has %u cars\n", who, count);
+			if (count != 16) ok = false;
+		}
 	}
 	if (have[0] && have[1] && !(got[0] == got[1])) { printf("the two cabinets have DIFFERENT courses\n"); ok = false; }
 	printf("%s\n", ok ? "linked race: the two cabinets race the course that won the vote" : "linked race: FAULT");

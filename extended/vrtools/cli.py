@@ -341,6 +341,10 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                 from vrtools.arcade import linkvote
                 patched, vote_line = linkvote.install_link_vote(patched)
                 car_lines = car_lines + [vote_line]
+            if plan.more_cars and os.environ.get("VR_MORE_CARS", "1") != "0":   # vr-complete (more cars, step 1): room for 40
+                from vrtools.arcade import morecars                                  # cars (VR_MORE_CARS=0: the arcade's layout,
+                patched, more_line = morecars.install_more_cars(patched)            # for a test that compares the two)
+                car_lines = car_lines + [more_line]
         except CarsError as e:                          # the cars' conversion or installation: the way out named, once
             print(f"build failed: {e}")
             print(NO_CARS)

@@ -1,4 +1,5 @@
 // Virtua Racing's data the shared video code works from (game::video_traits).
+#include "cars.h"
 #include "gameplay.h"
 #include "../../machine/model1.h"
 #include <cstdio>
@@ -11,8 +12,8 @@ namespace {
 
 uint16_t car_group(uint32_t owner)
 {
-	return owner >= 0x400d00 && owner <= 0x403280 && (owner - 0x400d00) % 0x280 == 0
-		? uint16_t((owner - 0x400d00) / 0x280 + 1) : 0;
+	const int record = car_record_index(owner);   // (up to 40 records: docs/STUDY-MORE-CARS.md)
+	return record >= 0 ? uint16_t(record + 1) : 0;
 }
 
 }

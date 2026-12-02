@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../machine/model1.h"
+#include "cars.h"
 #include <array>
 #include <string>
 #include <utility>
@@ -10,12 +11,13 @@ namespace game::vr {
 
 // RELODY, level 1 (docs/ROADMAP.md, M9): the other drivers get an opinion of the player from what the player does to them in
 // a race, and the opinion changes their pace near the player. A driver is a car record of the game that is not the player's:
-// driver 1 to 15, as in the championship (championship.h).
+// driver 1 to 15, or to 39 in a race of more cars (docs/STUDY-MORE-CARS.md), as in the championship (championship.h).
 //
 // This file has three parts: the observer (what happened between the player and each driver in this frame), the opinions
 // (a number for each driver, kept in the settings), and the pace (a factor for a driver's performance number).
 
-constexpr int RELODY_DRIVERS = 16;   // 0 is the player and has no opinion
+constexpr int RELODY_DRIVERS = MOST_CARS;   // 0 is the player and has no opinion
+constexpr int RELODY_SAVED = ARCADE_CARS;     // the opinions in the settings line at least (drivers 1 to 15)
 
 struct relody_event
 {
@@ -38,7 +40,7 @@ const char *relody_event_note(relody_event::kind what);
 // What an event adds to the driver's opinion of the player.
 int relody_event_value(relody_event::kind what);
 
-// Watches the 16 car records. frame() gives the events of this frame. Call it on each frame of the player's own race, and
+// Watches the car records of the race. frame() gives the events of this frame. Call it on each frame of the player's own race, and
 // reset() at a race's start.
 class relody_observer
 {
@@ -66,7 +68,9 @@ struct relody_opinions
 	void add(const relody_event &event);
 	// One word for the menu: "Hostile", "Cold", "Neutral", "Friendly", "Ally".
 	static const char *word(int value);
-	// A line for the settings file, and back (a text that is not such a line gives no opinions).
+	// A line for the settings file, and back (a text that is not such a line gives no opinions). The line has the drivers
+	// 1 to 15, and the drivers after them up to the last one with an opinion that is not 0: so a race of 16 cars keeps the
+	// line of the versions before (docs/STUDY-MORE-CARS.md).
 	std::string text() const;
 	static relody_opinions from_text(const std::string &text);
 };
