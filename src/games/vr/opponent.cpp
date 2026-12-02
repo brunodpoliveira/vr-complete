@@ -7,9 +7,10 @@
 
 // RELODY, level 2: the opponent driver in C++ (opponent.h; docs/STUDY-RELODY2.md has the study of the routine).
 //
-// OPTION-B: FEC69D, the opponent driver. Part 1 (FEC69D to FEC7A6) is here. The recompiled code does the rest (FEC7A7 to
-// the return at FECEC4): the brake and pass logic against the cars in front and behind (FEC7AB to FECDD0), and the steer and
-// the move along the line (FECDD1 to FECEC4).
+// OPTION-B: FEC69D, the opponent driver. Part 1 (FEC69D to FEC7A6) and part 3 (FECDD1 to the return at FECEC4, the steer and
+// the move along the line) are here. The recompiled code does part 2 (FEC7A7 to FECDD0): the brake and pass logic against
+// the cars in front and behind. The map splits the routine at FECDD1 (assets/games/vr/vr_map.txt), so the recompiled code
+// of part 2 calls part 3 there, and rec::call runs the C++ code of part 3.
 
 namespace game::vr {
 
@@ -18,9 +19,13 @@ namespace {
 constexpr uint32_t DRIVE = 0xfec69d;       // the routine's first instruction
 constexpr uint32_t PART1_END = 0xfec7a7;   // the first instruction after part 1 (a pack with the rain module: its jump to the stub)
 constexpr uint32_t PART1_HASH = 0x4963d3a4;   // FNV-1a of the arcade bytes from DRIVE to PART1_END
+constexpr uint32_t PART3 = 0xfecdd1;       // the first instruction of part 3 (a function of its own: the split in the map)
+constexpr uint32_t RETURN = 0xfecec4;      // the return of the routine (rsr), the last instruction of part 3
+constexpr uint32_t PART3_HASH = 0xbc29e49f;   // FNV-1a of the arcade bytes from PART3 to RETURN, the return included
 
 model1 *active_machine = nullptr;
-bool program_matches = false;
+bool program_matches = false;   // part 1 has the arcade bytes
+bool part3_matches = false;     // part 3 has the arcade bytes
 opponent_counts counts;
 opponent_behaviour behaviour;
 
@@ -100,6 +105,19 @@ void add32(flags &f, uint32_t &dst, uint32_t src)
 }
 // The low half of a register (an instruction of size .h writes only these 16 bits)
 void set_low(uint32_t &reg, uint32_t value) { reg = (reg & 0xffff0000u) | (value & 0xffff); }
+
+// DIVH: the low half of a register divided by the low half of another, signed. The result goes to the low half. OV is
+// set for 8000 / FFFF. With a divisor of 0, or on that overflow, the value does not change. CY does not change.
+void div16(flags &f, uint32_t &reg, uint32_t divisor)
+{
+	uint16_t value = uint16_t(reg);
+	const uint16_t by = uint16_t(divisor);
+	f.ov = value == 0x8000 && by == 0xffff;
+	if (by && !f.ov) value = uint16_t(int16_t(value) / int16_t(by));
+	f.z = value == 0;
+	f.s = (value & 0x8000) != 0;
+	set_low(reg, value);
+}
 
 // in.w [port]: a result of the TGP. The TGP's own program (model1_tgp_lle.cpp) runs on each write until it waits for more
 // input, so its result is there. If the port stalls all the same, the arcade instruction runs again after 8 cycles, until
@@ -321,17 +339,194 @@ bool drive_part1(v60_device &cpu)
 	return true;
 }
 
-uint32_t part1_hash(const std::vector<uint8_t> &maincpu)
+// Part 3 of the opponent driver: steer and move (FECDD1 to the return at FECEC4). The recompiled code of part 2 calls it
+// through rec::call (the map splits the routine at FECDD1). R25 is the car record, R24 and R23 the ports of the TGP, R10
+// and R11 the target point (x and z) of part 1 and part 2, R20 the address of the line point two ahead (part 1).
+//
+// What it does, in the order of the arcade code:
+// 1. The TGP gives the distance from the car (+1E, +26) to the target point (function 2180). Then function 0180 with that
+//    distance and the speed of the car (+44) gives the count of frames for the turn: a whole number, 1 or more. When bit 0
+//    or bit 5 of +140 is set, the count is 2 (a faster turn).
+// 2. The TGP gives the heading from the car to the target point (function 0780). The yaw (+36) turns toward it by the
+//    difference divided by the count, and +2C gets the new yaw. The pitch (+2A) and the roll (+2E) go toward the values of
+//    the line point (+8 and +C of R20) in the same way.
+// 3. The movement of this frame along the new yaw and the speed: x (+C1, function 0E80) and z (+C9, function 0F00). The
+//    TGP adds each one to the position (function 0000), and the sums go back to +1E and +26.
+// 4. The return to the caller (rsr).
+bool drive_part3(v60_device &cpu)
 {
-	if (maincpu.size() < PART1_END) return 0;
+	if (!active_machine || &cpu != &active_machine->cpu() || !part3_matches) {
+		counts.part3_declined++;
+		return false;
+	}
+	counts.part3++;
+	uint32_t *R = cpu.reg_ptr();
+	uint32_t &pc = cpu.pc_ref();   // (each access has the PC of its arcade instruction: the host's hooks read it)
+	uint8_t *psw = cpu.flags_ptr();
+	flags f{ psw[0], psw[1], psw[2], psw[3] };
+	int n = 0;   // the arcade instructions that this call stands for (8 cycles each)
+	const uint32_t car = R[25];
+
+	// 1. The distance to the target point, and the count of frames for the turn
+	pc = 0xfecdd1; cpu.data_write32(R[24], 0x21800000);
+	pc = 0xfecdd9; cpu.data_write32(R[24], cpu.data_read32(car + 0x1e));
+	pc = 0xfecdde; cpu.data_write32(R[24], cpu.data_read32(car + 0x26));
+	pc = 0xfecde3; cpu.data_write32(R[24], R[10]);
+	pc = 0xfecde6; cpu.data_write32(R[24], R[11]);
+	n += 5;
+	pc = 0xfecde9; R[0] = tgp_result(cpu, R[23], n, f);
+	pc = 0xfecdec; cpu.data_write32(R[24], 0x01800000);
+	pc = 0xfecdf4; cpu.data_write32(R[24], R[0]);
+	pc = 0xfecdf7; cpu.data_write32(R[24], cpu.data_read32(car + 0x44));
+	n += 3;
+	pc = 0xfecdfc; R[21] = tgp_result(cpu, R[23], n, f);
+	pc = 0xfecdff;
+	{   // cvt.sw: the float to a whole number, with the rounding mode in TKCW (register 44). CY does not change.
+		float value = std::bit_cast<float>(R[21]);
+		switch (R[44] & 7) {
+		case 0: value = std::round(value); break;
+		case 1: value = std::floor(value); break;
+		case 2: value = std::ceil(value); break;
+		default: value = std::trunc(value); break;
+		}
+		R[21] = uint32_t(int64_t(value));
+		f.s = (R[21] & 0x80000000u) != 0;
+		f.ov = (f.s && value >= 0.0f) || (!f.s && value <= -1.0f);
+		f.z = R[21] == 0;
+	}
+	pc = 0xfece03;   // test.h R21
+	f.z = uint16_t(R[21]) == 0;
+	f.s = (R[21] & 0x8000) != 0;
+	f.cy = 0;
+	f.ov = 0;
+	n += 3;   // (cvt.sw, test.h, bgt)
+	if (!gt(f)) { pc = 0xfece08; set_low(R[21], 1); n++; }
+	pc = 0xfece0b; set_low(R[0], cpu.data_read16(car + 0x140));
+	pc = 0xfece10;
+	{   // and.h #21, R0. CY does not change.
+		const uint16_t bits = uint16_t(R[0]) & 0x21;
+		f.ov = 0;
+		f.s = (bits & 0x8000) != 0;
+		f.z = bits == 0;
+		set_low(R[0], bits);
+	}
+	n += 3;   // (mov.h, and.h, be)
+	if (!f.z) { pc = 0xfece18; set_low(R[21], 2); n++; }
+
+	// 2. The heading to the target point, and the turn of the yaw, the pitch and the roll
+	pc = 0xfece1b; cpu.data_write32(R[24], 0x07800000);
+	pc = 0xfece23; cpu.data_write32(R[24], R[11]);
+	pc = 0xfece26; cpu.data_write32(R[24], cpu.data_read32(car + 0x1e));
+	pc = 0xfece2b; cpu.data_write32(R[24], cpu.data_read32(car + 0x26));
+	pc = 0xfece30; cpu.data_write32(R[24], R[10]);
+	n += 5;
+	pc = 0xfece33; R[4] = tgp_result(cpu, R[23], n, f);
+	// div.h R21 at `at`, then add.h of the result to the field at `at` + 3
+	const auto toward = [&](uint32_t &difference, uint32_t field, uint32_t at) {
+		pc = at; div16(f, difference, R[21]);
+		pc = at + 3;
+		uint16_t value = cpu.data_read16(car + field);
+		add16(f, value, uint16_t(difference));
+		cpu.data_write16(car + field, value);
+	};
+	pc = 0xfece36;
+	{
+		uint16_t turn = uint16_t(R[4]);
+		sub16(f, turn, cpu.data_read16(car + 0x36));
+		set_low(R[4], turn);
+	}
+	toward(R[4], 0x36, 0xfece3a);
+	pc = 0xfece41; cpu.data_write16(car + 0x2c, cpu.data_read16(car + 0x36));
+	pc = 0xfece47; set_low(R[1], cpu.data_read16(car + 0x2a));
+	pc = 0xfece4b; set_low(R[2], cpu.data_read16(R[20] + 8));
+	pc = 0xfece4f;
+	{
+		uint16_t step = uint16_t(R[2]);
+		sub16(f, step, uint16_t(R[1]));
+		set_low(R[2], step);
+	}
+	toward(R[2], 0x2a, 0xfece52);
+	pc = 0xfece59; set_low(R[1], cpu.data_read16(car + 0x2e));
+	pc = 0xfece5d; set_low(R[2], cpu.data_read16(R[20] + 0xc));
+	pc = 0xfece61;
+	{
+		uint16_t step = uint16_t(R[2]);
+		sub16(f, step, uint16_t(R[1]));
+		set_low(R[2], step);
+	}
+	toward(R[2], 0x2e, 0xfece64);
+	n += 14;   // (sub.h, div.h, add.h, mov.h to +2C, then two times: mov.h, mov.h, sub.h, div.h, add.h)
+
+	// 3. The movement along the new yaw, added to the position
+	pc = 0xfece6b; R[0] = uint32_t(int32_t(int16_t(cpu.data_read16(car + 0x36))));
+	pc = 0xfece6f;
+	{   // neg.w R0, R0: SUBL from 0, then CY = the result is not 0
+		const int32_t value = int32_t(R[0]);
+		const uint64_t res = uint64_t(0) - uint64_t(int64_t(value));
+		f.ov = ((uint64_t(int64_t(value)) & res) & 0x80000000u) != 0;
+		f.s = (res & 0x80000000u) != 0;
+		f.z = uint32_t(res) == 0;
+		R[0] = uint32_t(res);
+		f.cy = R[0] != 0;
+	}
+	pc = 0xfece72; R[1] = cpu.data_read32(car + 0x44);
+	pc = 0xfece76; cpu.data_write32(R[24], 0x0e800000);
+	pc = 0xfece7e; cpu.data_write32(R[24], uint32_t(int32_t(int16_t(R[0]))));
+	pc = 0xfece81; cpu.data_write32(R[24], R[1]);
+	n += 6;
+	pc = 0xfece84; R[2] = tgp_result(cpu, R[23], n, f);
+	pc = 0xfece87; cpu.data_write32(car + 0xc1, R[2]);
+	pc = 0xfece8c; cpu.data_write32(R[24], 0);
+	pc = 0xfece90; cpu.data_write32(R[24], R[2]);
+	pc = 0xfece93; cpu.data_write32(R[24], cpu.data_read32(car + 0x1e));
+	n += 4;
+	pc = 0xfece98;
+	{
+		const uint32_t x = tgp_result(cpu, R[23], n, f);
+		cpu.data_write32(car + 0x1e, x);
+	}
+	pc = 0xfece9d; cpu.data_write32(R[24], 0x0f000000);
+	pc = 0xfecea5; cpu.data_write32(R[24], uint32_t(int32_t(int16_t(R[0]))));
+	pc = 0xfecea8; cpu.data_write32(R[24], R[1]);
+	n += 3;
+	pc = 0xfeceab; R[2] = tgp_result(cpu, R[23], n, f);
+	pc = 0xfeceae; cpu.data_write32(car + 0xc9, R[2]);
+	pc = 0xfeceb3; cpu.data_write32(R[24], 0);
+	pc = 0xfeceb7; cpu.data_write32(R[24], R[2]);
+	pc = 0xfeceba; cpu.data_write32(R[24], cpu.data_read32(car + 0x26));
+	n += 4;
+	pc = 0xfecebf;
+	{
+		const uint32_t z = tgp_result(cpu, R[23], n, f);
+		cpu.data_write32(car + 0x26, z);
+	}
+
+	// 4. rsr: back to the caller (58 to 60 instructions in all)
+	pc = RETURN;
+	const uint32_t back = cpu.data_read32(R[31]);
+	R[31] += 4;
+	n++;
+	pc = back;
+	psw[0] = f.cy; psw[1] = f.ov; psw[2] = f.s; psw[3] = f.z;
+	rec::runtime_for_overrides.tick(n);   // (as after the rsr: the slice can end and an interrupt can start in the caller)
+	return true;
+}
+
+// FNV-1a of the bytes from `first` to `end` (not included). 0 when the program is shorter.
+uint32_t bytes_hash(const std::vector<uint8_t> &maincpu, uint32_t first, uint32_t end)
+{
+	if (maincpu.size() < end) return 0;
 	uint32_t hash = 0x811c9dc5;
-	for (uint32_t a = DRIVE; a < PART1_END; a++) hash = (hash ^ maincpu[a]) * 0x01000193;
+	for (uint32_t a = first; a < end; a++) hash = (hash ^ maincpu[a]) * 0x01000193;
 	return hash;
 }
+uint32_t part1_hash(const std::vector<uint8_t> &maincpu) { return bytes_hash(maincpu, DRIVE, PART1_END); }
+uint32_t part3_hash(const std::vector<uint8_t> &maincpu) { return bytes_hash(maincpu, PART3, RETURN + 1); }
 
 }
 
 bool opponent_routine_matches(const std::vector<uint8_t> &maincpu) { return part1_hash(maincpu) == PART1_HASH; }
+bool opponent_part3_matches(const std::vector<uint8_t> &maincpu) { return part3_hash(maincpu) == PART3_HASH; }
 
 void set_opponent_routine(model1 &machine, bool on)
 {
@@ -339,15 +534,22 @@ void set_opponent_routine(model1 &machine, bool on)
 	if (!runtime.set_override) return;   // (a binary with no runtime for the recompiled code)
 	if (on) {
 		const bool matches = opponent_routine_matches(machine.maincpu_rom());
+		const bool matches3 = opponent_part3_matches(machine.maincpu_rom());
 		if (!matches && (program_matches || active_machine != &machine))
 			fprintf(stderr, "RELODY level 2: the program has other bytes in FEC69D to FEC7A6 (hash %08x, %zu bytes), so the arcade code runs\n",
 				part1_hash(machine.maincpu_rom()), machine.maincpu_rom().size());
+		if (!matches3 && (part3_matches || active_machine != &machine))
+			fprintf(stderr, "RELODY level 2: the program has other bytes in FECDD1 to FECEC4 (hash %08x), so the arcade code does part 3\n",
+				part3_hash(machine.maincpu_rom()));
 		active_machine = &machine;
 		program_matches = matches;
+		part3_matches = matches3;
 		runtime.set_override(DRIVE, drive_part1);
+		runtime.set_override(PART3, drive_part3);
 	} else if (active_machine == &machine) {
 		active_machine = nullptr;
 		runtime.set_override(DRIVE, nullptr);
+		runtime.set_override(PART3, nullptr);
 	}
 }
 
@@ -355,6 +557,7 @@ void set_opponent_reference(model1 &machine, bool on)
 {
 	std::vector<v60_device::atomic_part> parts;
 	if (on && opponent_routine_matches(machine.maincpu_rom())) parts.push_back({ DRIVE, PART1_END });
+	if (on && opponent_part3_matches(machine.maincpu_rom())) parts.push_back({ PART3, ~0u, RETURN });
 	machine.cpu().set_atomic_parts(std::move(parts));
 }
 

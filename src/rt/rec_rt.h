@@ -29,7 +29,9 @@ void len_mismatch(uint32_t addr, uint32_t n, uint32_t want);
 
 // Option B (docs/OPTION-B.md, docs/STUDY-RELODY2.md): a routine of the game in C++. When the game calls `addr`, `fn` runs
 // in place of the recompiled code. When `fn` returns false, the recompiled code runs. One list for the process.
-// A null `fn` removes the entry. The interpreter does not use this list.
+// A null `fn` removes the entry. The interpreter does not use this list. For a lockstep test, the interpreter runs the
+// arcade code of the same part as one step (v60_device::set_atomic_parts). A part that does not start at the entry of a
+// function needs a split in the map (rec::hints::splits), so that the recompiled code calls it.
 void set_override(uint32_t addr, bool (*fn)(v60_device &));
 // For an override: runs the recompiled function that starts at `entry` from its instruction `at` until the function
 // returns. PC is `at` first.

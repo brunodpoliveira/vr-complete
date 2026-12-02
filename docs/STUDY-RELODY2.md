@@ -8,8 +8,9 @@ The addresses come from the arcade program (the boot pair, FC0000 to FFFFFF) and
 
 - The opponent driver is the routine FEC69D. It ends with its return at FECEC4. It has about 490 instructions.
 - The game calls it one time in each frame for each car that the program drives.
-- Part 1 (FEC69D to FEC7A6) is in C++ now: `src/games/vr/opponent.cpp`. It gives the same reads, writes, registers and flags as the arcade code. The setting `relody_level = 2` (settings.ini) and the test switch `VR_TEST_RELODY2=1` turn it on. It is off by default.
-- The recompiler runtime has a new hook for this: `rec::set_override` (`src/rt/rec_rt.h`).
+- Part 1 (FEC69D to FEC7A6) and part 3 (FECDD1 to FECEC4) are in C++ now: `src/games/vr/opponent.cpp`. They give the same reads, writes, registers and flags as the arcade code. The setting `relody_level = 2` (settings.ini) and the test switch `VR_TEST_RELODY2=1` turn them on. They are off by default.
+- The recompiler runtime has a new hook for this: `rec::set_override` (`src/rt/rec_rt.h`). A split in the map (`split fecdd1` in `assets/games/vr/vr_map.txt`) makes part 3 a function of its own, so the hook can take its place.
+- The interpreter runs the arcade code of each C++ part as one step, with no interrupt in it (`v60_device::set_atomic_parts`). So the strict lockstep test compares the C++ code with the arcade code, frame by frame.
 
 ## How the game drives a car
 
@@ -80,7 +81,9 @@ The native recompiler sends each call of the game code through `rec::call` (`src
 - `rec::resume(entry, at)`: runs the recompiled function `entry` from its instruction `at` until its return. The native code of a function starts with a dispatch on PC, so it can start at each instruction of its body.
 - `rec::tick(n)`: counts `n` instructions (8 cycles each), and then lets the slice end and an interrupt start, as after an instruction.
 
-The game code is in each binary, but the runtime is not (for example `vr_profile_test`). So the game code reaches the three calls through pointers in `src/rt/rec_override.h`, and `rec_rt.cpp` sets them. The interpreter does not use the hook.
+The game code is in each binary, but the runtime is not (for example `vr_profile_test`). So the game code reaches the three calls through pointers in `src/rt/rec_override.h`, and `rec_rt.cpp` sets them. The interpreter does not run the C++ code (see step 2 below).
+
+The hook works only where the game code calls an address. Part 3 starts in the middle of FEC69D, so step 3 adds a split to the map. The line `split A` in a map file makes a function at A, and the body of no other function goes on into A. The recompiled code of FEC69D then calls A where it came to A before (`rec::call`, the same path as a jump out of a function). This adds no instruction and no cycle. With the setting off, the recompiled function at FECDD1 does part 3. `rec::write_map` keeps the split lines.
 
 ## Part 1 in C++ (step 1, done)
 
@@ -97,13 +100,31 @@ What makes it the same as the arcade code:
 
 The one difference: an interrupt that comes during part 1 starts at FEC7A7, not between two instructions of part 1. The tests below show that this does not change the cars.
 
+## Step 2: the interpreter runs each C++ part as one step (done)
+
+The lockstep test runs the interpreter beside the native code and compares the RAM on each frame. With the C++ code, an interrupt in a part starts after the part, but in the interpreter it can start between two instructions of the part. The interrupt pushes its return address on the stack, in the work RAM. So the two machines can differ, although the C++ code is correct.
+
+`v60_device::set_atomic_parts` gives the interpreter a list of parts. When the run loop comes to the first instruction of a part, it runs the arcade instructions of the part one after the other, 8 cycles each, with no interrupt and no end of the slice between them. A part ends when PC is its end address (part 1: FEC7A7), or after the instruction at its last address (part 3: the return at FECEC4). Then the loop takes an interrupt and ends the slice as after one instruction. This is what `rec::tick` does after a C++ part. So the two machines take each interrupt at the same place, and the lockstep test compares the C++ code with the arcade code, with the same cycle count.
+
+`set_opponent_reference` (`opponent.cpp`) gives the interpreter the parts that the C++ code does, each only when its bytes are the arcade bytes. The lockstep test uses it with `VR_TEST_RELODY2`.
+
+One limit: when a read of the TGP stalls in a part, the C++ code lets the slice end and an interrupt start at the read (`tgp_result`). The interpreter then runs the rest of the part as normal code. The two can then differ. The TGP of the machine runs its program on each write until it waits for input, so a read does not stall in these tests.
+
+## Part 3 in C++ (step 3, done)
+
+`drive_part3` in `src/games/vr/opponent.cpp` does part 3: FECDD1 to the return at FECEC4, 58 to 60 instructions with 7 TGP results. It uses the method of part 1: the same bus calls in the same order, PC set before each bus access, the flags with the arithmetic of the V60 core of MAME (`cvt.sw` with the rounding mode in TKCW, `div.h`, `neg.w`), `tgp_result` for each TGP read, and a hash of the arcade bytes (FECDD1 to FECEC4, the return included). It does the return itself (`rsr`), then calls `rec::tick` with the count of the instructions on its path.
+
+The choice: the recompiled code does part 2, and part 3 is a separate override. The split in the map makes the recompiled code call FECDD1 at the end of part 2, and `rec::call` runs `drive_part3` there. `drive_part1` did not change: it resumes the recompiled code at FEC7A7, as before. This was cleaner than a call of part 3 from `drive_part1`, because `rec::resume` runs a function until its return and has no stop address. It also works in a pack with the rain module: the stub returns to FEC7B0, and the function at FEC7B0 also calls FECDD1.
+
+What part 3 does: the TGP gives the distance to the target point (function 2180), then the count of frames for the turn from that distance and the speed +44 (function 0180, a whole number, 1 or more). Bit 0 or bit 5 of +140 makes the count 2. The TGP gives the heading to the target point (function 0780). The yaw +36 turns toward it by the difference divided by the count, and +2C gets the new yaw. The pitch +2A and the roll +2E go toward the values of the line point in the same way. Then the TGP gives the movement of this frame along the new yaw (functions 0E80 and 0F00, to +C1 and +C9) and adds it to the position +1E and +26.
+
 ## The plan in steps
 
 | Step | Work | Test | State |
 | --- | --- | --- | --- |
 | 1 | The hook in the runtime, and part 1 in C++ behind `relody_level = 2` | The drive test with `VR_TEST_RELODY2=1` gives the same car hashes as the reference on the 32 races of the pack r20-a, with each call in C++. With the setting off, the pack test, the drive test and the strict lockstep test pass. | Done 2026-12-02 |
-| 2 | The hook in the interpreter (`src/core/v60_device.cpp`), so the lockstep test can compare the C++ code with the interpreter | The strict lockstep test passes with the setting on | |
-| 3 | Part 3 (steer and move) in C++ | The same as step 1 | |
+| 2 | The hook in the interpreter (`src/core/v60_device.cpp`), so the lockstep test can compare the C++ code with the interpreter | The strict lockstep test passes with the setting on | Done 2026-12-02. The interpreter runs each C++ part as one step. With part 1 in C++: 32 of 32 races the same as the interpreter, 267,091 calls in C++. |
+| 3 | Part 3 (steer and move) in C++ | The same as step 1 | Done 2026-12-02. The split at FECDD1 and `drive_part3`. On the pack mc-d: the 32 car hashes are the same as with the setting off, with 544,831 calls of each part in C++ and 0 to the arcade code. The strict lockstep test passes with the setting on and off. |
 | 4 | Part 2 (brake and pass) in C++, the two passes as one function with the neighbour as a parameter | The same as step 1 | |
 | 5 | The whole routine in C++, with no `resume`. Names for the fields of the car record in one header | The same as step 1, and the strict lockstep test of step 2 | |
 | 6 | Behaviour changes (late braking is the first, done 2026-12-02), each behind its own setting and each driven by the opinion of RELODY level 1: defend (a hostile driver in front takes the lane in front of the player in part 2), attack (a hostile driver behind does not lift in the pass logic), mistakes (a cold driver brakes late in a turn in part 1, and sometimes goes wide), give room (a friendly driver takes the far lane) | For each change: a race with the change on and off gives other car hashes. A measure of the change (for example the frames that a driver is in front of the player, as in M9 step 4). With the change off the hashes are the same as the reference. | |
@@ -115,7 +136,7 @@ The order is part 3 before part 2 because part 3 is short (about 40 instructions
 
 | Risk | What can happen | What the plan does |
 | --- | --- | --- |
-| Interrupt place | An interrupt handler that reads a car record or the TGP during the routine sees another state | The car hashes of 32 races measure it. Step 2 gives a register-exact comparison. |
+| Interrupt place | An interrupt handler that reads a car record or the TGP during the routine sees another state | The car hashes of 32 races measure it. Since step 2 the interpreter takes each interrupt at the same place, and the lockstep test compares the RAM on each frame. |
 | The rain module | A pack changes FEC7A7 to a jump to a stub, and the stub jumps back to FEC7B0. A C++ part 2 must do the work (the working performance times the rain factor). | Part 1 ends before FEC7A7. For part 2, read the stub from `extended/vrtools/arcade/weather/handling.py` and call it from C++, or keep FEC7A7 to FEC7AF in the recompiled code. |
 | Other patches of a pack | A future pack can change bytes in the routine | Each part has a hash of its bytes. On a mismatch the C++ code declines, and the test switch fails the race. |
 | The car of the player | FE91B4 and FE94F2 drive the car of the player with the same routine | A behaviour change tests R25 against 501320. |
@@ -159,3 +180,25 @@ All on 2026-12-02, on the pack `/home/pc/vr-sets/m6/r20-a`, with the binaries of
 | The same with the test driver of the program (`--autopilot`), Amazon Falls, 3,600 race frames | 181 late brakes, other car hashes (7d42d39a against e5cbbc1d). The lap of the test driver is the same (2,768 frames). |
 
 The first run of the C++ code declined each call: it declined with the program of the TGP itself, and each race uses that program. The hashes were the same, because the arcade code ran. The test switch now fails a race when a call goes to the arcade code.
+
+### Steps 2 and 3
+
+All on 2026-12-02, on the pack `/home/pc/vr-sets/m6/mc-d` (the room for 40 cars, 16 cars in each race), with the binaries of the branch `vr-relody2-part3`. Logs `relody2p3-*` in `/home/pc/vr-sets/logs/`. The test switch now also fails a race when a call of part 3 goes to the arcade code, or when the count of part 3 is not the count of part 1.
+
+| Test | Result |
+| --- | --- |
+| Build (vr-native, `vr_course_choice_test`, `vr_gameplay_test`) | Passed, for each step |
+| `vr_gameplay_test` (step 3 adds checks of part 3 and of the parts of the interpreter) | Passed, for each step |
+| Step 2 (part 1 in C++): strict lockstep test with `VR_TEST_RELODY2=1` | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls. The C++ code did 267,091 calls, and 0 calls went to the arcade code. |
+| Step 3, setting off: drive test, 32 races of 1,200 race frames | Passed. The 32 car hashes are the same as the drive log of the earlier code (`mc-drive-d.log`). So the split at FECDD1 does not change the cars. |
+| Step 3, `VR_TEST_RELODY2=1`: drive test, 32 races | Passed. The 32 car hashes are the same as with the setting off. The C++ code did 544,831 calls of part 1 and 544,831 calls of part 3, and 0 calls went to the arcade code. This includes the 16 races in rain, where the stub of the rain module comes back to FEC7B0. |
+| Step 3, setting off: strict lockstep test | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls. |
+| Step 3, `VR_TEST_RELODY2=1`: strict lockstep test | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls. The C++ code did 267,091 calls of each part, and 0 calls went to the arcade code. |
+
+## What step 4 (part 2) needs
+
+- Part 2 is FEC7A7 to FECDD0: about 375 instructions with 68 TGP results, and no call and no return. Each path ends at FECDD1.
+- The rain module changes FEC7A7 (`mov.w R0, 48[R25]`, and the next move) to a jump to its stub, and the stub comes back to FEC7B0. A clean way: a split at FEC7B0, and a C++ override there. Then the recompiled code does FEC7A7 to FEC7AF (or the stub), and the C++ code starts at FEC7B0 in each pack. `drive_part1` keeps its resume at FEC7A7. The hash of part 2 then covers FEC7B0 to FECDD0.
+- The two passes are the same logic, against +19C and then +198. One C++ function with the neighbour as a parameter must keep the instruction count and the PC of each pass, because the addresses of the two passes differ.
+- At the end, the C++ part 2 can call `drive_part3` directly, or resume at FECDD1 (an entry since step 3).
+- The interpreter part for the lockstep test: from FEC7B0 to PC FECDD1.
