@@ -351,6 +351,13 @@ void set_opponent_routine(model1 &machine, bool on)
 	}
 }
 
+void set_opponent_reference(model1 &machine, bool on)
+{
+	std::vector<v60_device::atomic_part> parts;
+	if (on && opponent_routine_matches(machine.maincpu_rom())) parts.push_back({ DRIVE, PART1_END });
+	machine.cpu().set_atomic_parts(std::move(parts));
+}
+
 void set_opponent_behaviour(const opponent_behaviour &value) { behaviour = value; }
 
 float late_brake_share(int opinion, float ahead, float lateral)

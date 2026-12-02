@@ -47,6 +47,11 @@ float late_brake_share(int opinion, float ahead, float lateral);
 // One machine of the process at a time. Call it again after the program changes (another pack): it compares the bytes.
 void set_opponent_routine(model1 &machine, bool on);
 bool opponent_routine_on(const model1 &machine);
+// For the lockstep test (step 2 of the study): the interpreter of `machine` runs each part that the C++ code does as one
+// step, with no interrupt in it, as the C++ code does. Then the interpreter takes each interrupt at the same place as a
+// native machine with the C++ code, and the two machines must have the same RAM on each frame. Only the parts whose bytes
+// are the arcade bytes (the C++ code declines the others).
+void set_opponent_reference(model1 &machine, bool on);
 opponent_counts opponent_routine_counts();
 void reset_opponent_routine_counts();
 // The program has the arcade bytes of part 1 (a hash, so no byte of the program is in this source)

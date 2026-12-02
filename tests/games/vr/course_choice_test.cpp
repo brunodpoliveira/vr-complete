@@ -184,6 +184,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	if (relody2) {
 		game::vr::set_opponent_routine(m, true);
 		game::vr::reset_opponent_routine_counts();
+		// (--lockstep: the interpreter runs the parts that the C++ code does as one step, so it takes each interrupt at
+		// the same place. Then the RAM of the two machines must be the same on each frame. Step 2 of the study.)
+		if (reference) game::vr::set_opponent_reference(*reference, true);
 	}
 	m.reset();
 	if (const char *e = getenv("VR_TEST_RACE_TYPE")) {   // (the first start writes the settings memory; the game reads it at a start)
