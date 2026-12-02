@@ -216,11 +216,11 @@ class RomSet:
         files[PROGRAM_PAIR[0]], files[PROGRAM_PAIR[1]] = self.program[0:PROGRAM_BOARD_BYTES:2], self.program[1:PROGRAM_BOARD_BYTES:2]
         half = len(self.boot) // 2
         files[BOOT_PAIR[0]], files[BOOT_PAIR[1]] = self.boot[:half], self.boot[half:]
-        step = DATA_BOARD_BYTES // len(DATA_PAIRS)
+        step = min(len(self.data), DATA_BOARD_BYTES) // len(DATA_PAIRS)   # (a set shorter than the board: its own length)
         for i, (a, b) in enumerate(DATA_PAIRS):
             chunk = self.data[i * step:(i + 1) * step]
             files[a], files[b] = chunk[0::2], chunk[1::2]
-        step = POLY_BOARD_BYTES // len(POLY_PAIRS)
+        step = min(len(self.polygons), POLY_BOARD_BYTES) // len(POLY_PAIRS)
         for i, (a, b) in enumerate(POLY_PAIRS):
             chunk = self.polygons[i * step:(i + 1) * step]
             ra = bytearray(len(chunk) // 2); rb = bytearray(len(chunk) // 2)

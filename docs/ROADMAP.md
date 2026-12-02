@@ -890,7 +890,17 @@ Tests of the merge:
 
 Decision: the program builds the PS2 pack with `--no-cars` (`src/host/main.cpp`). So the PS2 pack stays the same as before the merge. The upstream cars stay in the builder for MAME. To use them here, the native code must cover their code first (a later step).
 
-Open: a drive of the project owner with the rival reflections in the ray-tracing mode. The 8 old builder test stand-ins need a correction.
+Open: a drive of the project owner with the rival reflections in the ray-tracing mode.
+
+The 8 builder test failures, corrected after the merge:
+
+- Four stand-ins of `build_pack` did not take `saturn_cue` (M13). They take it now.
+- `bands_for(5)` is valid since M11 (a wheel of 4 entries). The test uses 3.
+- The polygon address 0x400000 is valid since the 32 MB extension (M6b). The test accepts it.
+- `RomSet.to_files` split a small test set at the board size. It now uses the length of the set when the set is shorter. A real set is never shorter, so its files do not change.
+- `test_slice_quads_overlap_along_the_road` also fails in upstream. Upstream set `OVERLAP` to 0 and kept the old test. The test now checks the length only.
+
+The 8 tests and the 16 test files that write sets pass.
 
 ## Rules for this repository
 

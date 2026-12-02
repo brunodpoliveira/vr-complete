@@ -66,7 +66,7 @@ def test_every_wheel_size_reaches_every_entry_inside_the_released_wheels_travel(
     assert [wheel_for(k) for k in range(10)] == list(WHEEL_FOR_ENTRY) and bands_for(10) == BANDS
     assert first_of(5, 6) == 3 and first_of(9) == 7 and first_of(0, 6) == 0
     with pytest.raises(ValueError):
-        bands_for(5)
+        bands_for(3)                                             # (vr-complete, M11: a custom pack with one track has a wheel of 4)
 
 
 def test_the_ps2_disc_check_refuses_what_is_not_the_japanese_release(tmp_path):
@@ -247,7 +247,7 @@ def test_tune_reaches_the_chosen_packs_courses(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "tgp_budget", lambda rs: 0)
     planned = []
 
-    def stop(rs, plan, ps2):
+    def stop(rs, plan, ps2, **kw):                                     # (vr-complete, M13: build_pack also takes saturn_cue)
         planned.append(plan)
         raise PatchError("stop here")
     monkeypatch.setattr(P, "build_pack", stop)
@@ -299,7 +299,7 @@ def test_the_ps2_courses_set_reports_a_conversion_or_reader_error_as_a_problem(t
     monkeypatch.setattr(cli.RomSet, "from_zip", staticmethod(lambda path: None))
     monkeypatch.setattr(cli, "tgp_budget", lambda rs: 0)
 
-    def fail(*a):
+    def fail(*a, **kw):                                                # (vr-complete, M13: build_pack also takes saturn_cue)
         raise exc
     monkeypatch.setattr(P, "build_pack", fail)
     assert cli.build_pack_set(tmp_path, None, tmp_path / "o", "ps2", tmp_path / "ps2.cue") == 2

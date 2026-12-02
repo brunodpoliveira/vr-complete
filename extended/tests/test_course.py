@@ -115,8 +115,7 @@ def test_tile_table_and_cells(synth):
 def test_tile_record_guards():
     with pytest.raises(CourseError):
         encode_tile_record(TileEntry(0, 0, 0, 0x800010, 0, 1))      # RAM bit
-    with pytest.raises(CourseError):
-        encode_tile_record(TileEntry(0, 0, 0, 0x400000, 0, 1))      # past polygon ROM
+    assert encode_tile_record(TileEntry(0, 0, 0, 0x400000, 0, 1))   # (vr-complete, M6b: the 32 MB polygon ROM extension reaches it)
     with pytest.raises(CourseError):
         encode_tile_record(TileEntry(0, 0, 0, 0x10, 0x100000, 1))   # tex out of range
     assert encode_tile_record(TileEntry(5, 0, 5, 0x10, 0x4000, 7)) == struct.pack("<4I", 0x10, 0x4000, 7, 0)
