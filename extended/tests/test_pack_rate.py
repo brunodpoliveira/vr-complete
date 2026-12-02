@@ -71,40 +71,8 @@ class PackRainSession:
         return views + [x for x in EXTRA_PARKS.get((course, reverse), []) if all(abs(x - v) >= PARK_NEAR for v in views)]
 
     def _make(self, course: str, reverse: bool, park: bool = False):
-        from vrtools.arcade.course import course_entry_at, road_lines
-        from vrtools.arcade.directory import decode_directory
-        from vrtools.arcade.pack import PS2
-        from vrtools.arcade.romset import RomSet
-        from vrtools.arcade.select import wheel_for
-        from vrtools.convert.reverse import reverse_points
-        from vrtools.mame.framerate import parse_frame_log
-        from vrtools.mame.runner import LUA_DIR, run_mame, write_centreline
-        entry, li, look = COURSES[course]
         wd = self.base / f"{course}{'_reverse' if reverse else ''}{'_parked' if park else ''}"
-        wd.mkdir(parents=True, exist_ok=True)
-        rs = RomSet.from_zip(self.set / "vr.zip", verify=False)
-        d = decode_directory(rs)
-        lines = road_lines(rs, course_entry_at(rs, d[entry].bank, window_base=d[entry].header_base))
-        line = [(p.x, p.z) for p in lines[0 if li == "right" else li]]
-        if li == "right":
-            line = _moved_right(line)
-        env = {"VR_COURSE": "0", "VR_WHEEL": str(wheel_for(entry, PS2.menu)), "VR_COLLISION_LOG": str(wd / "c.txt"), "VR_SNAPS": "",
-               "VR_AUTOPILOT": str(write_centreline(wd / "line.csv", reverse_points(line) if reverse else line)),
-               "VR_AUTOPILOT_LOOKAHEAD": str(look), "VR_RACE_LOG": str(wd / "race.txt"), "VR_RACE_LOG_FROM": "0",
-               "VR_FRAME_LOG": str(wd / "frames.txt"), "VR_HOLD_CLOCK": "1", "VR_RAIN": "1"}
-        if reverse:
-            env["VR_DIRECTION"] = "1"
-        if park:
-            env.update({"VR_EXTRA_LUA": str(LUA_DIR / "park.lua"), "VR_PARK": ",".join(map(str, self.parks(course, reverse))),
-                        "VR_PARK_N": str(len(line)), "VR_PARK_FRAMES": str(PARK_FRAMES), "VR_PARK_LOG": str(wd / "park.txt")})
-        run_mame(LUA_DIR / "autoplay.lua", PARK_SECONDS if park else RAIN_SECONDS, wd, self.set, env=env, timeout=3600)
-        load = next(int(l.split()[1]) for l in open(wd / "race.txt")
-                    if l.startswith("P ") and int(l.split()[1]) > 1700 and float(l.split()[2]) != 0.0)
-        frames = [f for f in parse_frame_log(wd / "frames.txt") if f.frame > load + 4]     # the load's own pass excepted
-        if park:
-            held = [tuple(int(v) for v in l.split()[1:5]) for l in open(wd / "park.txt") if l.startswith("PARK ")]
-            return frames, held
-        return frames
+        return rain_run(self.set, wd, course, reverse, self.parks(course, reverse) if park else None)
 
     def prefetch(self, keys):
         keys = [k for k in keys if k not in self.runs]
@@ -117,6 +85,49 @@ class PackRainSession:
         if key not in self.runs:
             self.runs[key] = self._make(*key)
         return self.runs[key]
+
+
+def rain_run(set_dir: Path, wd: Path, course: str, reverse: bool, parks: list[int] | None = None, extra_env: dict | None = None):
+    """This file's RAIN run on `set_dir` in `wd` (the schedule the rain's room was measured on: the autopilot on the course's
+    scripted line from the boot through the start with the whole field, RAIN, the clock held, RAIN_SECONDS; `parks`: the parked
+    run at those road points, PARK_SECONDS): its frames from the race's load on, the load's own pass excepted (and, parked, the
+    park log's held places). `extra_env` adds loggers (cars stage 4: the cars' RAIN limits run on these terms) and changes nothing
+    of the schedule."""
+    from vrtools.arcade.course import course_entry_at, road_lines
+    from vrtools.arcade.directory import decode_directory
+    from vrtools.arcade.pack import PS2
+    from vrtools.arcade.romset import RomSet
+    from vrtools.arcade.select import wheel_for
+    from vrtools.convert.reverse import reverse_points
+    from vrtools.mame.framerate import parse_frame_log
+    from vrtools.mame.runner import LUA_DIR, run_mame, write_centreline
+    park = parks is not None
+    entry, li, look = COURSES[course]
+    wd.mkdir(parents=True, exist_ok=True)
+    rs = RomSet.from_zip(set_dir / "vr.zip", verify=False)
+    d = decode_directory(rs)
+    lines = road_lines(rs, course_entry_at(rs, d[entry].bank, window_base=d[entry].header_base))
+    line = [(p.x, p.z) for p in lines[0 if li == "right" else li]]
+    if li == "right":
+        line = _moved_right(line)
+    env = {"VR_COURSE": "0", "VR_WHEEL": str(wheel_for(entry, PS2.menu)), "VR_COLLISION_LOG": str(wd / "c.txt"), "VR_SNAPS": "",
+           "VR_AUTOPILOT": str(write_centreline(wd / "line.csv", reverse_points(line) if reverse else line)),
+           "VR_AUTOPILOT_LOOKAHEAD": str(look), "VR_RACE_LOG": str(wd / "race.txt"), "VR_RACE_LOG_FROM": "0",
+           "VR_FRAME_LOG": str(wd / "frames.txt"), "VR_HOLD_CLOCK": "1", "VR_RAIN": "1"}
+    if reverse:
+        env["VR_DIRECTION"] = "1"
+    if park:
+        env.update({"VR_EXTRA_LUA": str(LUA_DIR / "park.lua"), "VR_PARK": ",".join(map(str, parks)),
+                    "VR_PARK_N": str(len(line)), "VR_PARK_FRAMES": str(PARK_FRAMES), "VR_PARK_LOG": str(wd / "park.txt")})
+    env.update(extra_env or {})
+    run_mame(LUA_DIR / "autoplay.lua", PARK_SECONDS if park else RAIN_SECONDS, wd, set_dir, env=env, timeout=3600)
+    load = next(int(l.split()[1]) for l in open(wd / "race.txt")
+                if l.startswith("P ") and int(l.split()[1]) > 1700 and float(l.split()[2]) != 0.0)
+    frames = [f for f in parse_frame_log(wd / "frames.txt") if f.frame > load + 4]     # the load's own pass excepted
+    if park:
+        held = [tuple(int(v) for v in l.split()[1:5]) for l in open(wd / "park.txt") if l.startswith("PARK ")]
+        return frames, held
+    return frames
 
 
 def worst_views_of(report: Path) -> dict[int, dict[str, list[int]]]:

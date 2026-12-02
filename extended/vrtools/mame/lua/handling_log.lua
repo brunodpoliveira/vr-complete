@@ -15,7 +15,9 @@
 --                      `frames` frames, with `on`,`off` given `value` for `on` frames then 0 for `off`, repeated (taps). Ports: wheel,
 --                      gas, brake (the inputs: after its frames the wheel goes back to 128, the brake to 0, the gas to autoplay's) and
 --                      clock (the race clock 0x50116c written `value` on each of its frames: 0 ends the race by time over), slip and note
---                      (the handling's slip mark and engine note written `value`: a forced stale state, VR_HANDLING_CELLS needed).
+--                      (the handling's slip mark and engine note written `value`: a forced stale state, VR_HANDLING_CELLS needed),
+--                      crash (cars stage 4: the player's crash counter +0x56 written `value` on each of its frames: a test's staged
+--                      crash, the game's own crash sequence from there, the camera out of the cockpit and back).
 -- Lines (frames count from 1 at the first frame end, as autoplay.lua's; an F line is written at each logic pass's end, the others at
 -- frame ends):
 --   T <frame> <rel> <trig><n> <port>                    an action's trigger
@@ -39,6 +41,7 @@ end
 local ports = {wheel = fld(":WHEEL", "Paddle"), gas = fld(":ACCEL", "P1 Pedal 1"), brake = fld(":BRAKE", "P1 Pedal 2")}
 local function put(port, v)
   if port == "clock" then mem:write_u32(0x50116c, v)
+  elseif port == "crash" then mem:write_u8(0x400d56, v)
   elseif port == "slip" then if cells ~= 0 then mem:write_u8(cells + 2, v) end
   elseif port == "note" then if cells ~= 0 then mem:write_u32(cells + 4, v) end
   else ports[port]:set_value(v) end
@@ -48,7 +51,7 @@ for item in string.gmatch(os.getenv("VR_HANDLING_ACT") or "", "[^;]+") do
   local kind, n, race, rest = string.match(item, "^(%l+)(%x*)@?(%d*),(.+)$")
   local f = {}
   for v in string.gmatch(rest or "", "[^,]+") do f[#f + 1] = v end
-  assert(kind and #f >= 4 and (ports[f[1]] or f[1] == "clock" or f[1] == "slip" or f[1] == "note"), "handling_log.lua: bad action " .. item)
+  assert(kind and #f >= 4 and (ports[f[1]] or f[1] == "clock" or f[1] == "crash" or f[1] == "slip" or f[1] == "note"), "handling_log.lua: bad action " .. item)
   acts[#acts + 1] = {kind = kind, n = tonumber(n, kind == "mode" and 16 or 10) or 0, race = tonumber(race) or 1, port = f[1],
                      v = tonumber(f[2]), d = tonumber(f[3]), k = tonumber(f[4]), on = tonumber(f[5] or ""), off = tonumber(f[6] or ""),
                      trig = nil}

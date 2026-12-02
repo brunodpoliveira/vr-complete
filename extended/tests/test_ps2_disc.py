@@ -92,3 +92,52 @@ def test_check_ps2_reads_either_form(tmp_path, make, name):
     problems, notes = pack.check_ps2(tmp_path / name)
     assert not any("not a PS2 disc image" in x for x in problems)
     assert any("SLPM_624.43" in n for n in notes)
+
+
+# ---- the build stops before it writes a set (cars stage 1, Review Focus 5) ------------------------------------------------------
+
+def _image_booting(tmp_path, exe: str):
+    body = f"BOOT2 = cdrom0:\\{exe};1\r\n".encode()
+    root = _dir_record(b"\x00", 18, 2048, 2) + _dir_record(b"\x01", 18, 2048, 2) + _dir_record(b"SYSTEM.CNF;1", 19, len(body))
+    pvd = bytearray(2048)
+    pvd[0:6] = b"\x01CD001"
+    pvd[156:190] = _dir_record(b"\x00", 18, 2048, 2)[:34]
+    sectors = [bytes(2048)] * 16 + [bytes(pvd), bytes(2048), root.ljust(2048, b"\0"), body.ljust(2048, b"\0")]
+    path = tmp_path / "disc.iso"
+    path.write_bytes(b"".join(sectors))
+    return path
+
+
+def _build_stops(monkeypatch, tmp_path, image, capsys) -> str:
+    """`cli.build_pack_set` for pack 2 on `image`, the other inputs passed as good: it returns 1, writes no set, and prints why."""
+    from types import SimpleNamespace
+    from vrtools import cli
+
+    def never(*a, **k):
+        raise AssertionError("the build went on past the inputs' check")
+    monkeypatch.setattr(cli, "check_inputs", lambda *a, **k: SimpleNamespace(ok=True, lines=[]))
+    monkeypatch.setattr(cli, "RomSet", SimpleNamespace(from_zip=never))
+    out = tmp_path / "out"
+    out.mkdir()
+    assert cli.build_pack_set(tmp_path, tmp_path / "saturn.cue", out, "ps2", image) == 1
+    assert not (out / "vr.zip").exists()
+    return capsys.readouterr().out
+
+
+def test_a_disc_not_the_expected_release_stops_the_build_before_a_set(monkeypatch, tmp_path, capsys):
+    printed = _build_stops(monkeypatch, tmp_path, _image_booting(tmp_path, "SLUS_203.33"), capsys)
+    assert "boots SLUS_203.33, not SLPM_624.43" in printed and "not ready" in printed
+
+
+def test_a_car_archive_missing_stops_the_build_before_a_set(monkeypatch, tmp_path, capsys):
+    """The courses read (stood in for), the car archives absent: a problem naming the archive, the build stops; --no-cars (`cars`
+    False) does not read the cars."""
+    import vrtools.ps2.course as course
+    monkeypatch.setattr(course, "load_from_disc", lambda disc, index, split=True: None)
+    image = _image_booting(tmp_path, "SLPM_624.43")
+    problems, _ = pack.check_ps2(image)
+    assert [p for p in problems if "car 1 (F-1 70'S) cannot be read" in p and "CAR01.PAC" in p]
+    assert len([p for p in problems if "cannot be read" in p and "car " in p]) == 4
+    assert not pack.check_ps2(image, cars=False)[0]
+    printed = _build_stops(monkeypatch, tmp_path, image, capsys)
+    assert "CAR01.PAC" in printed and "not ready" in printed

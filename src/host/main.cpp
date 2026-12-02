@@ -1236,7 +1236,9 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 			else SDL_unsetenv_unsafe("VR_DELUXE_ROM");
 		}
 	}
-	else if (ps2) words.insert(words.end(), { "--pack", "ps2", "--ps2", disc });
+	// The PS2 pack without the cars of Extended v0.6 (--no-cars): their code runs in the interpreter here, not as native
+	// code (the upstream merge of 2026-12-02 in docs/ROADMAP.md). The unified pack has the cars of this project.
+	else if (ps2) words.insert(words.end(), { "--pack", "ps2", "--no-cars", "--ps2", disc });
 	else words.insert(words.end(), { "--saturn", disc });
 	words.insert(words.end(), { "--roms", roms, "--out", j.work.string() });
 	std::vector<const char *> args;

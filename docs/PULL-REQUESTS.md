@@ -263,7 +263,7 @@ The roadmap names four corrections in the builder for a set of 15 entries:
 
 | Item | Why it stays here, or what is missing |
 | --- | --- |
-| `cars.py` (637 lines) | The program sets cells in the extra battery RAM on each frame. MAME cannot do this. |
+| `cardir.py` (637 lines, named `cars.py` before 2026-12-02) | The program sets cells in the extra battery RAM on each frame. MAME cannot do this. |
 | The mixed pack and the unified pack in `pack.py` and `cli.py` | They need the extension files. |
 | Report 14: the cars start in one line on a converted course | The notes of the builder (`docs/deviations.md`) describe its grids as a decision. No correction exists here. |
 | Report 15: two START arches on Alpine and Diablo Canyon | The same notes describe it as a decision. No correction exists here. |

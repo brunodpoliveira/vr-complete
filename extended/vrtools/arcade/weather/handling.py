@@ -74,11 +74,20 @@ Differences from the prototype (each in the stage's findings): the one gate for 
 squeal and the engine note by the race and the cover only: the squeal and the engine note run from the race HUD every pass, also in a
 glide or a pit stop, where a stale slip mark or engine note could sound); the brake clamp the design's -1583.0 (the prototype's
 -1820 / 1.15 = -1582.61); the values immediates of the build (the prototype read a table in ROM); WS_DUR (0, off, in the approved set),
-its counter, DRY_COVER and RAIN_ON gone (always on; DRY is the weather byte); the lock's x 1.0 of the lift force not multiplied."""
+its counter, DRY_COVER and RAIN_ON gone (always on; DRY is the weather byte); the lock's x 1.0 of the lift force not multiplied.
+
+CARS STAGE 4 (docs/superpowers/plans/2026-11-27-cars-stage-4-driving.md; cars/driving.py): in the PS2 Tracks set with the cars, each
+car drives on its own values, and three wet routines meet a per-car value: the brake clamp, the slide threshold, the grip base. With
+`drive` (a `Drive`: the cars' RAM cells, written per car at every load), `stub_block` and `wet_code` emit the same instructions with
+those cells in place of the immediates and of the grip base's cell (the same lengths: every label where it was), and the wet slide's
+exits to its dry path go to the cars' own (`Drive.slide_dry`: the slide threshold's two tests reading the cells). The cars install
+patches a built set's stub block and storm image with them after checking they are this module's code without `drive`. Without
+`drive` (every weather build: pack 1, `--no-cars`) the bytes are as before."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from vrtools.arcade.patch import PatchError
 from vrtools.arcade.romset import RomSet
 from vrtools.arcade.v60asm import Block, asm
 from vrtools.arcade.weather import WEATHER_BYTE, carrier
@@ -146,26 +155,54 @@ SITES = (Site("slide", 0xFED8BE, bytes.fromhex("ba80f42202395401")),
 SITE = {s.name: s for s in SITES}
 
 
-def dry_bytes(s: Site) -> bytes:
+@dataclass(frozen=True)
+class Drive:
+    """Cars stage 4: the RAM cells of the player's car's own values at the sites a wet routine shares with the cars' driving
+    (cars/driving.py writes them per car at every load; index 0's are the game's values and this tune's wet ones)."""
+    clamp: int          # the dry brake clamp (f32): the brake stub's dry test
+    grip_at: int        # a word holding the grip base's address (index 0: the game's cell GRIP_BASE)
+    wet_clamp: int      # the wet brake clamp (f32)
+    wet_slide: int      # the wet slide threshold (s32)
+    wet_grip: int       # the wet grip base (s32)
+    slide_dry: int      # the cars' slide threshold's dry path (the wet slide's exits out of its gate)
+
+
+def dry_bytes(s: Site, drive: Drive | None = None) -> bytes:
     """The site's original instructions as its stub's dry path runs them: as they are, but the grip's PC-relative read of the grip
-    base in the absolute form (the same read, the same length)."""
-    return asm("mov.w abs,reg", GRIP_BASE, "r20") if s.name == "grip" else s.original
+    base in the absolute form (the same read, the same length). With `drive` (cars stage 4): the brake clamp's test reads the car's
+    clamp, the grip base is read through the car's grip base address (the same lengths)."""
+    if s.name == "grip":
+        return asm("mov.w [abs],reg", drive.grip_at, "r20") if drive else asm("mov.w abs,reg", GRIP_BASE, "r20")
+    if s.name == "brake" and drive:
+        return asm("cmpf.s abs,reg", drive.clamp, "r11")
+    return s.original
 
 
 # ==================================================================================================================== the stubs
-def stub_block(entries: dict[str, int], at: int = STUB_AT, trace: int | None = None) -> Block:
+def emit_stub_gate(b: Block, dry: str, wet: int) -> None:
+    """A stub's gate: the weather byte 1 and SWITCH 1 (the storm's image in RAM), then `jmp` to the wet routine `wet`; otherwise on
+    to the label `dry` (the dry path, which follows). Every stub's prologue, and the cars' own copy of the slide stub's (cars stage
+    4: cars/driving.py's `slide_code`), so that a change of the gate moves both."""
+    b.emit("cmp.b imm,abs", 1, WEATHER_BYTE)
+    b.branch("bne", dry)
+    b.emit("cmp.b imm,abs", 0, SWITCH)
+    b.branch("be", dry)
+    b.emit("jmp abs", wet)
+
+
+def stub_block(entries: dict[str, int], at: int = STUB_AT, trace: int | None = None, drive: Drive | None = None) -> Block:
     """The eight stubs at `at` (labels: each site's name and name + "_dry"); `entries`: the wet routines' RAM addresses. `trace`
-    (a measurement build only, never shipped): a RAM byte written with 0xf0 + the site's index before the dry path's jump back."""
+    (a measurement build only, never shipped): a RAM byte written with 0xf0 + the site's index before the dry path's jump back.
+    `drive` (cars stage 4): the dry paths of `dry_bytes(s, drive)` (the same lengths; PatchError otherwise)."""
     b = Block(at)
     for k, s in enumerate(SITES):
         b.label(s.name)
-        b.emit("cmp.b imm,abs", 1, WEATHER_BYTE)
-        b.branch("bne", s.name + "_dry")
-        b.emit("cmp.b imm,abs", 0, SWITCH)
-        b.branch("be", s.name + "_dry")
-        b.emit("jmp abs", entries[s.name])
+        emit_stub_gate(b, s.name + "_dry", entries[s.name])
         b.label(s.name + "_dry")
-        b.raw(dry_bytes(s))
+        dry = dry_bytes(s, drive)
+        if len(dry) != len(dry_bytes(s)):
+            raise PatchError(f"the {s.name} stub's dry path with the cars' cells is {len(dry)} bytes, not {len(dry_bytes(s))}")
+        b.raw(dry)
         if trace is not None:
             b.emit("mov.b imm,abs", 0xF0 + k, trace)
         b.emit("jmp abs", s.back)
@@ -274,11 +311,14 @@ def _rev_down(b: Block, note: int, k: str) -> None:
 
 
 def wet_code(at: int, lay: carrier.Layout, t: HandlingTune, fault: str | None = None, trace: int | None = None,
-             stub_at: int = STUB_AT) -> Block:
+             stub_at: int = STUB_AT, drive: Drive | None = None) -> Block:
     """The wet routines (one per site, labelled by its name) and `frame`, at `at` in the image. `fault` (a test build's planted
     fault, FAULTS) and `trace` (a measurement build's RAM byte written with the exit's number before every exit; the numbers in the
-    Block's `exits`): never in a shipped build."""
+    Block's `exits`): never in a shipped build. `drive` (cars stage 4): the slide's threshold, the brake's clamp and the grip base
+    read the car's cells, the slide's exits to its dry path go to the cars' (the same instructions, the same lengths)."""
     dry = {n: v for n, v in stub_labels(stub_at, trace).items() if n.endswith("_dry")}
+    if drive is not None:
+        dry["slide_dry"] = drive.slide_dry
     st = lay.cell("handling", "state")
     lock, cool, slip, lockc = st + LOCK, st + COOL, st + SLIP, st + LOCKC
     note = lay.cell("handling", "slip_rev")
@@ -311,7 +351,10 @@ def wet_code(at: int, lay: carrier.Layout, t: HandlingTune, fault: str | None = 
     b.emit("mov.w imm,reg", 0, "r1")
     b.emit("sub.w reg,reg", "r0", "r1")
     b.label("s_abs")
-    b.emit("cmp.w imm,reg", t.slide_threshold, "r1")
+    if drive is None:
+        b.emit("cmp.w imm,reg", t.slide_threshold, "r1")
+    else:
+        b.emit("cmp.w abs,reg", drive.wet_slide, "r1")
     b.branch("ble", "s_decay")
     b.raw(SLIDE_READ_BYTES)                              # S += L / 20, the game's own three instructions
     b.raw(SLIDE_DIV_BYTES)
@@ -396,9 +439,15 @@ def wet_code(at: int, lay: carrier.Layout, t: HandlingTune, fault: str | None = 
     b.label("b_normal")
     b.emit("cmp.h imm,disp[reg]", 0, BRAKE, "r25")       # the pedal up: the game's own (its off-road drag at the clamp)
     b.branch("be", "b_dry")
-    b.emit("cmpf.s imm,reg", t.brake_clamp, "r11")
+    if drive is None:
+        b.emit("cmpf.s imm,reg", t.brake_clamp, "r11")
+    else:
+        b.emit("cmpf.s abs,reg", drive.wet_clamp, "r11")
     b.branch("bgt", "b_free")
-    b.emit("mov.w imm,reg", _bits(t.brake_clamp), "r11")
+    if drive is None:
+        b.emit("mov.w imm,reg", _bits(t.brake_clamp), "r11")
+    else:
+        b.emit("mov.w abs,reg", drive.wet_clamp, "r11")
     b.emit("mov.w imm,abs", 0, note)
     b.emit("jmp abs", BRAKE_LOCK)
     b.label("b_free")
@@ -500,9 +549,15 @@ def wet_code(at: int, lay: carrier.Layout, t: HandlingTune, fault: str | None = 
 
     # ---- grip (R20 the output)
     _mode(b, "grip", dry["grip_dry"], fault)
-    b.emit("mov.w abs,reg", GRIP_BASE, "r20")
+    if drive is None:
+        b.emit("mov.w abs,reg", GRIP_BASE, "r20")
+    else:
+        b.emit("mov.w [abs],reg", drive.grip_at, "r20")
     emit_gate(b, "r25", "g_out", fault)
-    b.emit("add.w imm,reg", t.grip_change, "r20")
+    if drive is None:
+        b.emit("add.w imm,reg", t.grip_change, "r20")
+    else:
+        b.emit("mov.w abs,reg", drive.wet_grip, "r20")              # the car's wet grip base (the F-1's: the base + grip_change)
     b.label("g_out")
     b.emit("jmp abs", SITE["grip"].back)
 

@@ -19,6 +19,11 @@
 --                 autoplay answers them there (REVERSE from 1260, the direction pressed at 1300, the wheel back to 128 at 1310: DRY,
 --                 the press from 1400 locks the weather), so the second race loads on the frame it does without the screen; with
 --                 the third field 1 the wheel goes to 200 (RAIN) from 1360 to the weather's lock, as autoplay.lua's VR_RAIN=1
+--                 Cars stage 3a: on a set with CAR SELECT (VR_CARSEL_SELECT / VR_CARSEL_WORD, as autoplay.lua tells it) the three
+--                 screens are answered as autoplay answers them there (its C_ frames: REVERSE from 1218, the direction pressed at
+--                 1230, DRY from 1236, RAIN from 1284, the weather pressed at 1300, the wheel centred from 1306), with a fourth field
+--                 (wheel:direction:rain:path) CAR SELECT's pushes (`path` of L and R, autoplay's VR_CAR_PATH), the press from 1400
+--                 locking CAR SELECT
 --   VR_END_NEXT_LINE  the second race's autopilot line (a centreline CSV), handed to autopilot.lua's `vr_autopilot_load` at its load
 --   VR_END_PRESET "table:d,d,...[;table:d,...]" (hex table, signed decimal d, Phase 27 Task 4): at each race's results (the first
 --                 frame end the mode byte reads 0x16 after the race: the race's time is final; the insert ran three frames later in
@@ -29,6 +34,16 @@
 --   VR_END_SNAP   n (Phase 27 Task 4): a snapshot (MAME's snapshot directory) n frames after each name entry starts (the first frame
 --                 end the mode byte reads 0x1e after a race)
 --   VR_DIRECTION_RAM  the flag's address (hex, course.DIRECTION_RAM; required)
+--   VR_END_RETIME "table:car:d[:race]" (hex table, decimal car index 1..4 and signed d; the cars' final fix wave): at race `race`'s
+--                 results (default 2; the frame end VR_END_PRESET writes at, the insert 3 frames on) the entry of `table` whose car
+--                 byte (+0xe) is `car` gets the race's time [0x501168] + d at +4 and +0x10, through MAME's nvram share (no W line),
+--                 nothing else of the entry touched; read back through the bus (a Q line; "Q <frame> <table> none" when no entry
+--                 holds that car). So the next record's place against a car's entry is chosen: above it (d > 0) or below it (d < 0)
+--   VR_END_FREE   1 (the cars' final fix wave): the races are not held (no lap count, no clock written): a race ends by time over
+--                 (clock_out.lua) or at its own goal
+--   VR_END_WATCH  1 (the cars' final fix wave): an X line at every frame end from the first race load at which the race end's record
+--                 state changes (what cars/records.py's mark reads); VR_CAR_BYTE (hex, cars/layout.py's CAR_BYTE) the car index's
+--                 address (required with it)
 -- The race load is the first frame end the next-mode byte 0x501139 reads 0x11. From then until the race ends (the first mode
 -- outside 0x11..0x14 after it) this writes 1 to the lap count 0x5011a4 in modes 0x12-0x14, and in mode 0x14 the race clock
 -- 0x50116c back to 1920 whenever it is below 600, so the car finishes the lap before the clock runs out. Lines:
@@ -44,6 +59,9 @@
 --                                                                  (the frame end VR_END_PRESET writes at; logged with or without it)
 --   P <frame> <table> <hexbytes>                                   a VR_END_PRESET table read back through the bus after the write
 --   S <frame>                                                      a snapshot (VR_END_SNAP)
+--   Q <frame> <table> <entry> <hexbytes>                           VR_END_RETIME's entry (its index 0..23) read back after the write
+--   X <frame> <mode 0x501138> <flag 0x5018fc> <slot 0x501918> <slot's entry +0x10> <time 0x501168> <car index>   (VR_END_WATCH;
+--                                                                  hex but the frame)
 -- Frames are counted from 1 at the first frame end, as autoplay.lua counts them.
 local out = assert(io.open(assert(os.getenv("VR_END_LOG"), "race_end.lua: VR_END_LOG is not set"), "w"))
 local cpu = manager.machine.devices[":maincpu"]
@@ -62,16 +80,26 @@ local tap_at = tonumber(os.getenv("VR_END_TAP_AT") or "")
 local coin_after = tonumber(os.getenv("VR_END_COIN") or "")
 local flag_at = tonumber(os.getenv("VR_DIRECTION_RAM") or "", 16)
 if not flag_at then error("race_end.lua: VR_DIRECTION_RAM is missing or not hex: " .. tostring(os.getenv("VR_DIRECTION_RAM"))) end
-local next_games = {}                       -- next_games[k]: the game after race k (wheel, reverse, rain)
+local next_games = {}                       -- next_games[k]: the game after race k (wheel, reverse, rain, CAR SELECT's path)
 for item in string.gmatch(os.getenv("VR_END_NEXT") or "", "[^;]+") do
-  local w, d, r = string.match(item, "^(%d+):([01])$")                -- wheel:direction, or wheel:direction:rain (the ":" required)
+  local w, d, r, p = string.match(item, "^(%d+):([01])$")             -- wheel:direction, or wheel:direction:rain[:path] (the ":" required)
   if not w then w, d, r = string.match(item, "^(%d+):([01]):([01])$") end
-  if not w then error("race_end.lua: VR_END_NEXT is not wheel:direction[:rain][;...]: " .. os.getenv("VR_END_NEXT")) end
-  next_games[#next_games + 1] = {tonumber(w), d == "1", r == "1"}
+  if not w then w, d, r, p = string.match(item, "^(%d+):([01]):([01]):([LR]*)$") end
+  if not w then error("race_end.lua: VR_END_NEXT is not wheel:direction[:rain[:path]][;...]: " .. os.getenv("VR_END_NEXT")) end
+  next_games[#next_games + 1] = {tonumber(w), d == "1", r == "1", p or ""}
 end
 local next_line = os.getenv("VR_END_NEXT_LINE")
 local wx_at, wx_word = tonumber(os.getenv("VR_WEATHER_SELECT") or "", 16), tonumber(os.getenv("VR_WEATHER_WORD") or "", 16)
 local weather = wx_at ~= nil and wx_word ~= nil and mem:read_u32(wx_at) == wx_word
+local cs_at, cs_word = tonumber(os.getenv("VR_CARSEL_SELECT") or "", 16), tonumber(os.getenv("VR_CARSEL_WORD") or "", 16)
+local carsel = cs_at ~= nil and cs_word ~= nil and mem:read_u32(cs_at) == cs_word
+for _, g in ipairs(next_games) do
+  if g[4] ~= "" and not carsel then error("race_end.lua: a CAR SELECT path in VR_END_NEXT on a set without CAR SELECT") end
+  if #g[4] > 4 then                                   -- fix round 1: refused loudly (MAME ended with a failure status)
+    io.stderr:write("race_end.lua: a CAR SELECT path in VR_END_NEXT is at most 4 pushes (autoplay.lua's C_PUSHES): " .. g[4] .. "\n")
+    io.stderr:flush(); os.exit(3)
+  end
+end
 local presets = {}
 for t, ds in string.gmatch(os.getenv("VR_END_PRESET") or "", "(%x+):([-%d,]+)") do
   local d = {}
@@ -82,6 +110,16 @@ if os.getenv("VR_END_PRESET") and #presets == 0 then
   error("race_end.lua: VR_END_PRESET is not table:d,...: " .. os.getenv("VR_END_PRESET"))
 end
 local snap_after = tonumber(os.getenv("VR_END_SNAP") or "")
+local rt_table, rt_car, rt_d, rt_race = string.match(os.getenv("VR_END_RETIME") or "", "^(%x+):(%d):(-?%d+):?(%d*)$")
+if os.getenv("VR_END_RETIME") and not rt_table then
+  error("race_end.lua: VR_END_RETIME is not table:car:d[:race]: " .. os.getenv("VR_END_RETIME"))
+end
+rt_table, rt_car, rt_d = tonumber(rt_table or "", 16), tonumber(rt_car or ""), tonumber(rt_d or "")
+rt_race = tonumber(rt_race or "") or 2
+local free = os.getenv("VR_END_FREE") == "1"
+local watch, last_x = os.getenv("VR_END_WATCH") == "1", ""
+local car_byte = tonumber(os.getenv("VR_CAR_BYTE") or "", 16)
+if watch and not car_byte then error("race_end.lua: VR_END_WATCH needs VR_CAR_BYTE (hex)") end
 local nvram = manager.machine.memory.shares[":nvram"]
 local results, names, snap_at = 0, 0, nil   -- the races whose results (mode 0x16) and name entry (mode 0x1e) have been seen
 local NEXT_COIN = 60                        -- frames from the first game's attract load to the second game's coin
@@ -121,7 +159,7 @@ emu.register_frame_done(function()
   end
   if racing then
     if mode < 0x11 or mode > 0x14 then racing = false
-    elseif mode >= 0x12 then
+    elseif mode >= 0x12 and not free then
       mem:write_u8(0x5011A4, 1)
       if mode == 0x14 and mem:read_i32(0x50116C) < 600 then mem:write_u32(0x50116C, 1920) end
     end
@@ -143,6 +181,30 @@ emu.register_frame_done(function()
       for j = 0, 24 * #p[2] - 1 do back[#back + 1] = string.format("%02x", mem:read_u8(p[1] + j)) end
       out:write(string.format("P %d %x %s\n", frame, p[1], table.concat(back)))
     end
+    if rt_table and races == rt_race then
+      local found = nil
+      for k = 0, 23 do
+        if found == nil and mem:read_u8(rt_table + 24 * k + 0xE) == rt_car then found = k end
+      end
+      if found == nil then
+        out:write(string.format("Q %d %x none\n", frame, rt_table))
+      else
+        local v = time + rt_d
+        for _, off in ipairs({4, 0x10}) do
+          for j = 0, 3 do nvram:write_u8(rt_table - 0x400000 + 24 * found + off + j, (v >> 8 * j) & 0xFF) end
+        end
+        local back = {}
+        for j = 0, 23 do back[#back + 1] = string.format("%02x", mem:read_u8(rt_table + 24 * found + j)) end
+        out:write(string.format("Q %d %x %d %s\n", frame, rt_table, found, table.concat(back)))
+      end
+    end
+  end
+  if watch and load then
+    local slot = mem:read_u32(0x501918)
+    local entry = (slot >= 0x400000 and slot < 0x410000) and mem:read_u32(slot + 0x10) or 0
+    local x = string.format("%x %x %x %x %x %x", mem:read_u8(0x501138), mem:read_u8(0x5018FC), slot, entry,
+                            mem:read_u32(0x501168), mem:read_u8(car_byte))
+    if x ~= last_x then out:write(string.format("X %d %s\n", frame, x)); last_x = x end
   end
   if not racing and races > names and mode == 0x1E then              -- a name entry starts
     names = races
@@ -171,14 +233,23 @@ emu.register_frame_done(function()
   if races >= 1 and next_games[races] and not racing and not attract_at and mode == 0x02 then attract_at = frame end
   if attract_at and not next_at and frame == attract_at + NEXT_COIN then next_at = frame; out:write(string.format("C %d\n", frame)) end
   if next_at and races >= 1 and next_games[races] then -- the next game up to its race load, on autoplay.lua's frames (coin at 600)
-    local next_wheel, next_reverse, next_rain = table.unpack(next_games[races])
+    local next_wheel, next_reverse, next_rain, next_path = table.unpack(next_games[races])
     local t = frame - next_at + 600
     coin:set_value((t < 610) and 1 or 0)
     start:set_value((t >= 720 and t < 730) and 1 or 0)
     local w, gas = (t < 735) and 128 or next_wheel, 0
     if (t >= 1200 and t < 1210) or t >= 1400 then gas = 255 end                 -- DIR_PRESS..DIR_LIFT, the second press from 1400
     if t >= 1210 and t < 1402 then w = (next_reverse and t >= 1300) and 200 or 128 end     -- DIR_LIFT, DIR_STEER, DIR_RETURN
-    if weather then                                                             -- the direction at 1300, the weather (DRY) at 1400
+    if carsel and not weather then                                              -- fix round 1: CAR SELECT after the direction
+      if t >= 1300 and t < 1306 then gas = 255 end
+      if t >= 1210 and t < 1306 then w = (next_reverse and t >= 1218) and 200 or 128
+      elseif t >= 1306 and t < 1402 then w = _G.vr_carsel_wheel(next_path, t) end
+    elseif carsel then                                                          -- autoplay.lua's C_ frames (cars stage 3a)
+      if (t >= 1230 and t < 1236) or (t >= 1300 and t < 1306) then gas = 255 end
+      if t >= 1210 and t < 1236 then w = (next_reverse and t >= 1218) and 200 or 128
+      elseif t >= 1236 and t < 1306 then w = (next_rain and t >= 1284) and 200 or 128
+      elseif t >= 1306 and t < 1402 then w = _G.vr_carsel_wheel(next_path, t) end
+    elseif weather then                                                         -- the direction at 1300, the weather (DRY) at 1400
       if t >= 1300 and t < 1310 then gas = 255 end
       if t >= 1210 and t < 1402 then w = (next_reverse and t >= 1260 and t < 1310) and 200 or 128 end
       if next_rain and t >= 1360 and t < 1402 then w = 200 end                  -- weather stage 2: RAIN, as autoplay's W_RAIN

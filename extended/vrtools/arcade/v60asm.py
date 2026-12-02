@@ -7,7 +7,10 @@ addressing-mode (AM) operands (bit 6 / bit 5 = the "m" family of the first / sec
 operand and one register in the low five bits, bit 5 set when the AM operand comes first (source), bit 6 the
 AM's m family. AM bytes: m=0 — `disp[reg]` (size class << 5 | reg, then the displacement), `[reg]` (0x60 | reg),
 `#imm` (0xe0 | v for 0..15, else 0xf4 + the value in the operand's size), absolute (0xf3 + u32); m=1 —
-register direct (0x60 | reg), direct address indexed `abs(reg)` (0xc0 | index, 0xf3, u32)."""
+register direct (0x60 | reg), direct address indexed `abs(reg)` (0xc0 | index, 0xf3, u32). Cars stage 4: direct address deferred
+`[abs]` (m=0, 0xfb + u32: the operand at the address the word at `abs` holds) and direct address deferred indexed `[abs](reg)` (m=1,
+0xc0 | index, 0xfb, u32: the same, + index x the operand's size); each the length of `abs` / `abs(reg)` and of the PC-relative
+`disp32[PC]` / `disp32[PC](reg)` forms (MAME 0.289's am1DirectAddressDeferred / ...Indexed)."""
 from __future__ import annotations
 
 import struct
@@ -63,6 +66,18 @@ def am_imm(v: int, size: int) -> tuple[int, bytes]:
 
 def am_abs_indexed(addr: int, idx: str) -> tuple[int, bytes]:
     return 1, bytes([0xC0 | _reg(idx), 0xF3]) + _u32(addr)
+
+
+def am_abs_deferred(addr: int) -> tuple[int, bytes]:
+    """`[abs]`: the operand at the address held by the word at `abs`."""
+    if not (0 <= addr < 1 << 32):
+        raise AsmError(f"address out of range: {addr:#x}")
+    return 0, b"\xfb" + _u32(addr)
+
+
+def am_abs_deferred_indexed(addr: int, idx: str) -> tuple[int, bytes]:
+    """`[abs](idx)`: the operand at (the word at `abs`) + idx x the operand's size."""
+    return 1, bytes([0xC0 | _reg(idx), 0xFB]) + _u32(addr)
 
 
 def am_ind_indexed(base: str, idx: str) -> tuple[int, bytes]:
@@ -148,6 +163,8 @@ def _float_op(form: str, mnem: str, operands: str, args) -> bytes:
         if kind == "abs(reg)":
             a, r = fargs.pop(0), fargs.pop(0)
             return am_abs_indexed(a, r)
+        if kind == "[abs]":
+            return am_abs_deferred(fargs.pop(0))
         raise AsmError(f"unknown operand kind {kind!r} in {form!r}")
     (m1, b1), (m2, b2) = take(kinds[0]), take(kinds[1])
     if fargs:
@@ -157,7 +174,7 @@ def _float_op(form: str, mnem: str, operands: str, args) -> bytes:
 
 def asm(form: str, *args) -> bytes:
     """Encode one instruction. `form` = "<mnemonic> <src>,<dst>" with operand kinds abs, reg, imm, [reg],
-    disp[reg], abs(reg); plus "jsr abs", "jmp abs", "push reg", "pop reg", "pushm imm", "popm imm" (a register mask: bit n
+    disp[reg], abs(reg), [abs], [abs](reg); plus "jsr abs", "jmp abs", "push reg", "pop reg", "pushm imm", "popm imm" (a register mask: bit n
     is Rn), "rsr", "nop" and the branches ("be"… with (own, target)); weather stage 2: the FOPS float forms ("mulf.s abs,reg"…),
     "movcu.h [reg],reg,[reg],reg" and "movcfu.h [reg],imm,[reg],reg"."""
     if form in COND:
@@ -210,6 +227,11 @@ def asm(form: str, *args) -> bytes:
         if kind == "[reg](reg)":
             b, r = args.pop(0), args.pop(0)
             return am_ind_indexed(b, r)
+        if kind == "[abs]":
+            return am_abs_deferred(args.pop(0))
+        if kind == "[abs](reg)":
+            a, r = args.pop(0), args.pop(0)
+            return am_abs_deferred_indexed(a, r)
         raise AsmError(f"unknown operand kind {kind!r} in {form!r}")
 
     src, dst = take(src_kind), take(dst_kind)

@@ -3,7 +3,13 @@
 session's temporary directory and kept for the session; a failed build is kept too (its error raised again, not built twice).
 Fix round 1b: `weather=False` builds the pack without the weather (`--no-weather`), a set of its own (the DRY identity gate).
 Fix round 1c: `tunes` (a weather.tune.Tunes) with `tag` builds the pack with those weather tunes (the flash rule's stress build), a
-set of its own; every build's storm layout (the carrier.Layout its weather was laid out with) is kept for `layout`."""
+set of its own; every build's storm layout (the carrier.Layout its weather was laid out with) is kept for `layout`.
+Cars stage 0: `cars=False` builds pack 2 without the cars (--no-cars), a set of its own; `polyram_spike` (the spike's test payload by
+name, cars.polyram.SPIKES) is the session's pack 2 of the same weather WITHOUT the cars (stage 2a: the cars' hooks take the spike's
+site) with that payload installed by `polyram.install_spike`. Cars stage 2a: the normal pack 2 (`cars=True`) has the four cars and
+the index 0; `car` (a name of ps2.car.NAMES) is the session's pack 2 without the cars with the four cars installed by
+`cars.install_cars(fixed_car=...)`, the build path's last writer, so it is the set `vrtools build --pack ps2 --car NAME` makes. The
+four converted cars are made once a session (`arcade_cars`)."""
 from __future__ import annotations
 
 import threading
@@ -33,30 +39,102 @@ def _layouts():
 
 
 def built(name: str, romset_zip: Path, tmp_path_factory, saturn_cue: Path | None = None, ps2_disc: Path | None = None,
-          weather: bool = True, tunes=None, tag: str = "") -> Path:
+          weather: bool = True, tunes=None, tag: str = "", cars: bool = True, polyram_spike: str | None = None,
+          car: str | None = None) -> Path:
     """The folder holding pack `name`'s vr.zip ("saturn": `cli.build` with the Saturn disc; "ps2": `cli.build_pack_set` with the
-    PS2 disc; `weather` False: without the weather, as --no-weather; `tunes` with `tag`: with those weather tunes (pack 2 only)),
-    built at the first call of the session."""
-    key = _key(name, weather, tag)
+    PS2 disc; `weather` False: without the weather, as --no-weather; `tunes` with `tag`: with those weather tunes (pack 2 only);
+    `cars` False: pack 2 without the cars, as --no-cars; `polyram_spike`: pack 2 with that test payload; `car`: pack 2 whose games
+    start with that car; the module docstring), built at the first call of the session."""
+    if name == "saturn" and (not cars or polyram_spike or car):
+        raise ValueError("the cars are pack 2's: pack 1 is built without them whatever the switch says")
+    if (polyram_spike is not None or car is not None) and (tunes is not None or not cars):
+        raise ValueError("the polygon RAM spike and a fixed car are made from the session's pack 2 with the default tunes")
+    if polyram_spike is not None and car is not None:
+        raise ValueError("the polygon RAM spike is a set without the cars: no car can be fixed in it")
+    if polyram_spike is not None or car is not None:
+        base = built(name, romset_zip, tmp_path_factory, ps2_disc=ps2_disc, weather=weather, cars=False)
+    key = _key(name, weather, tag, cars, polyram_spike, car)
     if tunes is not None and (not tag or name == "saturn"):
         raise ValueError("a tuned build is pack 2's and needs a tag naming it")
     with _LOCK:
         if key not in _SETS:
-            _build(key, name, romset_zip, tmp_path_factory, saturn_cue, ps2_disc, weather, tunes)
+            if polyram_spike is not None:
+                _spike(key, base, tmp_path_factory, polyram_spike)
+            elif car is not None:
+                _fixed(key, base, tmp_path_factory, car, ps2_disc)
+            else:
+                _build(key, name, romset_zip, tmp_path_factory, saturn_cue, ps2_disc, weather, tunes, cars)
     got = _SETS[key]
     if isinstance(got, BaseException):
         raise got
     return got
 
 
-def _build(key, name, romset_zip, tmp_path_factory, saturn_cue, ps2_disc, weather, tunes) -> None:
+_CARS: list = []
+
+
+def arcade_cars(ps2_disc):
+    """The four disc cars converted (cars.convert_cars: a `cars.Cars`, with the F-1's wheel place), once a session; a new Cars each
+    call."""
+    if not _CARS:
+        from tests.reference_sets import required_romset_zip
+        from vrtools.arcade.cars import convert_cars
+        from vrtools.arcade.romset import RomSet
+        from vrtools.ps2.disc import Ps2Disc
+        _CARS.append(convert_cars(Ps2Disc(Path(ps2_disc)), RomSet.from_zip(required_romset_zip())))   # the wheel draw: the set's
+    return _CARS[0].copy_of()
+
+
+def _fixed(key, base: Path, tmp_path_factory, car: str, ps2_disc) -> None:
+    """Variant `key`: the set in `base` (pack 2 without the cars) with the four cars installed, `car` fixed (cars.install_cars),
+    its other zips copied; `_SETS[key]` its folder or its error (raised)."""
+    import shutil
+    from vrtools.arcade.cars import car_index, install_cars
+    from vrtools.arcade.romset import RomSet
+    from vrtools.cli import EXTRA_ZIPS
+    out = tmp_path_factory.mktemp(f"pack_{key}")
+    try:
+        # the base is the session's pack 2 with the default tunes (`built` refuses a tuned fixed car): its handling tune, passed as
+        # pack.pack_set passes it (cars stage 4: the driving checks the storm image against it)
+        from vrtools.arcade.pack import PS2, pack_tunes
+        install_cars(RomSet.from_zip(base / "vr.zip", verify=False), arcade_cars(ps2_disc),
+                     fixed_car=car_index(car), handling=pack_tunes(PS2).handling).to_zip(out / "vr.zip", source=base / "vr.zip")
+        for extra in EXTRA_ZIPS:
+            shutil.copy(base / extra, out / extra)
+        _SETS[key] = out
+    except BaseException as e:                     # kept: every later test gets the same failure
+        _SETS[key] = e
+        raise
+
+
+def _spike(key, base: Path, tmp_path_factory, polyram_spike: str) -> None:
+    """Variant `key`: the set in `base` (pack 2 without the cars) with the polygon RAM spike's payload `polyram_spike`
+    (polyram.install_spike), its other zips copied; `_SETS[key]` its folder or its error (raised)."""
+    import shutil
+    from vrtools.arcade.cars import polyram
+    from vrtools.arcade.romset import RomSet
+    from vrtools.cli import EXTRA_ZIPS
+    out = tmp_path_factory.mktemp(f"pack_{key}")
+    try:
+        polyram.install_spike(RomSet.from_zip(base / "vr.zip", verify=False), polyram_spike).to_zip(out / "vr.zip",
+                                                                                                    source=base / "vr.zip")
+        for extra in EXTRA_ZIPS:
+            shutil.copy(base / extra, out / extra)
+        _SETS[key] = out
+    except BaseException as e:                     # kept: every later test gets the same failure
+        _SETS[key] = e
+        raise
+
+
+def _build(key, name, romset_zip, tmp_path_factory, saturn_cue, ps2_disc, weather, tunes, cars=True) -> None:
     """Builds variant `key` into a new folder; `_SETS[key]` its folder or its error (raised)."""
     from vrtools import cli
     out = tmp_path_factory.mktemp(f"pack_{key}")
     try:
         with _layouts() as lays:
             rc = cli.build(romset_zip.parent, saturn_cue, out, weather=weather) if name == "saturn" else \
-                cli.build_pack_set(romset_zip.parent, None, out, name, Path(ps2_disc), weather=weather, weather_tunes=tunes)
+                cli.build_pack_set(romset_zip.parent, None, out, name, Path(ps2_disc), weather=weather, weather_tunes=tunes,
+                                   cars=cars)
         _LAYOUTS[key] = lays[-1] if len(lays) == 1 else None
         if rc != 0:
             raise AssertionError(f"pack {key}: the build returned {rc} (see {out})")
@@ -66,8 +144,11 @@ def _build(key, name, romset_zip, tmp_path_factory, saturn_cue, ps2_disc, weathe
         raise
 
 
-def _key(name: str, weather: bool = True, tag: str = "") -> str:
-    return (name if weather else f"{name}_dry") + (f"_{tag}" if tag else "")
+def _key(name: str, weather: bool = True, tag: str = "", cars: bool = True, polyram_spike: str | None = None,
+         car: str | None = None) -> str:
+    return ((name if weather else f"{name}_dry") + (f"_{tag}" if tag else "") + ("" if cars else "_nocars")
+            + (f"_spike_{polyram_spike}" if polyram_spike else "")
+            + (f"_car_{''.join(c for c in car.lower() if c.isalnum())}" if car else ""))
 
 
 def layout(name: str, weather: bool = True, tag: str = ""):

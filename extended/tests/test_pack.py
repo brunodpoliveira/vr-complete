@@ -83,7 +83,8 @@ def test_the_owners_ps2_disc_is_the_japanese_release_with_the_three_courses():
     from vrtools.ps2.disc import ps2_disc
     problems, notes = P.check_ps2(ps2_disc())
     assert not problems and any("SLPM_624.43" in n for n in notes)
-    assert sum("read" in n for n in notes) == 3
+    assert sum("course" in n and n.endswith("read") for n in notes) == 3
+    assert sum(": car " in n and n.endswith("read") for n in notes) == 4          # cars stage 1: the four other cars read too
 
 
 def test_grading_steps_down_the_cells_of_a_frame_over_its_cap_and_keeps_the_rest_rich():

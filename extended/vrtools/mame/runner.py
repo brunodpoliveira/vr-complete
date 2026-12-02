@@ -122,7 +122,8 @@ def run_mame(script: Path, seconds: int, workdir: Path, rom_dir: Path, env: dict
     VR_LUA_DIR, (Phase 26 stage 3) VR_REVERSE_TABLE, the reverse table's address in this tree's directory layout (hex), with
     which autoplay.lua knows the courses whose lock opens the COURSE DIRECTION screen, and (weather stage 1) VR_WEATHER_SELECT
     and VR_WEATHER_WORD, where the COURSE WEATHER screen's first routine lies and its first word (hex), with which it knows a
-    set that has that screen; `env` overrides any of them. With VR_MAME_JOBS
+    set that has that screen, and (cars stage 3a) VR_CARSEL_SELECT and VR_CARSEL_WORD, the same for CAR SELECT; `env` overrides any
+    of them. With VR_MAME_JOBS
     set in the environment, at most that many of these calls run MAME at once (`_slot`). Round 2 of weather stage 1: the command
     is `mame_command`'s (no real input device); a run that MAME ends with SIGKILL (exit status -9; POSIX only: where the signal
     module has no SIGKILL, as on Windows, no status is told apart and every failing one raises) sent from outside the runner
@@ -140,11 +141,14 @@ def run_mame(script: Path, seconds: int, workdir: Path, rom_dir: Path, env: dict
     workdir.mkdir(parents=True, exist_ok=True)
     _sweep_once(workdir.parent)
     cmd = mame_command(rom_dir, seconds, script, workdir, extra_args, mame)
+    from vrtools.arcade.cars import layout as cars_layout, screen as cars_screen
     from vrtools.arcade.weather import screen as weather_screen
     from vrtools.arcade.weather.layout import block as weather_block
     full_env = {**os.environ, "VR_LUA_DIR": str(LUA_DIR), "VR_REVERSE_TABLE": f"{directory_layout()['reverse']:x}",
                 "VR_WEATHER_SELECT": f"{weather_block('screen code').start:x}",
-                "VR_WEATHER_WORD": f"{int.from_bytes(weather_screen.SIGNATURE, 'little'):x}", **(env or {})}
+                "VR_WEATHER_WORD": f"{int.from_bytes(weather_screen.SIGNATURE, 'little'):x}",
+                "VR_CARSEL_SELECT": f"{cars_layout.block('cars screen').start:x}",
+                "VR_CARSEL_WORD": f"{int.from_bytes(cars_screen.SIGNATURE, 'little'):x}", **(env or {})}
     before = workdir.parent / f".{workdir.name}.snap-{os.getpid()}-{next(_SNAP_SEQ)}"
     try:
         shutil.copytree(workdir, before, symlinks=True)          # the work directory as the caller left it (a retry starts from it)
@@ -205,6 +209,214 @@ def parse_stale_log(path: Path) -> list[int]:
     if not seen:
         raise ValueError(f"{path}: no pass wrote a display list")
     return stale
+
+
+class Upload(NamedTuple):
+    """A polygon-RAM upload (list command 0x05) in the list MAME rendered at a frame's screen update (polyram_log.lua's U line)."""
+    frame: int
+    adr: int            # polygon-RAM word address (0x800000 + the word's index)
+    words: int
+    sum: int            # the words' 32-bit sum
+
+
+class PolyramMarks(NamedTuple):
+    """polyram_log.lua's other lines: the frames whose rendered list starts drawing a car object (D) or an object from polygon RAM
+    (R), the bank register's writes (frame, pc, value) (B), and each change of the set of poly_adr drawn from polygon RAM (frame,
+    the set) (M; `ram_objects_at` reads it at a frame)."""
+    car_frames: list[int]
+    ram_draws: list[int]
+    banks: list[tuple[int, int, int]]
+    ram_sets: list[tuple[int, frozenset[int]]]
+
+    def ram_objects_at(self, frame: int) -> frozenset[int]:
+        """The poly_adr drawn from polygon RAM by the list MAME rendered at `frame` (the last change at or before it)."""
+        return next((s for f, s in reversed(self.ram_sets) if f <= frame), frozenset())
+
+
+def _polyram_lines(path: Path) -> list[list[str]]:
+    lines = [line.split() for line in open(path)]
+    if not lines or lines[-1] != ["END"]:
+        raise ValueError(f"{path}: the polygon RAM log has no END line (the run did not end cleanly)")
+    return lines
+
+
+def parse_polyram_log(path: Path) -> list[Upload]:
+    """Cars stage 0: every upload polyram_log.lua saw in a rendered list, in frame order (an upload rendered at several updates
+    is listed at each)."""
+    return [Upload(int(p[1]), int(p[2], 16), int(p[3]), int(p[4], 16)) for p in _polyram_lines(path) if p[0] == "U"]
+
+
+def parse_polyram_marks(path: Path) -> PolyramMarks:
+    """Cars stage 0: polyram_log.lua's D, R, B and M lines."""
+    lines = _polyram_lines(path)
+    return PolyramMarks([int(p[1]) for p in lines if p[0] == "D"], [int(p[1]) for p in lines if p[0] == "R"],
+                        [(int(p[1]), int(p[2], 16), int(p[3], 16)) for p in lines if p[0] == "B"],
+                        [(int(p[1]), frozenset() if p[2] == "-" else frozenset(int(x, 16) for x in p[2].split(",")))
+                         for p in lines if p[0] == "M"])
+
+
+class CarsFrame(NamedTuple):
+    """cars_log.lua's F line: from `frame` on, the car index and the sixteen cars' model fields (car k's +0xac, +0x18, +0xa2,
+    +0xa8 at fields[4k..4k+3]); the player's speed (+0x14) at that frame."""
+    frame: int
+    index: int
+    fields: tuple[int, ...]
+    speed: int
+
+
+class CarsLog(NamedTuple):
+    """cars_log.lua's other lines: cells [(frame, words)], player [(frame, sub-state, flags, mode, damage, operator course,
+    linked)], objects [(frame, polygon-RAM
+    poly_adrs, F-1 ROM poly_adrs)], writes [(frame, pc, offset, data, mask)], sets [(frame, n)], damage, ended (the END line)."""
+    cells: list
+    player: list
+    objects: list
+    writes: list
+    sets: list
+    damage: list                                # [(frame, window, on)]: VR_CARS_DAMAGE's windows
+    ended: bool
+    draws: list = []                            # fix round 1: [(frame, caller, record, poly)] (D lines)
+    body_writes: list = []                      # [(frame, pc, value)]: writes to the player's +0x18 (E lines)
+    offset_reads: list = []                     # [(frame, pc, address, value)]: reads of the wheel offsets' cells (X lines)
+
+    def state_at(self, kind: str, frame: int):
+        """The carried state of `kind` ("cells" or "objects") at `frame`: the last line at or before it; None when none."""
+        got = None
+        for line in getattr(self, kind):
+            if line[0] > frame:
+                break
+            got = line
+        return got
+
+    def states(self, kind: str, lo: int, hi: int) -> list:
+        """Every state of `kind` over frames [lo, hi): the one carried in at `lo`, then each line inside; AssertionError when
+        nothing is known at `lo` (an empty window must fail, never pass)."""
+        first = self.state_at(kind, lo)
+        assert first is not None, (kind, "no state at or before frame", lo)
+        return [first] + [line for line in getattr(self, kind) if lo < line[0] < hi]
+
+    def objects_at(self, frame: int) -> tuple[frozenset, frozenset]:
+        """(polygon-RAM objects, F-1 ROM car objects) the list rendered at `frame` drew (the last O line at or before it)."""
+        got = (frozenset(), frozenset())
+        for f, ram, rom in self.objects:
+            if f > frame:
+                break
+            got = (ram, rom)
+        return got
+
+
+def parse_cars_log(path: Path) -> list[CarsFrame]:
+    """cars_log.lua's F lines as CarsFrames (`parse_cars_extra` reads the others)."""
+    out = []
+    for line in open(path):
+        p = line.split()
+        if p and p[0] == "F":
+            out.append(CarsFrame(int(p[1]), int(p[2]), tuple(int(x, 16) for x in p[3].split(",")), int(p[4])))
+    return out
+
+
+def parse_cars_extra(path: Path) -> CarsLog:
+    sets = lambda s: frozenset() if s == "-" else frozenset(int(x, 16) for x in s.split(","))
+    cells, player, objects, writes, picks, damage, ended = [], [], [], [], [], [], False
+    draws, body_writes, offset_reads = [], [], []
+    for line in open(path):
+        p = line.split()
+        if not p:
+            continue
+        if p[0] == "C":
+            cells.append((int(p[1]), tuple(int(x, 16) for x in p[2].split(","))))
+        elif p[0] == "P":
+            player.append((int(p[1]), *(int(x, 16) for x in p[2:8])))
+        elif p[0] == "D":
+            draws.append((int(p[1]), int(p[2], 16), int(p[3], 16), int(p[4], 16)))
+        elif p[0] == "E":
+            body_writes.append((int(p[1]), int(p[2], 16), int(p[4], 16)))
+        elif p[0] == "X":
+            offset_reads.append((int(p[1]), int(p[2], 16), int(p[3], 16), int(p[4], 16)))
+        elif p[0] == "O":
+            objects.append((int(p[1]), sets(p[2]), sets(p[3])))
+        elif p[0] == "W":
+            writes.append((int(p[1]), *(int(x, 16) for x in p[2:6])))
+        elif p[0] == "S":
+            picks.append((int(p[1]), int(p[2])))
+        elif p[0] == "G":
+            damage.append((int(p[1]), int(p[2]), p[3] == "on"))
+        elif p[0] == "END":
+            ended = True
+    return CarsLog(cells, player, objects, writes, picks, damage, ended, draws, body_writes, offset_reads)
+
+
+def cars_env(log: Path, rom_polys, set_index: dict[int, int] | None = None, damage: str = "", callers=()) -> dict[str, str]:
+    """cars_log.lua's environment: the log, the cars' layout (the index byte, the cells, the cars' RAM and code blocks, CAR SELECT's
+    block included), the F-1's
+    car objects' poly_adr (`rom_polys`) and, for a test, the index held in select screens ({n-th select screen: index})."""
+    from vrtools.arcade.cars import layout
+    ram, code, scr = layout.block("cars RAM"), layout.block("cars program"), layout.block("cars screen")
+    assert scr.start == code.start + code.size                  # stage 3a: CAR SELECT's block right after: one range of the cars' code
+    env = {"VR_CARS_LOG": str(log), "VR_CARS_BYTE": f"{layout.CAR_BYTE:x}", "VR_CARS_CELLS": f"{layout.CELLS:x}:{layout.CELLS_SIZE}",
+           "VR_CARS_ROM": ",".join(f"{p:x}" for p in rom_polys), "VR_CARS_RAM": f"{ram.start:x}-{ram.start + ram.size - 1:x}",
+           "VR_CARS_CODE": f"{code.start:x}-{scr.start + scr.size:x}"}
+    env["VR_CARS_OFFSETS"] = f"{layout.CELLS + layout.C_OFFSETS:x}:48"
+    env["VR_CARS_CALLERS"] = ",".join(f"{lo:x}-{hi:x}" for lo, hi in callers)
+    if damage:
+        env["VR_CARS_DAMAGE"] = damage
+    if set_index:
+        env["VR_CARS_SET"] = ",".join(f"{n}:{v}" for n, v in sorted(set_index.items()))
+    return env
+
+
+def wheelset_env(log: Path, rs) -> dict[str, str]:
+    """wheelset_log.lua's environment (cars stage 3b) for the set `rs`: its log, the draw site of the opponents' wheel set
+    (layout's "wheel set" site) and the eight entries it reads: the ROM's table on a set without the cars (the operand
+    PC-relative), the cells on a cars build (absolute)."""
+    import struct
+    from vrtools.arcade.cars import layout
+    from vrtools.arcade.romset import V60_BOOT
+    s = next(x for x in layout.SITES if x.name == "wheel set")
+    raw = rs.boot[s.address - V60_BOOT:s.address - V60_BOOT + s.length]
+    v = struct.unpack_from("<I", raw, s.am + 1)[0]
+    table = {layout.AM_PC32: (s.address + v) & 0xFFFFFFFF, layout.AM_ABS: v}[raw[s.am]]
+    lo, hi = table & ~3, (table + 4 * s.table - 1) | 3               # (a tap's range in whole words: the ROM's table is not aligned)
+    return {"VR_WHEELSET_LOG": str(log), "VR_WHEELSET_PC": f"{s.address:x}", "VR_WHEELSET_SPAN": f"{lo:x}-{hi:x}"}
+
+
+class WheelsetLog(NamedTuple):
+    reads: dict          # entry -> (reads, first frame, last frame)
+    writes: int          # writes of the sixteen entities' +0xb4 seen
+    odd: list            # (frame, entity, pc) of each such write with bit 1 set
+    ended: bool
+
+
+def parse_wheelset_log(path: Path) -> WheelsetLog:
+    """wheelset_log.lua's log."""
+    reads, writes, odd, ended = {}, 0, [], False
+    for line in open(path):
+        p = line.split()
+        if not p:
+            continue
+        if p[0] == "N":
+            reads[int(p[1])] = (int(p[2]), int(p[3]), int(p[4]))
+        elif p[0] == "T":
+            writes = int(p[1])
+        elif p[0] == "B":
+            odd.append((int(p[1]), int(p[2]), int(p[3], 16)))
+        elif p[0] == "END":
+            ended = True
+    return WheelsetLog(reads, writes, odd, ended)
+
+
+def wheelset_problems(w: WheelsetLog) -> tuple | None:
+    """None when a wheelset_log.lua log shows the wheel set's even frames only (stage 3b, 6a): the log finished, the draw read some
+    entry and some write of +0xb4 was seen (an empty log is a problem), every entry read is 0, 2, 4 or 6, no write had bit 1 set;
+    else (ended, the entries read, the writes, the first odd writes)."""
+    if w.ended and w.reads and w.writes and not set(w.reads) - {0, 2, 4, 6} and not w.odd:
+        return None
+    return (w.ended, sorted(w.reads), w.writes, w.odd[:3])
+
+
+def polyram_env(log: Path, car_polys) -> dict[str, str]:
+    """The environment polyram_log.lua reads: its log and the car objects' poly_adr (an iterable of ints)."""
+    return {"VR_POLYRAM_LOG": str(log), "VR_POLYRAM_CARS": ",".join(f"{p:x}" for p in car_polys)}
 
 
 class StormPass(NamedTuple):
@@ -574,6 +786,47 @@ def parse_dir_log(path: Path) -> list[DirFrame]:
             out.append(DirFrame(int(p[1]), int(p[2], 16), int(p[3]), int(p[4]), int(p[5], 16), *(int(v) for v in p[6:11]),
                                 int(p[11], 16), int(p[12]), int(p[13]), int(p[14])))
     return out
+
+
+class CarScreenFrame(NamedTuple):
+    frame: int          # counted from 1 at the first frame end
+    mode: int           # 0x501139
+    timer: int          # 0x50113c, signed
+    handler: int        # the select entity's handler while the mode byte reads 0x10, else 0
+    phase: int          # dirscreen.DIR_PHASE
+    state: int          # cars.screen.CS_STATE
+    draw: int           # CS_DRAW
+    shown: int          # CS_SHOWN
+    latch: int          # CS_LATCH
+    loaded: int         # CS_LOADED
+    yaw: int            # CS_YAW
+    index: int          # cars.layout.CAR_BYTE
+    edge: int           # 0x501078
+    manual: int         # 0x501936
+    wheel: int          # 0x501060, signed
+    previous: int       # 0x50106c, signed
+    counter: int        # 0x501144
+
+
+class CarScreenLog(NamedTuple):
+    frames: list        # CarScreenFrame, one at every frame end at which a field changed
+    tiles: dict         # frame -> (the printers' or-word 0x50143c, [48 rows of 64 layer-0 cell words], the base 0x501438)
+
+
+def parse_carscreen_log(path: Path) -> CarScreenLog:
+    """carscreen_log.lua's lines (cars stage 3a): S lines, and T / R lines (layer 0) at the frames VR_CARSCREEN_TILES named."""
+    frames, tiles = [], {}
+    for line in open(path):
+        p = line.split()
+        if p and p[0] == "S" and len(p) == 18:
+            frames.append(CarScreenFrame(int(p[1]), int(p[2], 16), int(p[3]), int(p[4], 16), int(p[5]), int(p[6]), int(p[7], 16),
+                                         int(p[8]), int(p[9]), int(p[10], 16), int(p[11]), int(p[12]), int(p[13], 16), int(p[14]),
+                                         int(p[15]), int(p[16]), int(p[17])))
+        elif p and p[0] == "T" and len(p) == 4:
+            tiles[int(p[1])] = (int(p[2], 16), [None] * 48, int(p[3], 16))
+        elif p and p[0] == "R" and len(p) == 4 and int(p[1]) in tiles:
+            tiles[int(p[1])][1][int(p[2])] = [int(w, 16) for w in p[3].split(",")]
+    return CarScreenLog(frames, tiles)
 
 
 def parse_weather_log(path: Path) -> dict[int, list[tuple[int, tuple[int, ...]]]]:

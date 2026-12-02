@@ -24,6 +24,15 @@
 -- DRY side, which arms it), with VR_RAIN=1 to 200 (RAIN) from W_RAIN, and the gas floored at 1400 as before is the weather's press:
 -- the weather locks on 1402, where the direction locked on a set without it. VR_RAIN=1 on a run whose weather screen will not be
 -- answered is an error (it would race dry).
+-- Cars stage 3a: on a set with the CAR SELECT screen (its first routine's word, VR_CARSEL_WORD, at VR_CARSEL_SELECT: the runner passes
+-- both from vrtools.arcade.cars.screen) an answered weather screen is followed by CAR SELECT, and the answer moves again so that the
+-- race still loads on the frame it did: COURSE DIRECTION (the wheel at 128 from DIR_LIFT, REVERSE from C_DSTEER) pressed at C_DPRESS;
+-- COURSE WEATHER (128 from C_DLIFT: DRY, armed; RAIN from C_RAIN) pressed at C_WPRESS; CAR SELECT (128 from C_WLIFT: the latch freed)
+-- with VR_CAR_PATH's pushes ("R" right, "L" left, at most C_PUSHES; each C_PUSH_ON frames full over, then C_PUSH_OFF centred, from
+-- C_STEP), and the gas floored at 1400 as before is CAR SELECT's press: it locks on 1402, where the weather locked on a set without it
+-- (nothing steered: the F-1). VR_CAR_PATH on a run whose CAR SELECT will not be answered is an error (it would race the F-1).
+-- Fix round 1: on a set without the weather (`--no-weather`) CAR SELECT follows COURSE DIRECTION: the direction (REVERSE from C_DSTEER)
+-- is pressed at C_WPRESS, the wheel centred from C_WLIFT, the rest as above.
 local course = tonumber(os.getenv("VR_COURSE") or "0")
 local manual = os.getenv("VR_MANUAL") == "1"
 local lua_dir = os.getenv("VR_LUA_DIR")
@@ -46,6 +55,22 @@ local W_STEER, W_PRESS, W_LIFT, W_RAIN = 1260, 1300, 1310, 1360
 local weather_at, weather_word = tonumber(os.getenv("VR_WEATHER_SELECT") or "", 16), tonumber(os.getenv("VR_WEATHER_WORD") or "", 16)
 local rain = os.getenv("VR_RAIN") == "1"
 local weather = false
+local C_DSTEER, C_DPRESS, C_DLIFT, C_RAIN, C_WPRESS, C_WLIFT, C_STEP = 1218, 1230, 1236, 1284, 1300, 1306, 1346
+local C_PUSH_ON, C_PUSH_OFF, C_PUSHES = 4, 6, 4
+local carsel_at, carsel_word = tonumber(os.getenv("VR_CARSEL_SELECT") or "", 16), tonumber(os.getenv("VR_CARSEL_WORD") or "", 16)
+local car_path = os.getenv("VR_CAR_PATH") or ""
+if not car_path:match("^[LR]*$") or #car_path > C_PUSHES then
+  io.stderr:write("autoplay.lua: VR_CAR_PATH is at most " .. C_PUSHES .. " of L and R: " .. car_path .. "\n"); io.stderr:flush(); os.exit(3)
+end
+local carsel = false
+-- CAR SELECT's wheel at `t` (frames from the coin at 600, as here): a push of `path` or the centre
+_G.vr_carsel_wheel = function(path, t)
+  local k = math.floor((t - C_STEP) / (C_PUSH_ON + C_PUSH_OFF))
+  if t >= C_STEP and k < #path and (t - C_STEP) % (C_PUSH_ON + C_PUSH_OFF) < C_PUSH_ON then
+    return path:sub(k + 1, k + 1) == "R" and 255 or 0
+  end
+  return 128
+end
 
 -- One tap on the V60 -> TGP FIFO (0xd80010 low half, 0xd80012 high half). Other scripts register listeners
 -- with vr_on_fifo_word(fn) and get (word, frame): a second tap on the same range does not fire.
@@ -157,6 +182,13 @@ emu.register_frame_done(function()
     end
     answering = why == nil
     weather = answering and weather_at ~= nil and weather_word ~= nil and mem:read_u32(weather_at) == weather_word
+    carsel = answering and carsel_at ~= nil and carsel_word ~= nil and mem:read_u32(carsel_at) == carsel_word
+    if car_path ~= "" and not carsel then
+      io.stderr:write(string.format("autoplay.lua: VR_CAR_PATH=%s but the CAR SELECT screen will not be answered on entry %d at frame %d: %s\n",
+        car_path, entry, frame, why or "the set has no CAR SELECT screen (VR_CARSEL_SELECT / VR_CARSEL_WORD)"))
+      io.stderr:flush()
+      os.exit(3)
+    end
     -- VR_DIRECTION=1 asks for a reverse race: on a converted entry of a set with the screen, not answering would race normal
     -- (with a sweep still moving the entry read here is the one it is passing, not the one it will choose: any entry counts)
     if why and dir_reverse and not dir_force and (sweep_late or (entry >= 3 and entry <= 9)) then
@@ -184,14 +216,24 @@ emu.register_frame_done(function()
       v = math.floor(sweep.from + (sweep.to - sweep.from) * t + 0.5)
     end
     if answering and frame >= DIR_LIFT and frame < DIR_RETURN then
-      if not weather then v = (dir_reverse and frame >= DIR_STEER) and 200 or 128
+      if carsel and not weather then                                             -- fix round 1: CAR SELECT after the direction
+        if frame < C_WLIFT then v = (dir_reverse and frame >= C_DSTEER) and 200 or 128
+        else v = _G.vr_carsel_wheel(car_path, frame) end
+      elseif not weather then v = (dir_reverse and frame >= DIR_STEER) and 200 or 128
+      elseif carsel then
+        if frame < C_DLIFT then v = (dir_reverse and frame >= C_DSTEER) and 200 or 128
+        elseif frame < C_WLIFT then v = (rain and frame >= C_RAIN) and 200 or 128
+        else v = _G.vr_carsel_wheel(car_path, frame) end
       elseif frame < W_LIFT then v = (dir_reverse and frame >= W_STEER) and 200 or 128
       else v = (rain and frame >= W_RAIN) and 200 or 128 end
     end
     wheel:set_value(v)
   end
   if answering and frame >= DIR_PRESS and frame < 1400 then                        -- the early course press, then the lift
-    accel:set_value((frame < DIR_LIFT or (weather and frame >= W_PRESS and frame < W_LIFT)) and 255 or 0)
+    local pressed = frame < DIR_LIFT
+    if carsel then pressed = pressed or (weather and frame >= C_DPRESS and frame < C_DLIFT) or (frame >= C_WPRESS and frame < C_WLIFT)
+    else pressed = pressed or (weather and frame >= W_PRESS and frame < W_LIFT) end
+    accel:set_value(pressed and 255 or 0)
     if manual then start:set_value((start_off and frame >= DIR_LIFT) and 0 or 1) end
   end
   if race_start and frame == race_start + 1 then wheel:set_value(128) end

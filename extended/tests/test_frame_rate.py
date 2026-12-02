@@ -346,6 +346,9 @@ def bf_pit_path(line0) -> list[tuple[float, float]]:
     return out
 
 
+COUNTDOWN_STEP = 2                     # the most the race clock falls between two frame ends while it counts down (1 a logic frame)
+
+
 class Run:
     """A run's logs. `finish`: a race clock held still for FINISH_STILL frames after the green ends the stretch (the finish); off
     for a pit lap, whose clock stands still during the stop."""
@@ -357,8 +360,11 @@ class Run:
         self.players = parse_race_log(wd / "race.txt")[0] if (wd / "race.txt").exists() else []
         clocks = [(p.frame, p.clock) for p in self.players]
         self.load = next((f for f, c in clocks if c > 0), None)
+        # the green: the clock's first countdown step after the load (one logic frame: down by 1 between two frame ends). Cars stage 5:
+        # a car whose clock factor is under 1 scales the clock down once in the load's pass (cars/field.py), a drop of many counts
+        # that is not the countdown
         self.green = next((clocks[i][0] for i in range(1, len(clocks)) if self.load and clocks[i][0] > self.load
-                           and 0 < clocks[i][1] < clocks[i - 1][1]), None)
+                           and 0 < clocks[i][1] < clocks[i - 1][1] <= clocks[i][1] + COUNTDOWN_STEP), None)
         # the race's end: the clock at 0 (time out), or held still for FINISH_STILL frames after the green (the finish stops it;
         # VR_HOLD_CLOCK only moves it up, below 30 s); the game's own scene change after the race is not counted
         self.end = next((clocks[i][0] for i in range(len(clocks)) if self.green and clocks[i][0] > self.green

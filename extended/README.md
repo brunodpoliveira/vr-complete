@@ -1,4 +1,4 @@
-# Virtua Racing Extended v0.5
+# Virtua Racing Extended v0.6.1
 
 Virtua Racing Extended is the 1992 Sega Model 1 arcade Virtua Racing with more courses, in two separate sets that the same
 tool builds. The first set has ten courses: the arcade's own three (Big Forest, Bay Bridge, Acropolis) and the seven the 1995
@@ -12,16 +12,24 @@ New in v0.5, the second set, **Virtua Racing Extended: PS2 Tracks**, has six cou
 PS2 release added (Island, Mountain, Beltway), converted from the PS2 disc, in both directions and in the rain too (see "The
 second set: Virtua Racing Extended: PS2 Tracks"). The first set is unchanged: byte for byte v0.4.1's.
 
+New in v0.6, the second set also has **the PS2 release's four other cars**: after COURSE WEATHER a CAR SELECT screen offers
+the F-1, the F-1 70'S, the PROTOTYPE, the COUPE and the CLASSIC, converted from the PS2 disc. The car you choose is yours in
+every view and your fifteen opponents' too, and each drives in its own way (see "The cars" in the second set's section).
+With the F-1 a race is v0.5's (the ranking pages gain each entry's car). The first set has no new cars and is still byte
+for byte v0.4.1's. v0.6.1 corrects how the four new cars look from behind (see "What's new in v0.6.1").
+
 The project page, with videos and screenshots: https://continuearcade.com/virtua-racing-extended/
 
 This repository is a patch: one command builds the game on your machine from your own copies of the
 arcade game and of the Saturn port (and, for the second set, of the PS2 release). It holds none of them (see "What is in
 the patch").
 
-> **v0.5 is an early release, not a finished one.** In both sets every course loads and races, with opponents,
+> **v0.6.1 is an early release, not a finished one.** In both sets every course loads and races, with opponents,
 > walls, checkpoints, the in-race map and a best-time table per course (and a pit lane wherever the course has one: all of the first set's but Bay Bridge; Big Forest, Acropolis and Island in the second), and every course can be raced in reverse and in the rain, but the tuning and the finish
-> are still being worked on (the PS2 courses' pace, time limits and race lengths are not tuned yet): see
-> "Known issues in v0.5" and "Planned".
+> are still being worked on (the PS2 courses' pace, time limits and race lengths are not tuned yet; **the four new cars were
+> measured with the test autopilot and driven by the project's owner for a few minutes only, and their driving, their
+> opponents' pace and their clock are early values**). **A set built on another kind of machine than ours (an Apple
+> silicon Mac) differs in some files from the one we tested.** See "Known issues in v0.6.1" and "Planned".
 
 ## What you need
 
@@ -39,8 +47,9 @@ the patch").
 - **MAME 0.289** to play (and, optionally, to run the build's smoke test).
 - **Systems:** built and played on macOS (Apple silicon) with Homebrew's MAME 0.289. On **Windows** and Linux the
   tool installs and passes its tests that need no game data (run on each release by GitHub Actions on Windows, macOS
-  and Ubuntu); a full build has not been run by us on Windows or Linux yet. If you build there, an issue saying how it
-  went is welcome.
+  and Ubuntu); a full build has not been run by us on Windows or Linux yet, and a build on another kind of machine gives
+  files that differ from the tested ones (see "Known issues in v0.6.1"). If you build there, an issue saying how it went is
+  welcome.
 
 None of the game is included here, linked to, or sent on request.
 
@@ -137,7 +146,7 @@ has six courses, not ten.
 mame vr -rompath ~/vr-ps2-tracks -nvram_directory ~/vr-ps2-tracks/nvram
 ```
 
-On **Windows** (PowerShell, after the same first three lines as there):
+On **Windows** (PowerShell, after the clone, the move into its folder and the two lines of the virtual environment and the install, as there):
 
 ```powershell
 .venv\Scripts\vrtools check --pack ps2 --roms C:\roms\vr --ps2 "C:\ps2\Virtua Racing FlatOut (Japan).cue" --out C:\vr-ps2-tracks
@@ -158,9 +167,59 @@ C:\mame\mame.exe vr -rompath C:\vr-ps2-tracks -nvram_directory C:\vr-ps2-tracks\
 - `--smoke` is not available for this set. `--tune` works as for the first set, with ISLAND, MOUNTAIN or BELTWAY as the course
   name.
 - `build-report.txt` starts with a line naming the set: a wheel of six entries and its battery RAM tag.
+- **The cars (new in v0.6)** are converted from the same disc during the build: a few minutes more on an Apple silicon
+  Mac. `--no-cars` builds the set without them and without CAR SELECT: that is v0.5's PS2 Tracks set, file for file. If the
+  build refuses a car while converting or installing it, it says why and names `--no-cars`; if it stops on an unexpected
+  Python error instead, build with `--no-cars`.
 
 **In the game:** choose Practice; the course row scrolls through six entries as you turn the wheel: BIG FOREST, BAY BRIDGE,
-ACROPOLIS, ISLAND, MOUNTAIN, BELTWAY. The COURSE DIRECTION and COURSE WEATHER screens work as in the first set.
+ACROPOLIS, ISLAND, MOUNTAIN, BELTWAY. The COURSE DIRECTION and COURSE WEATHER screens work as in the first set. After COURSE
+WEATHER comes CAR SELECT (new in v0.6, below).
+
+**The cars (new in v0.6):** after COURSE WEATHER (after COURSE DIRECTION in a set built with `--no-weather`), a CAR SELECT
+screen shows a turning car and five names: F-1, F-1 70'S, PROTOTYPE (the PS2 disc writes PLOT TYPE), COUPE, CLASSIC.
+
+- **Choosing:** it starts on the F-1. A full push of the wheel to the right shows the next car, to the left the one before;
+  bring the wheel back to the centre between two pushes (one push, one car; the row does not wrap). Press the gas to start, or
+  let the countdown run out. Doing nothing races the F-1, and with the F-1 a race is v0.5's, frame for frame in our tests.
+  The choice works with a control that only reads left, centre and right (a thumbstick mapped as the wheel).
+- **What a car has:** its own body in the chase views and from the cockpit, its own wheels and shadow, the PS2's default
+  colours, and the same car for all fifteen opponents. In the cockpit view the steering wheel, the
+  hands and the dials are the arcade's own in every car, placed where that car's steering wheel is, on the centre line.
+- **How a car drives:** the arcade F-1's driving with one set of factors a car (top speed, pull, drag, weight, braking,
+  lift-off, grip, slide, steering), set from how the PS2 makes that car differ from its own F-1. Measured with the test
+  autopilot (F-1 / F-1 70'S / PROTOTYPE / COUPE / CLASSIC): top speed 328 / 313 / 338 / 328 / 305 km/h; 0 to 200 km/h in 3.6 /
+  1.8 / 4.9 / 3.5 / 3.5 seconds. In RAIN each car loses grip as the F-1 does.
+- **The opponents and the clock follow the car:** the field runs at the car's own pace and the race clock (the start time and
+  every checkpoint's extension) is scaled for it, one pair of factors a car. They are first values: see "Known issues in v0.6.1".
+- **Best times:** the tables are v0.5's (one per course and direction; a RAIN race saves none). An entry now remembers its car,
+  and the ranking pages show two letters between the time and the view's picture: F1, 70, PR, CP, CL. Every row has them, the
+  F-1's too. A battery RAM written by v0.5's PS2 Tracks set keeps its best times (they show as F1), and the new one still loads
+  in v0.5's set.
+- **Tested:** with the test autopilot in MAME 0.289. Each of the four cars: start straights, and races on Island,
+  Mountain and Beltway, DRY and RAIN, and on Island in reverse, in the default chase view and in the cockpit view, at the
+  arcade's rate with no stale picture; a crash, a pit stop and the finish drawn with the chosen car; a race to the game's own
+  finish on Big Forest, Island, Mountain and Beltway (the race clock held); the clock's grants against the F-1's; a COUPE's best
+  time stored and shown with its mark. With the F-1 chosen, a recorded race is v0.5's frame for frame, DRY and RAIN. Built with
+  `--no-cars`, every file of the set is v0.5's. **By a person:** the project's owner drove the cars in six short sessions
+  (about twelve minutes in all), found the opponents' pace a tiny bit too fast, and found it good on a trial build with the
+  field 3 % slower, which is v0.6's set; not every car has been driven through a whole race by a person. v0.6.1's set
+  differs from it only in the four cars' models (see "What's new in v0.6.1"); it was checked on frames taken from the
+  running game, not on a drive.
+
+**What the cars are not:**
+
+- **Not the PS2's cockpits or hands,** and not its seat: the eye stays on the centre line (on the PS2 the COUPE and the CLASSIC
+  are driven from one side). The COUPE's cockpit has no pillars or roof drawn.
+- **Not the PS2's whole models:** every part is rebuilt within what the arcade draws for its own F-1 in the same place, so
+  detail is lost, most from behind on the CLASSIC (its headlamps on stalks and its side exhausts are missing, its spare wheel
+  has lost its rim and hub), on the PROTOTYPE (the seams of its engine cover) and on the F-1 70'S (its rear wing's end plates are stubs).
+- **No brake lights:** the PS2 draws a red glow at the back of a car while it brakes; a new car here shows none (the
+  small lamps of its own body are drawn as they are).
+- **No visible damage** on a new car after a crash (the F-1 keeps its own).
+- **No new sounds:** every car sounds as the arcade's F-1.
+- **Not in the first set,** not in the attract mode, not in linked play and not when the operator's settings fix the
+  course: those stay on the F-1.
 
 **What a PS2 course has:**
 
@@ -173,8 +232,10 @@ ACROPOLIS, ISLAND, MOUNTAIN, BELTWAY. The COURSE DIRECTION and COURSE WEATHER sc
   arcade's rate with no stale picture; races to their end with all fifteen opponents running and the checkpoints passed in
   order; Island's pit stop both ways; an Island race to the game's own finish (the race clock held); a best time on Beltway
   shown under BELTWAY after a restart; the flash rule in RAIN on each of the three courses (normal direction, on a build with the lightning's stress tune). The first set, built by the same tool, is checked to stay byte
-  for byte v0.4.1's. The project's owner drove earlier test builds of this set in MAME; the last changes (the select pictures
-  in colour, Island's pit stop in reverse) are checked by the tests (Island's reverse pit stop in MAME; the pictures' colours on the built pictures), not yet by a person's drive.
+  for byte v0.4.1's. The project's owner drove earlier test builds of this set in MAME and, for v0.6, a build identical to
+  v0.6's for a few minutes (with the new cars; v0.6.1 changes only how those cars look); v0.5's last changes (the select pictures in colour, Island's pit
+  stop in reverse) are checked by the tests (Island's reverse pit stop in MAME; the pictures' colours on the built
+  pictures), not judged by a person's drive.
 
 **What it is not:**
 
@@ -191,6 +252,40 @@ ACROPOLIS, ISLAND, MOUNTAIN, BELTWAY. The COURSE DIRECTION and COURSE WEATHER sc
   the PS2 models no land, the fill is this project's choice.
 - **No linked play** (two cabinets), as in the first set.
 
+## What's new in v0.6.1
+
+One correction, in the second set only. Upgrading from v0.6 keeps every best time already saved. The first set is byte for
+byte v0.4.1's and a set built with `--no-cars` is file for file v0.5's, as before.
+
+- **The red plates at the back of the four new cars are gone.** In v0.6 each new car carried one or two solid red panels
+  over its rear: largest on the COUPE, where they hid the ends of its rear wing, smaller on the CLASSIC, the PROTOTYPE and
+  the F-1 70'S. They were the PS2's brake glow, a soft light the PS2 fades in only while a car brakes, converted by mistake
+  as part of the body. v0.6.1 leaves the glow out: each car looks as the PS2 shows it when it is not braking, with the
+  small lamps of its own body. There is no brake light on a new car (see "What the cars are not").
+- **Nothing else changes.** Compared with v0.6's set built on the same machine, only the four files that hold the cars'
+  models and their colours differ; the driving, the opponents' pace, the clock, CAR SELECT and the courses are v0.6's. The
+  opponents' models never had the plates.
+- **Tested as v0.6's cars were:** each car's races in MAME with the test autopilot, DRY and RAIN, in the default chase view
+  and in the cockpit view, at the arcade's rate with no stale picture; with the F-1 chosen a recorded race is still v0.5's
+  frame for frame. The new look was checked on frames taken from the running game, not on a drive.
+- **The cars' digests changed** with their models: the tested ones are in "Known issues in v0.6.1".
+
+## What's new in v0.6
+
+The first set is byte for byte v0.4.1's, as in v0.5. Everything new is in the second set, **Virtua Racing Extended: PS2
+Tracks**, and with the F-1 chosen a race in that set is v0.5's.
+
+- **CAR SELECT and four more cars:** the PS2 release's F-1 70'S, PROTOTYPE, COUPE and CLASSIC beside the F-1, converted from
+  your own PS2 disc when the set is built. The chosen car is yours and your fifteen opponents'.
+- **Each car drives in its own way,** and the opponents' pace and the race clock follow the car.
+- **Best times remember their car:** two letters on the ranking pages (F1, 70, PR, CP, CL). v0.5's battery RAM keeps its
+  best times.
+- **A selection by steps,** for CAR SELECT only: one push of the wheel, one car, so a control that reads only left, centre
+  and right reaches all five. The course wheel is as before.
+- **`--no-cars`** builds v0.5's PS2 Tracks set, file for file.
+- **An early release of the cars:** they were measured with the test autopilot and driven by a person for a few minutes only.
+  What that means for the driving, the pace and the clock is in "Known issues in v0.6.1".
+
 ## What's new in v0.5
 
 The first set is byte for byte v0.4.1's (a test compares each of its 43 files with the v0.4.1 build's): nothing changes for
@@ -201,7 +296,7 @@ it, best times included. Everything new is the second set.
   the Japanese release, SLPM-62443) with `vrtools build --pack ps2 --ps2 <disc>`. No Saturn disc is needed for it.
 - **Each PS2 course** has the arcade's fifteen opponents, checkpoints, the in-race map and its own best-time table, both
   directions (Island's pit stop in both), and DRY or RAIN with the storm as in the first set. What it has, what it is not and
-  how it was tested: "The second set: Virtua Racing Extended: PS2 Tracks"; its known issues: "Known issues in v0.5".
+  how it was tested: "The second set: Virtua Racing Extended: PS2 Tracks"; its known issues: "Known issues in v0.6.1".
 - **The PS2 disc in three forms:** its `.cue` with the `.bin` beside it, the `.bin` itself, or a plain `.iso` of 2048-byte
   sectors. The tool tells them apart by what is in the file.
 - **Each set its own battery-RAM folder:** build the second set into a folder of its own and run it with the `run:` line the
@@ -249,7 +344,7 @@ Each item says how it was tested. Upgrading from v0.3 keeps every best time alre
 ## What's new in v0.3
 
 Each item says how it was tested. The release build itself was tested in MAME with the test autopilot and has not
-been played by hand (see "Known issues in v0.5"). Upgrading from v0.2 or v0.2.1 keeps every best time already saved.
+been played by hand (see "Known issues in v0.6.1"). Upgrading from v0.2 or v0.2.1 keeps every best time already saved.
 
 - **The table you just raced comes first:** after a race you finish, the attract mode's first ranking page now shows
   the best-time table of the course and direction you just raced (normal or reverse, with or without a new best time),
@@ -290,7 +385,7 @@ The trees, the far buildings and the palms were tested in MAME with the test aut
 
 ## What's new in v0.2.1
 
-Built and tested with the test autopilot in MAME; not yet played by hand (see "Known issues in v0.5").
+Built and tested with the test autopilot in MAME; not yet played by hand (see "Known issues in v0.6.1").
 
 - **Best times for reverse races:** each of the seven converted courses keeps its four best reverse times, apart from
   its normal table. A reverse race that finishes at or under the fourth time asks for your name, as a normal race does,
@@ -360,7 +455,7 @@ Built and tested with the test autopilot in MAME; not yet played by hand (see "K
 
 The game the patch builds changes on those four courses only. v0.1.1 changed the tests only.
 
-## Known issues in v0.5
+## Known issues in v0.6.1
 
 **The first set** (v0.4.1's, unchanged):
 
@@ -403,8 +498,19 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
   release will check them by checksum instead, so the patch holds no bytes of the program.
 - How the converted courses differ from the Saturn's, measured: `docs/deviations.md`.
 
-**The second set, Virtua Racing Extended: PS2 Tracks** (new in v0.5):
+**The second set, Virtua Racing Extended: PS2 Tracks** (since v0.5):
 
+- **The built files differ from one machine to another, and only ours were tested** (issue #5 of this repository, known
+  since v0.5 and not fixed in v0.6 or v0.6.1). The conversion of the PS2 courses uses floating-point arithmetic whose last digits
+  depend on the processor and the system's libraries, and the rounding that follows turns that into different bytes.
+  People who built v0.5's PS2 Tracks set on x86-64 Linux, on ARM Linux and on Windows each got a different pair of files
+  for `mpr-14894.30` and `mpr-14896.32`, and none got our pair (built on an Apple silicon Mac; our CRCs, for v0.5's set,
+  v0.6's and v0.6.1's: `10b3ac58` and `b7134b3a`; the Windows build's first file is ours, its second is not). Every test and every
+  drive this README reports was made on our files. Whether the other machines' files differ in anything a player can see
+  is not known. A soft-lock on Island was reported with a set built on x86-64 Linux and run in another emulator (FBNeo);
+  it has been neither reproduced nor ruled out in MAME 0.289. The same holds for the four new cars (below) and may hold
+  for the first set, where nobody has compared yet. Making the build give the same files on every machine is the next
+  piece of work. If your CRCs differ from ours, saying so on issue #5 with your system and Python version helps.
 - **Not tuned yet:** the opponents' pace, the time limits and the race lengths on Island, Mountain and Beltway follow this
   project's rule (the arcade's tables scaled to each course's length), not play. `--tune ISLAND:pace=0.9` (and `time_factor`,
   `laps`) changes them per course.
@@ -415,11 +521,58 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
 - **Not the PS2's whole picture:** the detail is capped by what the arcade draws in a frame; no animals, boats, palms or birds;
   the PS2's own race tables are not used; where the PS2 models no land, the select pictures' fill is this project's choice. See
   "What it is not" in the second set's section.
-- **Not yet driven by a person in its last form:** the project's owner drove earlier test builds of this set; the last changes
-  (the select pictures in colour, Island's pit stop in reverse) are checked by the tests (Island's reverse pit stop in MAME; the pictures' colours on the built pictures), not yet by a person's drive.
+- **Driven by a person only briefly in its last form:** the project's owner drove earlier test builds of this set and, for
+  v0.6, a build identical to v0.6's for a few minutes (with the new cars; v0.6.1 changes only how those cars look). v0.5's last changes (the select pictures
+  in colour, Island's pit stop in reverse) are checked by the tests (Island's reverse pit stop in MAME; the pictures'
+  colours on the built pictures), not judged by a person's drive.
+
+**The four new cars** (new in v0.6, the second set):
+
+- **Hardly driven by a person.** Every measure of the four cars in a running game was made with the test autopilot or
+  scripted inputs; the
+  project's owner drove them in a few short sessions (about twelve minutes in all). How each car feels over a whole race
+  (its launch, its steering at speed, how soon it slides) has not been judged. Measured: the F-1 70'S reaches 200 km/h in
+  1.8 seconds (the F-1 in 3.6). Worked out from the car's factors, not measured in a run: the COUPE answers the wheel about
+  half as much as the F-1 at top speed; the CLASSIC starts to slide from about 81 km/h at full lock.
+- **The opponents' pace and the clock are early values,** one pair a car: taken from the autopilot's laps on three courses,
+  then the opponents slowed by 3 % after the owner's drive (and the clock lengthened to match). By the autopilot's own laps
+  they do not fit every course. The F-1 70'S still gets a slightly faster field and a slightly shorter clock than the F-1,
+  from its laps on Beltway: on Big Forest and Island its laps are slower than the F-1's. The CLASSIC gets 16 % more time,
+  and its lap on Big Forest is 38 % longer than the F-1's. Expect some car and course pairs to be much harder or easier
+  than the F-1's race. In traffic the autopilot spins far more in the PROTOTYPE on Big Forest and in the CLASSIC on
+  Island than in the F-1; whether that is its line or the cars' handling is not known.
+- **In RAIN the rain can thin for a moment** when a car has spun or left the road at a course's heaviest view (the frame is
+  full, and the rain is what gives way; v0.5 does the same with the F-1). On the racing line (more than two seconds after
+  any spin, crash or excursion) the rain was drawn whole in every test. Off it, in the default chase view, the fullest
+  frame measured with a new car held 10 497 records of the frame's budget of 10 500 (the F-1 70'S; the CLASSIC 10 494). In
+  the cockpit view a frame filled the budget off the racing line with the PROTOTYPE and with the COUPE, as v0.5's does with
+  the F-1 (v0.6's notes gave the chase view's figure only). The game's rate held in every test.
+- **Two of the four views were not measured with a new car:** the frame limits were run in the default chase view and in the
+  cockpit view.
+- **The conversion was run on one machine** (an Apple silicon Mac). It uses floating-point linear algebra, so on another
+  system, or with another numpy, a converted car may differ in small ways from the ones tested, or the build may stop while
+  converting or installing a car. The car objects always stay within the arcade's own sizes, so the frame's budget holds
+  anywhere. `build-report.txt` gives a SHA-256 digest of each converted car; if yours match the tested ones below, your
+  cars are the tested cars. If the build refuses a car it says why and names `--no-cars`, which builds the set without the
+  cars (v0.5's PS2 Tracks game); if it stops on an unexpected Python error instead, build with `--no-cars`.
+
+  ```
+  car 1 F-1 70'S: converted objects SHA-256 52a4abec0c77be80c0f9fadb13fd15cfcb4f7f917eb0c5fb9ff6a8799bb09b8c
+  car 2 PROTOTYPE: converted objects SHA-256 e52c3956e31732b9cb866504a29352e0abb7edd119ba0716d763c2efaba1f42f
+  car 3 COUPE: converted objects SHA-256 0b54059116ed32a02a54b415a4ee1ec92fc0050b324475428d0accae7fbb30f7
+  car 4 CLASSIC: converted objects SHA-256 6b8e313cbd548af1dfedf374b51f7ee4e259d8d022d4f91ccc120edfe2ea5467
+  ```
+- **Best times with the cars** were tested on a few sequences (a COUPE's best time and an F-1's on Beltway's table, the
+  F-1's ranking above it and below it, each entry keeping its car after the set is restarted; a COUPE's best time in
+  Beltway's reverse table; a game ended by time over in a COUPE, which marks nothing), not on every car and table.
+- **If the game finds no room to load a car** at the course load it races the F-1 without saying so. Every test run had
+  room; the fall-back to the F-1 was checked in the code of a build made to force it, not seen in a run.
+- **The looks:** see "What the cars are not". On CAR SELECT the row has no arrows at its ends.
 
 ## Planned
 
+- **The same built files on every machine** (issue #5): the courses' and the cars' conversion made independent of the
+  processor and the system's libraries. This comes first.
 - **The Saturn port's other releases:** the **US** and **Japanese** discs (they lay their files out
   differently from the European one). The arcade side needs nothing: its one ROM set covers every region.
 - The course direction and the weather in linked play, chosen by both players as the course is.
@@ -429,12 +582,15 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
 - The patch-site checks by checksum (see above).
 - The PS2 Tracks set: a stepping course selection (so that a control that jumps to its ends reaches every entry), and the
   opponents' pace, time limits and race lengths on Island, Mountain and Beltway tuned by play.
+- The four cars: their driving, their opponents' pace and their clock tuned by play; the conversion made the same on every
+  machine; the two other views measured; then, perhaps, the cars in the first set.
 
 ## What is in the patch
 
 - the converter (`vrtools/`, Python): it reads the Saturn course files from your disc (for the second set, the PS2 course files) and writes the
   arcade's road, collision, scenery, opponents' lines, race tables, select panels, map and backdrop
   for each new course into free space of your ROM set, then patches the program to offer ten courses (six in the second set) and
+  (in the second set, since v0.6) converts the PS2 release's four other cars into the arcade's car objects and adds CAR SELECT; it
   adds "Extended" to the attract logo; since v0.4 it also writes the weather: its code for the main CPU and the sound
   board, its 3D objects, and the rain and thunder sounds, which it generates;
 - the MAME Lua scripts the tests drive the game with (`vrtools/mame/lua/`);
@@ -444,8 +600,8 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
   behind each step (`docs/spike/`), and the measured differences (`docs/deviations.md`);
 - facts about the original program: addresses, sizes, CRCs, and the patch-site patterns above.
 
-None of the game: every course's road, collision, scenery and race tables are computed from your own
-disc when the build runs, and every picture and letter the select screen shows is drawn from your own
+None of the game: every course's road, collision, scenery and race tables, and every car, are computed from your own
+disc and ROM set when the build runs, and every picture and letter the select screen shows is drawn from your own
 ROM set or by the converter.
 
 ## Development
@@ -458,9 +614,11 @@ cp local.env.example local.env   # set the paths (VR_PS2_DISC for the second set
 
 The tests that disassemble the game's code need MAME's `unidasm`, which `tools/build-mame.sh` builds into
 `build/mame/` (macOS with Homebrew; it compiles MAME's Model 1 driver, which takes a while); without it they
-skip and say so. Ten tests written for earlier rounds are known to fail against the current geometry and
-are being restated: five collision tests, the thinning test, two profile tests, and two of the first
-autopilot drives (Alpine in Big Forest's slot, Diablo Canyon), whose old autopilot now meets the walls.
+skip and say so. Seventeen tests written for earlier rounds are known to fail and are being restated (the
+seventeen that failed in v0.5's own whole run, name for name, of which v0.5's README listed ten; none is of the cars): five collision tests, the thinning test, two profile tests,
+the hard steer into Diablo Canyon's first right turn (two) and four of the first autopilot drives, whose old
+autopilot now meets the walls, a pinned size of the direction screen's routines, and Surfers Road's pit stop
+in both directions, which never triggers in the test.
 `tools/pre-commit` refuses binaries and large files (link it into `.git/hooks/`).
 
 ## Legal

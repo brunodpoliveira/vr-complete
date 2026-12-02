@@ -71,6 +71,13 @@ FORMS = [
     ("cvt.sw reg,reg", ("r11", "r1"), "cvt.sw R11, R1"),
     ("movcu.h [reg],reg,[reg],reg", ("r0", "r3", "r1", "r3"), "movcu.h [R0], R3, [R1], R3"),
     ("movcfu.h [reg],imm,[reg],reg", ("r11", 0, "r11", "r9"), "movcfu.h[R11], #0, [R11], R9"),     # unidasm pads the mnemonic to 8: none left
+    # cars stage 4 (the driving's sites): direct address deferred, and deferred indexed
+    ("mov.w [abs],reg", (0x51F16C, "r20"), "mov.w [51F16C], R20"),
+    ("mov.w [abs](reg),[reg]", (0x51F148, "r11", "r24"), "mov.w [51F148](R11), [R24]"),
+    ("mov.w [abs](reg),reg", (0x51F154, "r12", "r13"), "mov.w [51F154](R12), R13"),
+    ("cmp.h abs,disp[reg]", (0x51F174, 0x154, "r25"), "cmp.h 51F174, 154[R25]"),
+    ("mov.w abs,[reg]", (0x51F140, "r24"), "mov.w 51F140, [R24]"),
+    ("cmp.w abs,reg", (0x51F17C, "r1"), "cmp.w 51F17C, R1"),
 ]
 
 

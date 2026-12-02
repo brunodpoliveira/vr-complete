@@ -177,16 +177,17 @@ def tune_plans(pack: str = "saturn") -> list:
 
 def build(roms: Path, saturn: Path, out: Path, tune: dict[str, dict[str, float | int]] | None = None,
           smoke: bool = False, seconds: int = SMOKE_SECONDS, weather: bool = True, weather_tunes=None,
-          pack: str = "saturn", ps2: Path | None = None) -> int:
+          pack: str = "saturn", ps2: Path | None = None, cars: bool = True, car: str | None = None) -> int:
     """Check the inputs, convert the seven courses into the user's set, write out/vr.zip (the input set's extra
     members copied through), copy the two extra zips, write out/build-report.txt. 0 when done; 1 when the inputs
     fail the check (its lines printed); 2 when a course does not fit (PatchError names it); 3 when the smoke test
     fails. `weather` False (--no-weather): the set without the COURSE WEATHER screen, as before the weather feature.
     `weather_tunes` (a weather.tune.Tunes; the design's defaults when None: the command line sets none): the weather's tunes.
     Phase 90: `pack` "ps2" (--pack ps2) builds pack 2 (`arcade.pack`): the PS2 disc `ps2` (--ps2) checked too, the set written to
-    `out` like pack 1's; pack 1 ("saturn", the default) is built exactly as before."""
+    `out` like pack 1's; pack 1 ("saturn", the default) is built exactly as before. `cars` False (--no-cars): pack 2 without the
+    PS2's four other cars (`arcade.cars`), the v0.5 PS2 Tracks set; pack 1 never has them, whatever `cars` says."""
     if pack != "saturn":
-        return build_pack_set(roms, saturn, out, pack, ps2, tune, weather=weather, weather_tunes=weather_tunes)
+        return build_pack_set(roms, saturn, out, pack, ps2, tune, weather=weather, weather_tunes=weather_tunes, cars=cars, car=car)
     report = check_inputs(roms, saturn, out)
     if not report.ok:
         print("\n".join(report.lines))
@@ -221,9 +222,15 @@ def build(roms: Path, saturn: Path, out: Path, tune: dict[str, dict[str, float |
 
 
 def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | None, tune=None, weather: bool = True,
-                   weather_tunes=None) -> int:
+                   weather_tunes=None, cars: bool = True, car: str | None = None) -> int:
     """Phase 90: another pack than pack 1 (`arcade.pack.PACKS`), as `build` does pack 1: 1 when an input fails its check (the PS2
-    disc too), 2 when a course does not fit."""
+    disc too), 2 when a course does not fit. `cars` goes to `pack.pack_set`; with the cars on, pack 2's four cars are read and
+    converted (`cars.convert_cars`) after the courses and before anything is written: a car that does not convert stops the build
+    (2, "build failed", naming the car and the object). `car` (--car, a name of `ps2.car.NAMES` but the F-1): the set's games start
+    with that car (cars stage 2a, until CAR SELECT); refused (1, before anything is read) with --no-cars, on another pack, for a name
+    that is no car, and for the F-1, which the normal set already offers. Every failure of the cars' conversion or installation
+    (`cars.CarsError`) ends with `cars.NO_CARS`, the way to build the set without them. The report names each car's converted
+    objects' digest and how the set's car is chosen (`cars.report_lines`)."""
     from vrtools.arcade import pack as packs
     from vrtools.convert.geometry import ConvertError
     from vrtools.ps2 import Ps2ReadError
@@ -237,6 +244,23 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
         except (OSError, deluxe32x.DeluxeError) as e:
             print(f"note: the 32X ROM is not used: {e}")
             os.environ.pop("VR_DELUXE_ROM")
+    with_cars = cars and name == packs.PS2.name
+    fixed = None
+    if car:                                             # the --car checks first: they need nothing read
+        from vrtools.arcade.cars import car_index
+        from vrtools.ps2.car import NAMES
+        if not with_cars:
+            print(f"problem: --car {car} needs the PS2 courses' set with the cars (not --no-cars)")
+            return 1
+        try:
+            fixed = car_index(car)
+        except ValueError as e:
+            print(f"problem: {e}")
+            return 1
+        if fixed == 0:
+            print(f"problem: --car {car}: the set built without --car already starts with the F-1 (CAR SELECT's first car, which "
+                  f"the attract drives too); --car fixes one of the other four cars ({', '.join(NAMES[1:])})")
+            return 1
     saturn_plans = [p for p in plan.slots if isinstance(p, CoursePlan)]
     report = check_inputs(roms, saturn, out, saturn_plans)
     lines = list(report.lines)
@@ -246,7 +270,7 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
     elif ps2 is None:
         ok, lines = False, lines + ["problem: the PS2 courses' set needs the PS2 disc (--ps2 or $VR_PS2_DISC)"]
     else:
-        problems, notes = packs.check_ps2(ps2, plan)
+        problems, notes = packs.check_ps2(ps2, plan, cars=cars)
         ok, lines = ok and not problems, lines + [f"problem: {p}" for p in problems] + notes
     if not ok:
         print("\n".join(lines))
@@ -259,9 +283,13 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
         shift = int(os.environ["VR_BANK_SHIFT"])                     # course in the copy of its bank
         plan = dataclasses.replace(plan, slots=tuple(dataclasses.replace(p, bank=p.bank + shift) if isinstance(p, packs.Ps2Plan) else p
                                                      for p in plan.slots))
+    from vrtools.arcade.cars import NO_CARS, CarsError
+    arcade_cars = None
+    cars_lines: list[str] = ["the cars: none (--no-cars: the v0.5 PS2 Tracks set)"] if name == packs.PS2.name and not cars else []
     rs = RomSet.from_zip(roms / "vr.zip")
-    rs = rs.with_room(polygons=0x2000000 if "polygons" in plan.room else None, copro="copro" in plan.room,
-                      program="program" in plan.room, data="data" in plan.room)          # vr-complete (M6b): the pack's own ROM room
+    if plan.room:                                                    # vr-complete (M6b): the pack's own ROM room
+        rs = rs.with_room(polygons=0x2000000 if "polygons" in plan.room else None, copro="copro" in plan.room,
+                          program="program" in plan.room, data="data" in plan.room)
     if os.environ.get("VR_POLY_BYTES"):                              # (the tests' switches) a polygon ROM past the board's 16 MB
         rs = rs.with_room(polygons=int(os.environ["VR_POLY_BYTES"], 0))
     if os.environ.get("VR_TGP_LONG") == "1":                         # vr-complete (M6b): a TGP data ROM of 4 MB
@@ -287,10 +315,17 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                 if stage is not None:
                     import pickle
                     stage.write_bytes(pickle.dumps((patched, converted)))
-            patched = packs.pack_set(patched, converted, plan, weather=weather, tunes=weather_tunes)
-            car_lines = []
+            if with_cars:                               # the four cars converted before anything is written (cars stage 2a)
+                from vrtools.arcade.cars import convert_cars
+                from vrtools.ps2.disc import Ps2Disc
+                arcade_cars = convert_cars(Ps2Disc(ps2), rs)              # the wheels as the user's set draws them
+                from vrtools.arcade.cars import report_lines as cars_report   # stage 2b: the cockpits (CarsError before any write)
+                cars_lines = cars_report(patched, arcade_cars, fixed)
+            patched = packs.pack_set(patched, converted, plan, weather=weather, tunes=weather_tunes, cars=cars,
+                                     arcade_cars=arcade_cars, fixed_car=fixed)
+            car_lines = list(cars_lines)
             if plan.cars:                                            # vr-complete (M7): the PS2 cars, after each course writer
-                from vrtools.arcade import cars
+                from vrtools.arcade import cardir
                 from vrtools.ps2.disc import Ps2Disc
                 print("progress: adding the cars", flush=True)
                 from vrtools.arcade.tencourse import _disc
@@ -301,11 +336,15 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                         deluxe = deluxe32x.load(os.environ["VR_DELUXE_ROM"])
                     except (OSError, deluxe32x.DeluxeError) as e:
                         print(f"note: the 32X ROM is not used: {e}")
-                patched, car_lines = cars.install_cars(patched, Ps2Disc(ps2) if ps2 else None, _disc(saturn) if saturn is not None else None, deluxe)
+                patched, car_lines = cardir.install_cars(patched, Ps2Disc(ps2) if ps2 else None, _disc(saturn) if saturn is not None else None, deluxe)
             if plan.link_vote:                                       # vr-complete (M10): a linked race votes for the set's entries
                 from vrtools.arcade import linkvote
                 patched, vote_line = linkvote.install_link_vote(patched)
                 car_lines = car_lines + [vote_line]
+        except CarsError as e:                          # the cars' conversion or installation: the way out named, once
+            print(f"build failed: {e}")
+            print(NO_CARS)
+            return 2
         except (PatchError, ConvertError, packs.PackError, Ps2ReadError, IsoError) as e:      # a course that does not fit, or the
             print(f"build failed: {e}")                                                     # disc's files not as this build reads
             return 2
@@ -409,6 +448,13 @@ def _parser() -> argparse.ArgumentParser:
             s.add_argument("--smoke", action="store_true", help="the Saturn courses' set only: after the build, drive the first converted course in MAME (headless, 60 emulated seconds) to prove the set loads and renders")
             s.add_argument("--no-weather", action="store_true",
                            help="build without the COURSE WEATHER screen (the set as before the weather feature, for comparisons)")
+            s.add_argument("--no-cars", action="store_true",
+                           help="the PS2 courses' set only: build without the PS2's four other cars (the v0.5 PS2 Tracks set, "
+                                "for comparisons)")
+            s.add_argument("--car", metavar="NAME",
+                           help="the PS2 courses' set only: every game starts with this car (\"F-1 70'S\", PROTOTYPE, COUPE, "
+                                "CLASSIC; a test option: such a set has no CAR SELECT screen); the attract stays on the F-1. The F-1 "
+                                "is refused: the set built without --car already starts with it")
             s.add_argument("--seconds", type=int, default=SMOKE_SECONDS,
                            help=f"length of the smoke test in emulated seconds (default {SMOKE_SECONDS}, at least {SMOKE_MIN_SECONDS}: the race starts about 28 s in)")
     return p
@@ -462,11 +508,15 @@ def main(argv: list[str] | None = None) -> int:
     from vrtools.arcade import pack as packs
     if args.pack != "saturn" and args.saturn and not any(isinstance(p, CoursePlan) for p in packs.PACKS[args.pack].slots):
         print(f"note: --saturn is not read for the {args.pack} pack (it holds no Saturn course)")
+    if args.pack == "saturn" and args.car:
+        parser.error("--car is the PS2 courses' set's (--pack ps2): the Saturn courses' set has no other cars")
+    if args.pack == "saturn" and args.no_cars:
+        print("note: --no-cars is read only for the PS2 courses' set (the Saturn courses' set has no other cars)")
     if args.pack != "saturn" and args.smoke:
         parser.error("--smoke drives the Saturn courses' set's first course; drive the PS2 courses' set with the project's run scripts")
     from vrtools.ps2.disc import ps2_disc
     return build(roms, saturn, out, tune, smoke=args.smoke, seconds=args.seconds, weather=not args.no_weather, pack=args.pack,
-                 ps2=(args.ps2 or ps2_disc()) if args.pack != "saturn" else None)
+                 ps2=(args.ps2 or ps2_disc()) if args.pack != "saturn" else None, cars=not args.no_cars, car=args.car)
 
 
 if __name__ == "__main__":

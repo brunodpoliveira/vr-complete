@@ -6,7 +6,9 @@ chunk (name[12], u32 offset). The geometry is a non-indexed triangle list introd
 texture coordinate (u, v, 1, 0) and colour (r, g, b, 128). A file holds one list per texture it uses, the header's first word
 being the texture's index among the names of the Tim2 chunk (Beltway's sections: a list on `cous00`, then one on `cous00b`),
 in world coordinates (Frame, Micro and Hrchy are not decoded); the shadows' lists have format 0x1803 and zero texture coordinates, the rest
-0x1813. Positions are in the PS2 frame: arcade units, y down (§3.1).
+0x1813. Positions are in the PS2 frame: arcade units, y down (§3.1). Bit 31 of the format word (FORMAT_FLAG) is set on the F-1's four
+wheels and its split-screen shadow (`CAR00.PAC`, `DIVCAR00.PAC`; the cars' PS2 recon §1.3, a document that is not published): its meaning is not
+known, the geometry reads the same, so the format is compared with the bit masked; `Mesh.format` keeps the word as stored.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ HEADER_WORDS = 4
 ARRAYS = 4
 VEC4 = 16
 FORMATS = (0x1813, 0x1803)
+FORMAT_FLAG = 0x80000000           # set on CAR00's wheel lists (cars recon §1.3); masked before FORMATS is checked
 MAX_VERTICES = 1 << 20
 MAX_TEXTURES = 15
 TEXTURE_NAME = re.compile(rb"[\w]+\.(?:tm2|TM2)")
@@ -74,7 +77,7 @@ def chunks(data: bytes) -> dict[str, int]:
 
 def _mesh_at(data: bytes, off: int) -> Mesh | None:
     texture, size, fmt, n = struct.unpack_from("<4I", data, off)
-    if texture > MAX_TEXTURES or fmt not in FORMATS or not (3 <= n <= MAX_VERTICES) or n % 3 or size != n * VEC4:
+    if texture > MAX_TEXTURES or (fmt & ~FORMAT_FLAG) not in FORMATS or not (3 <= n <= MAX_VERTICES) or n % 3 or size != n * VEC4:
         return None
     base = off + VEC4
     if base + ARRAYS * n * VEC4 > len(data):

@@ -106,7 +106,7 @@ class Pack:
     # runtime that reads the extension files runs such a set: MAME does not
     room: tuple = ()
     blocks_base: int | None = None
-    cars: bool = False                  # (M7) the four other PS2 cars as models for the player's car (`cars.install_ps2_cars`)
+    cars: bool = False                  # (M7) the four other PS2 cars as models for the player's car (`cardir.install_cars`; pack 2 gets the cars of `arcade.cars` instead)
     link_vote: bool = False             # (M10) the course vote of a linked race counts the set's menu entries (`linkvote.py`)
     music_by_level: bool = False        # (report 13.1) each new entry's start jingle is that of the arcade course of its level
     two_row_grid: bool = False          # (report 14) the cars of a new entry start in pairs, side by side (TWO_ROW_GRID)
@@ -391,9 +391,18 @@ def two_row_grid(rs, converted) -> None:
     object.__setattr__(rs, "program", bytes(program))
 
 
-def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None):
-    """`tencourse.ten_course_set` with the pack's wheel, battery RAM magic and the storm's blocks reserved as the pack says."""
+def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None, cars: bool = True, arcade_cars=None,
+             fixed_car: int | None = None):
+    """`tencourse.ten_course_set` with the pack's wheel, battery RAM magic and the storm's blocks reserved as the pack says; then,
+    for pack 2 with `cars` (--no-cars: False), the cars (`cars.install_cars`, the last writer): `arcade_cars` (the four converted
+    cars, `cars.convert_cars`; the build converts them before it writes anything) with the index fixed to `fixed_car` (--car) at
+    every select screen's start, or 0. Pack 1 never gets the cars: `cars` changes nothing there. PackError when pack 2 with the
+    cars has no `arcade_cars`, or a car is fixed without the cars.
+
+    vr-complete: the unified packs get their cars from `cardir` (Pack.cars, M7), not from this step, which is for pack 2 only."""
     from vrtools.arcade import tencourse as T
+    if fixed_car and (pack.name != PS2.name or not cars):
+        raise PackError(f"{pack.name}: a fixed car (--car) needs pack 2 with the cars on")
     if pack.music_by_level:
         # vr-complete (report 13.1 of docs/ROADMAP.md): the jingle at the start of a race is the one of the arcade course of the
         # entry's level (BEGINNER Big Forest, MEDIUM Bay Bridge, EXPERT Acropolis), not of its host course
@@ -407,17 +416,26 @@ def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None):
         from vrtools.arcade import baypit
         rs, quad, box = baypit.install(rs)
         pits[baypit.BAY_BRIDGE] = (quad, box)
-    return T.ten_course_set(rs, converted, weather=weather, weather_tunes=pack_tunes(pack, tunes), menu=pack.menu,
-                            magic=pack.magic, reserve_weather=pack.reserve_weather, original_pits=pits,
-                            pit_sign=pack.bay_bridge_pit)   # (report 26: the pit's sign, with the pit)
+    wtunes = pack_tunes(pack, tunes)
+    out = T.ten_course_set(rs, converted, weather=weather, weather_tunes=wtunes, menu=pack.menu,
+                           magic=pack.magic, reserve_weather=pack.reserve_weather, original_pits=pits,
+                           pit_sign=pack.bay_bridge_pit)   # (report 26: the pit's sign, with the pit)
+    if pack.name != PS2.name or not cars:
+        return out
+    if arcade_cars is None:
+        raise PackError(f"{pack.name}: the cars are on but no converted cars were given (cars.convert_cars)")
+    from vrtools.arcade.cars import install_cars
+    return install_cars(out, arcade_cars, fixed_car=fixed_car, handling=wtunes.handling)     # stage 4: the driving's RAIN patches
 
 
 PS2_EXECUTABLE = "SLPM_624.43"      # Sega Ages 2500 Vol. 8: Virtua Racing FlatOut (Japan): the one release this build reads
 
 
-def check_ps2(path, pack: Pack = PS2) -> tuple[list[str], list[str]]:
+def check_ps2(path, pack: Pack = PS2, cars: bool = True) -> tuple[list[str], list[str]]:
     """(problems, notes) for the PS2 disc image `path` (.cue or .bin): the Japanese release (its SYSTEM.CNF names SLPM_624.43;
-    another release, as Sega Classics Collection's Virtua Racing, is refused by name) holding every course the pack plans."""
+    another release, as Sega Classics Collection's Virtua Racing, is refused by name) holding every course the pack plans and, for
+    pack 2 with `cars` (--no-cars: False), the four other cars (`ps2.car.read_car`, cars 1-4): a car archive missing or damaged is a
+    problem, so the build stops before it writes a set, never a set with some of the cars (cars stage 1)."""
     from pathlib import Path
     from vrtools.ps2.disc import Ps2Disc, bin_of
     from vrtools.saturn.iso import IsoError
@@ -446,4 +464,22 @@ def check_ps2(path, pack: Pack = PS2) -> tuple[list[str], list[str]]:
                 notes.append(f"{track.name}: course {p.index} ({p.name}) read")
             except Exception as e:                      # the reader's errors name the file
                 problems.append(f"{track.name}: course {p.index} ({p.name}) cannot be read: {e}")
+    if cars and pack.name == PS2.name:
+        from vrtools.arcade.cars import NO_CARS
+        from vrtools.ps2 import Ps2ReadError
+        from vrtools.ps2.car import CARS, NAMES, files_of, read_car
+        unread = False
+        for index in range(1, CARS):                    # car 0 is the arcade's own F-1
+            try:
+                read_car(disc, index)
+                notes.append(f"{track.name}: car {index} ({NAMES[index]}) read")
+            except Ps2ReadError as e:                   # CarReadError names the archive or the member
+                problems.append(f"{track.name}: car {index} ({NAMES[index]}) cannot be read: {e}")
+                unread = True
+            except Exception as e:                      # anything else damaged content raises (the review's M2): no traceback
+                problems.append(f"{track.name}: car {index} ({NAMES[index]}) cannot be read: {type(e).__name__}: {e} (its files: "
+                                f"{', '.join(files_of(index))})")
+                unread = True
+        if unread:
+            notes.append(NO_CARS)
     return problems, notes

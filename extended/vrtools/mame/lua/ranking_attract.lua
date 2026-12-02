@@ -9,6 +9,8 @@
 --   VR_RANK_INPUT  "frame:field:frames;...": a button of :IN.0 / :IN.1 by its MAME name ("Service Mode", "VR1 (Red)", "VR4
 --                  (Green)", ...) held from that frame end for that many frames (the test mode: Service Mode enters it, Red moves
 --                  the cursor, Green chooses)
+--   VR_RANK_MARKS  "column:n" (cars stage 5): on the page also the words of each row's three tile rows at columns column..column+n-1
+--                  (a C line when they change)
 -- Lines (hex but the frames and the state):
 --   W <frame> <pc> <address> <data> <mask>     a write in VR_RANK_TAP (the bus is 16 bits wide: an even address, the mask names
 --                                              the bytes written); frame 0 is before the first frame end
@@ -20,6 +22,8 @@
 --   B <frame> <row 1..6: the distinct words of its three tile rows' 62 columns, '/' between rows>   in mode 0x03 state 3 when it
 --                                              changes (the page's rows: the first at 0x702580, 0x200 bytes a row, 0x80 a tile row)
 --   S <frame> <id>                             a snapshot (VR_RANK_SNAPS)
+--   C <frame> <id> <row 1..6: its three tile rows' words at VR_RANK_MARKS's columns, ',' between words, '/' between tile rows,
+--                  '|' between rows>              in mode 0x03 state 3 when they change (cars stage 5: the car's mark)
 --   I <frame> <field>                          a button pressed (VR_RANK_INPUT)
 --   K <frame> <address> <hexbytes>             a poke (VR_RANK_POKE) read back through the CPU's bus right after it was written
 local out = assert(io.open(assert(os.getenv("VR_RANK_LOG"), "ranking_attract.lua: VR_RANK_LOG is not set"), "w"))
@@ -51,12 +55,24 @@ local presses = {}
 for f, name, hold in string.gmatch(os.getenv("VR_RANK_INPUT") or "", "(%d+):([^:;]+):(%d+)") do
   presses[#presses + 1] = {tonumber(f), field(name), tonumber(hold), name}
 end
-local last_m, last_p, last_t, last_b, page_at, snap_at, snap_id = "", "", "", "", nil, nil, nil
+local last_m, last_p, last_t, last_b, last_c, page_at, snap_at, snap_id = "", "", "", "", "", nil, nil, nil
 
 local function words(addr, n)
   local w = {}
   for c = 0, n - 1 do w[#w + 1] = string.format("%04x", mem:read_u16(addr + 2 * c)) end
   return w
+end
+
+local mark_col, mark_n = string.match(os.getenv("VR_RANK_MARKS") or "", "^(%d+):(%d+)$")
+mark_col, mark_n = tonumber(mark_col), tonumber(mark_n)
+local function marks()
+  local r = {}
+  for k = 0, 5 do
+    local t = {}
+    for line = 0, 2 do t[#t + 1] = table.concat(words(0x702580 + 0x200 * k + 0x80 * line + 2 * mark_col, mark_n), ",") end
+    r[#r + 1] = table.concat(t, "/")
+  end
+  return table.concat(r, "|")
 end
 
 local function rows()
@@ -101,12 +117,16 @@ emu.register_frame_done(function()
     if t ~= last_t then out:write(string.format("T %d %s\n", frame, t)); last_t = t end
     local b = rows()
     if b ~= last_b then out:write(string.format("B %d %s\n", frame, b)); last_b = b end
+    if mark_col then
+      local c = marks()
+      if c ~= last_c then out:write(string.format("C %d %d %s\n", frame, id, c)); last_c = c end
+    end
     if not page_at then
       page_at = frame
       if want[id] then want[id] = nil; snap_at, snap_id = frame + PAGE_SNAP, id end
     end
   else
-    page_at, last_p, last_t, last_b = nil, "", "", ""
+    page_at, last_p, last_t, last_b, last_c = nil, "", "", "", ""
   end
   if snap_at == frame then
     manager.machine.video:snapshot()

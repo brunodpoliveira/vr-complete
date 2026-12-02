@@ -37,7 +37,7 @@ from vrtools.arcade.v60asm import Block
 
 BLOCK = 0x328000                    # the routines: after the cars' code block (cars.CAR_CODE + cars.CAR_CODE_BYTES)
 BLOCK_BYTES = 0x400
-VOTES = 0x411F40                    # one word for each entry (15 at most: to 0x411f7c), below the cars' cells (cars.py)
+VOTES = 0x411F40                    # one word for each entry (15 at most: to 0x411f7c), below the cars' cells (cardir.py)
 MENU_INDEX = 0x501940               # the menu entry (select.MENU_INDEX)
 DATA_INDEX = 0x501934               # the data index: the host course of the entry
 STATE = 0x501180                    # the state of mode 0x10 (the course select): 3 and up, the vote is closed
