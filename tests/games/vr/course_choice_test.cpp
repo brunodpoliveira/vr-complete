@@ -281,7 +281,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		int gas = chooser.accelerator() >= 0 ? chooser.accelerator() : phase == 0x14 ? 0xff : 0x30, brake = 0x30;
 		if (autopilot && phase == 0x14 && racing > 30) pilot.drive(m, racing, wheel, gas, brake);
 		if (swerve_at >= 0 && phase == 0x14 && racing >= swerve_at && racing < swerve_at + 40) wheel = 40;
-		if (brake_at >= 0 && phase == 0x14 && racing >= brake_at) { gas = 0x30; brake = brake_pedal; }
+		// (VR_TEST_BRAKE_FOR=N: the brake only for N frames, to make one lap slow)
+		static const int brake_for = getenv("VR_TEST_BRAKE_FOR") ? atoi(getenv("VR_TEST_BRAKE_FOR")) : -1;
+		if (brake_at >= 0 && phase == 0x14 && racing >= brake_at && (brake_for < 0 || racing < brake_at + brake_for)) { gas = 0x30; brake = brake_pedal; }
 		if (!m.set_analog_input(0, uint8_t(wheel)) || !m.set_analog_input(1, uint8_t(gas)) ||
 			!m.set_analog_input(2, uint8_t(brake))) { fprintf(stderr, "missing I/O board\n"); return false; }
 		m.run_frame();

@@ -22,10 +22,12 @@ constexpr uint32_t LINKED = 0x40dc8c;   // not 0: a linked race
 // column 61).
 constexpr int MAP_W = 64, BOX_W = 18, BOX_H = 6, BOX_RIGHT = 10;
 // From lap 3 the game writes each new lap time two rows under the last, in the large font of the lap time box (tile codes
-// 180 to 1FF: the lap 3 time in rows 7 and 8, the lap 4 time in rows 9 and 10). Under its lines the list hides these words
-// in its columns down to row 43, and keeps all other words of the game.
+// 180 to 1FF: the lap 3 time in rows 7 and 8, the lap 4 time in rows 9 and 10). A lap that is the best so far is in the red
+// copy of that font (tile codes 100 to 17F: his report of 2026-12-02, a red time under the list after lap 3, measured in the
+// drive test with a slow lap 2). Under its lines the list hides these words in its columns down to row 43, and keeps all
+// other words of the game.
 constexpr int AREA_END = 44;
-constexpr uint16_t LAP_FONT_FIRST = 0x0180, LAP_FONT_END = 0x0200;
+constexpr uint16_t LAP_FONT_FIRST = 0x0100, LAP_FONT_END = 0x0200;
 constexpr uint16_t LABEL_FIRST = 0x0f40, CODE_MASK = 0x3fff;
 // The game's 8 x 8 font: the tile code is the ASCII code. 8000 plus the code: white. C000 plus the code: green on black.
 constexpr uint16_t FONT = 0x8000, FONT_PLAYER = 0xc000, SPACE = 0x8020;
