@@ -64,6 +64,40 @@ static float tyre_highest = 0, tyre_lowest = 0;
 static int pit_stops = 0, pit_first = -1;
 static uint32_t pit_seen[4] = {};   // (VR_LOG_PIT=2: each change of the lap-position quad too)
 
+// VR_DUMP_TILES=N with VR_DUMP_DIR (a study for batch 4b of docs/ROADMAP.md): at race frame N, the four tile maps of the
+// screen's text layer as pictures (tiles-L.ppm, 512 x 512), their words (tiles.txt, a row of 64 words for each tile row),
+// and each tile word from 8000 to 8FFF and from C000 to CFFF, 64 to a row (sheet-8.ppm, sheet-c.ppm). With
+// VR_DUMP_PHASES=1 and VR_LOG_PHASES=1, also the maps 90 frames after each change of the phase (the names start with the
+// phase). VR_AFTER_RACE=N: the frames that VR_LOG_PHASES runs after the race (2400 when not set).
+static void dump_tiles(model1 &m, const std::string &dir, const std::string &tag)
+{
+	std::vector<uint32_t> px;
+	const auto write = [&](const std::string &name) {
+		if (FILE *f = fopen((dir + "/" + tag + name).c_str(), "wb")) {
+			fprintf(f, "P6 512 512 255\n");
+			for (uint32_t p : px) { const uint8_t rgb[3] = { uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p) }; fwrite(rgb, 1, 3, f); }
+			fclose(f);
+		}
+	};
+	for (int l = 0; l < 4; l++) { m.tilemap_image(l, px); write("tiles-" + std::to_string(l) + ".ppm"); }
+	if (tag.empty())
+		for (const uint16_t base : { uint16_t(0x8000), uint16_t(0xc000) }) {
+			std::vector<uint16_t> words(4096);
+			for (int i = 0; i < 4096; i++) words[size_t(i)] = uint16_t(base + i);
+			px.resize(512 * 512);
+			m.render_tiles(words.data(), 64, 64, px.data());
+			write(base == 0x8000 ? "sheet-8.ppm" : "sheet-c.ppm");
+		}
+	if (FILE *f = fopen((dir + "/" + tag + "tiles.txt").c_str(), "w")) {
+		for (uint32_t row = 0; row < 4 * 64; row++) {
+			fprintf(f, "%03x:", row * 64);
+			for (uint32_t x = 0; x < 64; x++) fprintf(f, " %04x", m.tile_word(row * 64 + x));
+			fprintf(f, "\n");
+		}
+		fclose(f);
+	}
+}
+
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
 {
 	model1 m{ model1::regions(regions) };
@@ -143,7 +177,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	if (const char *e = getenv("VR_TEST_SWERVE")) swerve_at = atoi(e);
 	if (const char *e = getenv("VR_TEST_BRAKE")) brake_at = atoi(e);
 	if (const char *e = getenv("VR_TEST_BRAKE_PEDAL")) brake_pedal = atoi(e);
-	for (int frame = 1; frame <= 7000 + drive + (phase_log ? 2400 : 0) && racing < drive && ok; frame++) {
+	const int after_limit = getenv("VR_AFTER_RACE") ? atoi(getenv("VR_AFTER_RACE")) : 2400;
+	int phase_frame = -1;   // (VR_DUMP_PHASES: the frame of the last phase change)
+	for (int frame = 1; frame <= 7000 + drive + (phase_log ? after_limit : 0) && racing < drive && ok; frame++) {
 		chooser.frame(m);
 		const uint8_t phase = m.work_ram()[0x1138];
 		if (phase_log && phase != phase_seen) {   // VR_LOG_PHASES: each change of the game's phase, and 2400 frames after the race
@@ -151,8 +187,14 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			fprintf(stderr, "phase: frame %d (race frame %d): %02x to %02x, player position %d, time left %d\n", frame, racing, phase_seen, phase,
 				player >= 0x400d00 && player < 0x403500 ? m.read8(player + 0x123) + 1 : 0, int(int32_t(m.read32(0x50116c))));
 			phase_seen = phase;
+			phase_frame = frame;
 		}
-		if (autopilot && racing > 600 && phase != 0x14 && (!phase_log || ++after_race > 2400)) break;   // (the race ended: the laps so far are the result)
+		if (getenv("VR_DUMP_PHASES") && getenv("VR_DUMP_DIR") && racing > 600 && frame == phase_frame + 90) {
+			char tag[16];
+			snprintf(tag, sizeof tag, "phase-%02x-", phase);
+			dump_tiles(m, getenv("VR_DUMP_DIR"), tag);
+		}
+		if (autopilot && racing > 600 && phase != 0x14 && (!phase_log || ++after_race > after_limit)) break;   // (the race ended: the laps so far are the result)
 		const bool coin = frame >= 1000 && frame < 1010, start = frame >= 1120 && frame < 1130;
 		m.m_inputs[0] = uint8_t(~((coin ? 1 : 0) | (start ? 0x10 : 0)));
 		m.m_inputs[1] = m.m_inputs[2] = 0xff;
@@ -207,6 +249,20 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 					for (int b = 0x1ab; b < 0x1c1; b++) fprintf(stderr, " %02x", m.read8(other + uint32_t(b)));
 					fprintf(stderr, "\n");
 				}
+				// VR_LOG_STANDINGS=N (a study for batch 4b of docs/ROADMAP.md): each N race frames, for each car record, the
+				// progress word +A6 that the rank sort (FEA597) uses, the place +123, the byte +70, and the records in front
+				// (+198) and behind (+19C).
+				if (const char *e = getenv("VR_LOG_STANDINGS"); e && racing % std::max(1, atoi(e)) == 0) {
+					const auto index = [](uint32_t a) { return a >= 0x400d00 && a < 0x400d00 + 16 * 0x280 ? int((a - 0x400d00) / 0x280) : -1; };
+					fprintf(stderr, "standings: race frame %d player %d:", racing, index(player));
+					for (uint32_t r = 0; r < 16; r++) {
+						const uint32_t c = 0x400d00 + r * 0x280;
+						fprintf(stderr, " %u=%u/%u/%02x/%d/%d", r, m.read8(c + 0xa6) | m.read8(c + 0xa7) << 8, m.read8(c + 0x123),
+							m.read8(c + 0x70), index(m.read32(c + 0x198)), index(m.read32(c + 0x19c)));
+					}
+					fprintf(stderr, "\n");
+				}
+				if (const char *e = getenv("VR_DUMP_TILES"); e && racing == atoi(e) && getenv("VR_DUMP_DIR")) dump_tiles(m, getenv("VR_DUMP_DIR"), "");
 				if (autopilot) {   // (a hole in the road shows as a car that stops, or as a height far from the road's)
 					uint32_t bits = m.read32(player + 0x22);
 					float y;
