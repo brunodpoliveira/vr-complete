@@ -14,12 +14,11 @@ release_games "$@"
 release_deps zlib
 tools/release/licenses.sh   # build/LICENSES.txt
 T=x86_64-w64-mingw32
-# how many compilers at a time: the Mac's or Linux's processor count unless JOBS says. Never
-# "make -j" with no number: on Linux, where sysctl has no hw.ncpu, that started every compiler at
-# once and used all the memory (2026-11-29).
+# How many compilers run at a time: JOBS, or the processor count of the Mac (sysctl) or of Linux (nproc).
+# Linux has no hw.ncpu: "make -j$(sysctl -n hw.ncpu)" was "make -j" there, with no limit.
 JOBS=${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 2)}
 case "$JOBS" in ''|*[!0-9]*) JOBS=2 ;; esac
-JOBS=${JOBS#"${JOBS%%[!0]*}"}   # (no leading zeros: "0" and "00" give 2, and "08" is 8; the review of svera/model1-recomps#60)
+JOBS=${JOBS#"${JOBS%%[!0]*}"}   # (no leading zeros: "00" is 0, and "08" is 8)
 [ -n "$JOBS" ] || JOBS=2
 D=$PWD/build/win
 mkdir -p "$D"
@@ -128,13 +127,8 @@ RC
 	cp "$W/bin/$PROG.exe" "$P/$EXE.exe" 2>/dev/null || cp "$W/bin/$PROG" "$P/$EXE.exe"
 	$T-strip "$P/$EXE.exe"
 	cp $D/sdl/bin/SDL3.dll "$P/"
-	# VR's course builder with its own Python inside (docs/ROADMAP.md, M4), when it was made
-	# (tools/vr/builder/package.sh on Windows, or with a Windows Python under Wine: build/win/vrtools-builder.exe)
-	[ "$G" != vr ] || [ ! -f $D/vrtools-builder.exe ] || cp $D/vrtools-builder.exe "$P/"
-	[ "$G" != vr ] || [ ! -f $D/vrtools-builder-LICENSES.txt ] || cp $D/vrtools-builder-LICENSES.txt "$P/"
 	release_assets $G "$P/assets"
 	cp $README_WIN "$P/README.txt"
-	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/START HERE.txt"   # (vr-complete: the guide for a new player, batch 7c)
 	cp build/LICENSES.txt "$P/"
 	rm -f "$W/$ZIP"
 	(cd "$W" && zip -qr "$ZIP" "$EXE")
