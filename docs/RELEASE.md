@@ -19,10 +19,10 @@ The release workflow of the runtime (`.github/workflows/release.yml`) builds the
    - Windows: start the program under Proton's Wine, and build a pack with the packaged builder.
 4. Scan each package for game data: no `.zip` of a game, no disc image, no ROM file.
 5. Copy the two packages with the names `vr-complete-X.Y.Z-windows.zip` and `vr-complete-X.Y.Z-linux.tar.gz`.
-6. Make the release with the tag `vr-complete-vX.Y.Z` and mark it as a pre-release while the project is a work in progress:
+6. Make the release with the tag `vr-complete-vX.Y.Z`. Releases 0.1.0 and 0.1.1 were pre-releases. From 0.2.0, a release for players is a normal release (do not use `--prerelease`):
 
    ```sh
-   gh release create vr-complete-vX.Y.Z --repo brunodpoliveira/vr-complete --target vr-complete --prerelease \
+   gh release create vr-complete-vX.Y.Z --repo brunodpoliveira/vr-complete --target vr-complete \
      --title "vr-complete X.Y.Z" --notes-file NOTES.md vr-complete-X.Y.Z-windows.zip vr-complete-X.Y.Z-linux.tar.gz
    ```
 
