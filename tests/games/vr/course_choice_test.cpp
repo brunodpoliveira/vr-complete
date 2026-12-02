@@ -101,7 +101,8 @@ static void dump_tiles(model1 &m, const std::string &dir, const std::string &tag
 static bool race(const model1::regions &regions, const std::vector<std::string> &names, int course, int reverse, int rain)
 {
 	model1 m{ model1::regions(regions) };
-	m.set_drawing(getenv("VR_LOG_CAR_OBJECTS") != nullptr);   // (the study log of gameplay.cpp needs the drawing)
+	// (the study log of gameplay.cpp needs the drawing, and so does VR_SHOT_AFTER)
+	m.set_drawing(getenv("VR_LOG_CAR_OBJECTS") != nullptr || getenv("VR_SHOT_AFTER") != nullptr);
 	std::unique_ptr<model1> reference;
 	if (lockstep) {
 		reference = std::make_unique<model1>(model1::regions(regions));
@@ -188,6 +189,20 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				player >= 0x400d00 && player < 0x403500 ? m.read8(player + 0x123) + 1 : 0, int(int32_t(m.read32(0x50116c))));
 			phase_seen = phase;
 			phase_frame = frame;
+		}
+		// VR_SHOT_AFTER=N with VR_DUMP_DIR (the study of the finish scene, batch 4b): after the race, the drawn picture each
+		// N frames, as shot-FRAME-PHASE.ppm
+		if (const char *e = getenv("VR_SHOT_AFTER"); e && getenv("VR_DUMP_DIR") && racing > 600 && phase != 0x14 && frame % std::max(1, atoi(e)) == 0) {
+			const bitmap_rgb32 &b = m.frame();
+			char name[64];
+			snprintf(name, sizeof name, "/shot-%05d-%02x.ppm", frame, phase);
+			if (b.width() > 0)
+				if (FILE *f = fopen((std::string(getenv("VR_DUMP_DIR")) + name).c_str(), "wb")) {
+					fprintf(f, "P6 %d %d 255\n", b.width(), b.height());
+					for (int y = 0; y < b.height(); y++)
+						for (int x = 0; x < b.width(); x++) { const uint32_t p = b.pix(y, x); const uint8_t rgb[3] = { uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p) }; fwrite(rgb, 1, 3, f); }
+					fclose(f);
+				}
 		}
 		if (getenv("VR_DUMP_PHASES") && getenv("VR_DUMP_DIR") && racing > 600 && frame == phase_frame + 90) {
 			char tag[16];

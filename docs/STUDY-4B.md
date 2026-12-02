@@ -62,7 +62,19 @@ A race of one lap with the log `VR_LOG_PHASES=1` and the new dump `VR_DUMP_PHASE
 | 1D, then 1E | 1,538 frames (24 seconds) | "CONGRATULATIONS!", the total time, and the name entry with "Your Ranking is 1st". Only a time in the ranking table gives this screen. |
 | 02, 03 | | The demo |
 
-The text layer shows no victory scene. The 3D picture of phase 1A is not measured yet: the drive test does not draw.
+The text layer shows no victory scene in a race that the player does not win.
+
+### 1.5.1 The win scene (measured 2026-12-01, after question 5)
+
+The project owner said that the scene shows only when the player finishes first. A race of two laps with slow rivals (`VR_TEST_RIVALS=0.4`) and the new picture dump (`VR_SHOT_AFTER=40`, the drive test now draws when it is set) shows this:
+
+| Phase | Time | What the screen shows |
+| --- | --- | --- |
+| 19, then 1A | 386 frames | The race picture with large red letters "GOAL" |
+| 1F, then 20 | 1,922 frames (30 seconds) | A 3D podium with three drivers, the "VIRTUA RACING" banner, grid girls and cameramen. The names of the staff show over it in the text layer. |
+| 15, 16, 1B, then 1C | 450 frames | The RESULT screen, as in a race that the player does not win |
+
+The code at FE4EDD chooses the phase after 1A. It reads the pointer at 501330 and tests bit 30 of the word at that address. When the bit is 1, the next phase is 1F (the podium). When the bit is 0, the next phase is 15. So the program can show the podium after the last race of a cup when the player is in the top three of the cup: it sets the bit in phase 1A. The text layer of phase 20 can then show the cup result in place of the staff names. Not measured yet: which record 501330 points at, and what else reads bit 30.
 
 ### 1.6 Names
 
@@ -100,10 +112,7 @@ A full list has 16 lines (128 pixels) and covers the left part of the course map
 ### 2.5 Report 2.5: the end of a cup
 
 1. After the last race of a cup, show the final table in the same place, with the heading `CHAMPION` or the place of the player.
-2. The arcade game has no victory scene in its text layer. Three choices for the top three:
-   - Show the "CONGRATULATIONS!" screen of phase 1E with the cup result. The game already has this screen and its lettering.
-   - Make a podium page of the host (RmlUi), with the three names and their car colours.
-   - Measure the 3D picture of phase 1A first. If it shows the car at the finish, use it as the scene, with the cup result over it.
+2. For the top three of a cup, show the podium scene of the game (1.5.1). The program sets the bit of FE4EDD in phase 1A of the last race, and writes the cup result over the staff names in phase 20.
 
 ## 3. Risks and tests
 
@@ -130,3 +139,13 @@ A full list has 16 lines (128 pixels) and covers the left part of the course map
 3. The gaps: the gap to the leader only, as you said, or also the gap to the car in front (report 7 says "the distance in seconds to the next opponent")?
 4. The table after a race: on the RESULT screen until you press Start, or on a page of the menu?
 5. The victory scene: the CONGRATULATIONS screen of the game, a podium page, or a study of the 3D finish scene first?
+
+## 6. The answers of the project owner (2026-12-01)
+
+| Question | His answer | What the work does |
+| --- | --- | --- |
+| 1. The list in the race | "5 lines is cleaner" | The short list: the leader, the car in front, the player, the car behind, the last car |
+| 2. The names | "it can be both" | The names of the ranking table of the game, and a list that he can write in the settings |
+| 3. The gaps | "gap to leader and to car in front" | Each line shows the gap to the leader. The player's line also shows the gap to the car in front. |
+| 4. The table after a race | "result screen" | The cup table goes on the RESULT screen (phase 1C), which stays until he presses Start |
+| 5. The victory scene | "check the 3d finish scene first, afaik it triggers only when the player finishes first" | A study of the 3D picture after the finish, with the player in first place |
