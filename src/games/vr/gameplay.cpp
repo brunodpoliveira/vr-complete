@@ -621,8 +621,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			// car of the directory, the arcade's wheel objects (at the car's own wheel places) and the cockpit object that
 			// the builder makes from the car's body stood large and dark in front of the driver. Both are not drawn there:
 			// the view shows the road and the arcade's dashboard. VR_COCKPIT_HIDE (a study) gives other parts to hide: 1 the
-			// wheel objects, 2 the body, 4 the cockpit object, 0 none (the view of before).
-			static const int cockpit_hide = getenv("VR_COCKPIT_HIDE") ? atoi(getenv("VR_COCKPIT_HIDE")) : 5;
+			// wheel objects, 2 the body, 4 the cockpit object, 8 the damaged F-1 parts, 0 none (the view of before).
+			static const int cockpit_hide = getenv("VR_COCKPIT_HIDE") ? atoi(getenv("VR_COCKPIT_HIDE")) : 13;
 			if (cockpit_hide && (machine.read8(0x501d02) & 3) == 1) {
 				if (cockpit_hide & 1)
 					for (const uint32_t wheel : { 0x128794u, 0x128975u, 0x128b56u, 0x128d37u, 0x12a822u })
@@ -631,6 +631,31 @@ gameplay_callbacks create_gameplay(model1 &machine)
 					effect.hidden = true;
 				if ((cockpit_hide & 4) && polygon == machine.read32(machine.read32(entry + 16 + 8)))
 					effect.hidden = true;
+				// The damaged F-1 parts (his report of 2026-12-02: after a crash, a bent F-1 wing showed in the cockpit of
+				// another car). In the cockpit view the game draws the F-1 body by the damage bits (+1AB): the list at
+				// FD377A has a model record for each value of the bits, 0 the car with no damage. The objects of the
+				// records 1 to 15 that are not in record 0 are the damaged parts: not drawn for a car of the directory.
+				if (cockpit_hide & 8) {
+					static std::set<uint32_t> damaged;
+					if (damaged.empty()) {
+						constexpr uint32_t DAMAGE_MODELS = 0xfd377a;
+						const auto objects = [&](uint32_t record) {
+							std::set<uint32_t> out;
+							for (uint32_t r = 0; r < 64; r++) {
+								const uint32_t poly = machine.read32(record + 16 * r);
+								if (!poly || (poly & 0x800000)) break;
+								out.insert(poly);
+							}
+							return out;
+						};
+						const auto intact = objects(machine.read32(DAMAGE_MODELS));
+						for (uint32_t bits = 1; bits < 16; bits++)
+							for (const uint32_t poly : objects(machine.read32(DAMAGE_MODELS + 4 * bits)))
+								if (!intact.count(poly)) damaged.insert(poly);
+						damaged.insert(0);   // (computed: not empty again)
+					}
+					if (damaged.count(polygon)) effect.hidden = true;
+				}
 			}
 			return effect;
 		}
