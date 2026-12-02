@@ -89,11 +89,14 @@ def test_the_pit_sign_stands_before_the_pit_in_a_spawn_list_of_its_own(romset_zi
     table = baypitsign.install(rs, ORIGINALS[baypit.BAY_BRIDGE].spawn_table)
     assert baypitsign.check(rs, table) == []
     ents = decode_spawn_list(rs, table)
-    assert ents[:-1] == game and ents[-1].handler == baypitsign.LAMP
+    assert ents[:-2] == game and ents[-2].handler == ents[-1].handler == baypitsign.LAMP   # (the sign, then the marks)
     assert decode_spawn_list(rs, ORIGINALS[baypit.BAY_BRIDGE].spawn_table) == game          # the game's list stays
     word, tex, size, _ = struct.unpack("<4I", rs.read_v60(baypitsign.BLOCK[0], 16))
     words = [colour_table(rs).entry(q.tex_adr) for q in quads(decode_object(rs.polygons, word, size), tex)]
     assert set(words) == {baypitsign.WHITE, baypitsign.RED, baypitsign.GREY}
-    assert ents[-1].z < min(c[2] for i in baypit.PAIR for c in baypit.pit_quads(decode_collision(rs, baypit.BAY_BRIDGE))[i].corners)
+    word, tex, size, _ = struct.unpack("<4I", rs.read_v60(baypitsign.BLOCK[0] + 16, 16))
+    words = [colour_table(rs).entry(q.tex_adr) for q in quads(decode_object(rs.polygons, word, size), tex)]
+    assert set(words) == {baypitsign.WHITE, baypitsign.YELLOW}                            # (the marks: the line, the brackets)
+    assert ents[-2].z < min(c[2] for i in baypit.PAIR for c in baypit.pit_quads(decode_collision(rs, baypit.BAY_BRIDGE))[i].corners)
     with pytest.raises(PatchError):                                                       # one sign: its block is written
         baypitsign.install(rs, ORIGINALS[baypit.BAY_BRIDGE].spawn_table)

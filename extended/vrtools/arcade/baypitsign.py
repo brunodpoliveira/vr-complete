@@ -47,6 +47,20 @@ LETTERS = {
 TEXT_X = -1.0                         # the left edge of "PIT"
 FRONT = -0.15                         # the arrow and the letters stand this far in front of the board (z)
 NORMAL = (0.0, 0.0, 1.0)              # away from the side that is seen, the originals' convention
+# The marks on the road (his word of 2026-12-02, after his drive with the sign: "since the turn is sharp it needs more
+# signalling like a line on the road + brackets indicating where the car will stop"). One flat object 0.04 units above the
+# road (y 29.9 there): a white line that is the right edge of the way into the pit (from the end of the median on a slant to
+# x -198, then along x -198 past the box), and yellow brackets at the corners of the place where the car stops (the box at
+# x -206.5, z -60, the car 1.5 wide and 4.2 long, facing +z). Its entity point stands outside the left wall, where no car
+# goes: the lamp handler also tests its entities as obstacles.
+YELLOW = 0x127                        # palette word: (248, 216, 0) on Bay Bridge
+MARKS_ORIGIN = (-216.0, 29.9, -80.0)  # the entity point (x, y, z), heading 0: model space is world space less this point
+LINE = ((-189.0, -113.0), (-198.0, -96.0), (-198.0, -50.0))   # world (x, z): the line's corners
+LINE_WIDTH = 0.3
+BOX_MARK = (-208.1, -204.9, -63.0, -57.0)                     # world x from, x to, z from, z to: the brackets' corners
+ARM, ARM_WIDTH = 1.2, 0.25
+ABOVE = 0.04
+UP = (0.0, 1.0, 0.0)
 
 
 def _rect(x0: float, x1: float, y0: float, y1: float, z: float, tex: int) -> Quad:
@@ -89,6 +103,33 @@ def sign_quads(tex: int) -> list[Quad]:
     return out
 
 
+def _flat(corners_xz, tex: int) -> Quad:
+    """A flat quad on the road from world (x, z) corners, in the marks' model space."""
+    ox, oy, oz = MARKS_ORIGIN
+    return Quad(tuple((x - ox, ABOVE, z - oz) for x, z in corners_xz), UP, 0, tex)
+
+
+def marks_quads(tex: int) -> list[Quad]:
+    """The marks' quads: the line (tex, white), then the brackets (tex + 1, yellow)."""
+    import math
+    out = []
+    for (ax, az), (bx, bz) in zip(LINE, LINE[1:]):
+        d = math.hypot(bx - ax, bz - az)
+        nx, nz = (bz - az) / d * LINE_WIDTH / 2, -(bx - ax) / d * LINE_WIDTH / 2
+        out.append(_flat(((ax - nx, az - nz), (ax + nx, az + nz), (bx + nx, bz + nz), (bx - nx, bz - nz)), tex))
+    x0, x1, z0, z1 = BOX_MARK
+    w = ARM_WIDTH
+    for cx, sx in ((x0, 1), (x1, -1)):
+        for cz, sz in ((z0, 1), (z1, -1)):
+            xa, xb = sorted((cx, cx + sx * ARM))
+            za, zb = sorted((cz, cz + sz * w))
+            out.append(_flat(((xa, za), (xa, zb), (xb, zb), (xb, za)), tex + 1))      # the arm across
+            xa, xb = sorted((cx, cx + sx * w))
+            za, zb = sorted((cz, cz + sz * ARM))
+            out.append(_flat(((xa, za), (xa, zb), (xb, zb), (xb, za)), tex + 1))      # the arm along
+    return out
+
+
 def install(rs: RomSet, spawn_table: int) -> int:
     """Bay Bridge's sign and its spawn list in `rs` (in place). `spawn_table`: the game's spawn list of Bay Bridge. Returns the
     address of the new spawn list. PatchError when a target is not erased or does not fit."""
@@ -100,14 +141,21 @@ def install(rs: RomSet, spawn_table: int) -> int:
         raise PatchError("no erased run of 16 colour entries for the pit sign")
     start, count = runs[-1]
     tex = start + count - COLOUR_MARGIN - 3
+    marks_tex = tex - 2
+    alloc = Allocator(poly_free_runs(rs))
     blob, layout = encode_object(sign_quads(tex), tex, no_cull=True)
-    word = write_polygons(rs, blob, Allocator(poly_free_runs(rs)).alloc(len(blob), align=4, unit="bytes"))
-    write_colour_entries(rs, {tex: WHITE, tex + 1: RED, tex + 2: GREY})
-    record = lo
+    word = write_polygons(rs, blob, alloc.alloc(len(blob), align=4, unit="bytes"))
+    marks_blob, marks_layout = encode_object(marks_quads(marks_tex), marks_tex, no_cull=True)
+    marks_word = write_polygons(rs, marks_blob, alloc.alloc(len(marks_blob), align=4, unit="bytes"))
+    write_colour_entries(rs, {marks_tex: WHITE, marks_tex + 1: YELLOW, tex: WHITE, tex + 1: RED, tex + 2: GREY})
+    record, marks_record = lo, lo + 16
     write_program_blob(rs, record, struct.pack("<4I", word, tex, layout.record_count, 0))
+    write_program_blob(rs, marks_record, struct.pack("<4I", marks_word, marks_tex, marks_layout.record_count, 0))
     x, y, z, heading = PLACE
-    entities = decode_spawn_list(rs, spawn_table) + [Entity(x, y, z, heading, 0, LAMP, record)]
-    table = lo + 16
+    mx, my, mz = MARKS_ORIGIN
+    entities = decode_spawn_list(rs, spawn_table) + [Entity(x, y, z, heading, 0, LAMP, record),
+                                                     Entity(mx, my, mz, 0, 0, LAMP, marks_record)]
+    table = lo + 32
     spawn = encode_spawn_list(entities, table)
     if table + len(spawn) > hi:
         raise PatchError(f"the spawn list of Bay Bridge with its pit sign ({len(spawn)} bytes) does not fit {lo:#x}..{hi:#x}")
@@ -127,4 +175,7 @@ def check(rs: RomSet, spawn_table: int) -> list[str]:
         problems.append(f"the sign's object list record is not (poly, tex, size, 0): {word:#x} {tex:#x} {size} {end:#x}")
     if (signs[0].x, signs[0].z) != (PLACE[0], PLACE[2]):
         problems.append(f"the sign stands at ({signs[0].x}, {signs[0].z}), not at the pit")
+    marks = [e for e in ents if e.handler == LAMP and e.objlist == BLOCK[0] + 16]
+    if len(marks) != 1 or (marks and abs(marks[0].x - MARKS_ORIGIN[0]) > 0.01):
+        problems.append(f"{len(marks)} marks entities at the pit, or not at {MARKS_ORIGIN}")
     return problems
