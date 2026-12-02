@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../machine/model1.h"
+#include "cars.h"
 #include "tile_patch.h"
 #include <array>
 #include <string>
@@ -20,7 +21,7 @@ class battle_line
 public:
 	void reset();
 	// On each race frame. place: the place of each car record (from 0). show: false puts the game's words back.
-	void frame(model1 &machine, int player, const std::array<int, 16> &place, bool show);
+	void frame(model1 &machine, int player, const std::array<int, MOST_CARS> &place, bool show);
 	void restore(model1 &machine);
 
 	const std::string &text() const { return m_text; }   // the line on the screen now (empty: no line)
@@ -74,7 +75,7 @@ class race_standings
 {
 public:
 	bool enabled = true;
-	// The names of the drivers 1 to 15 (the other car records in their order, as in championship.h). Names that the
+	// The names of the drivers 1 to 39 (the other car records in their order, as in championship.h). Names that the
 	// player gives (the setting driver_names) come first. The names of the game's ranking table fill the rest.
 	std::vector<std::string> custom_names;
 
@@ -83,9 +84,9 @@ public:
 
 	// RELODY in the game screen (report 3 of docs/ROADMAP.md, docs/STUDY-4B.md 2.3). marks: a mark after each name of the
 	// list, "!" for a driver that is Hostile or Cold and "+" for a driver that is Friendly or Ally. opinions: the RELODY
-	// opinions by driver (0 the player, 1 to 15 the other car records in their order, as in championship.h).
+	// opinions by driver (0 the player, 1 to 39 the other car records in their order, as in championship.h).
 	bool marks = false;
-	std::array<int, 16> opinions{};
+	std::array<int, MOST_CARS> opinions{};
 	// A note in the game's white 8 x 8 font on row 47, the last row, under SPEED and the level, for 4 seconds.
 	void show_note(const std::string &text);
 	const std::string &note() const { return m_note; }
@@ -94,7 +95,7 @@ public:
 
 	struct line
 	{
-		int record = -1;     // the car record (0 to 15)
+		int record = -1;     // the car record (0 to 39)
 		int place = 0;       // from 0
 		bool player = false;
 		std::string text;    // the 18 characters on the screen
@@ -117,17 +118,18 @@ private:
 	int m_top = -1;                   // the highest key that a car reached
 	int m_frames = 0;                 // the race frames of this race
 	uint8_t m_phase = 0;
-	std::array<int, 16> m_key{};
-	std::array<int, 16> m_place{};
-	std::array<std::string, 16> m_names{};   // by record
+	int m_count = ARCADE_CARS;        // the cars of this race (cars.h)
+	std::array<int, MOST_CARS> m_key{};
+	std::array<int, MOST_CARS> m_place{};
+	std::array<std::string, MOST_CARS> m_names{};   // by record
 	int m_player = -1;
 	std::vector<line> m_lines;
 	// The tiles of the box: the game's own words (put back when the list goes) and the words that the list wrote.
 	int m_col = -1, m_row = -1;
 	std::vector<uint16_t> m_game, m_written;
 	battle_line m_battle;
-	std::array<int, 16> m_driver_of_record{};   // (championship.h numbers)
-	std::array<int, 16> m_record_of_driver{};
+	std::array<int, MOST_CARS> m_driver_of_record{};   // (championship.h numbers)
+	std::array<int, MOST_CARS> m_record_of_driver{};
 	std::string m_note;
 	int m_note_frames = 0;
 	// The note: row 47, columns 13 to 50. The race screen leaves row 47 empty. Row 44 is not free: SPEED is at columns 2 to

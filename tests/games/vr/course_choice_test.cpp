@@ -112,16 +112,16 @@ static game::vr::cup_lines example_cup(model1 &m, bool final_race)
 	cup.start("Arcade Cup");
 	race_result r;
 	r.finished = true;
-	for (int d = 0; d < DRIVERS; d++) r.places[size_t(d)] = d == 0 ? 4 : d <= 4 ? d - 1 : d;
+	for (int d = 0; d < ARCADE_CARS; d++) r.places[size_t(d)] = d == 0 ? 4 : d <= 4 ? d - 1 : d;
 	cup.add(r);
 	if (final_race) {
-		for (int d = 0; d < DRIVERS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
+		for (int d = 0; d < ARCADE_CARS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
 		cup.add(r);
 	}
 	const auto before = cup.standings();
-	for (int d = 0; d < DRIVERS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
+	for (int d = 0; d < ARCADE_CARS; d++) r.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;
 	cup.add(r);
-	std::array<int, 16> opinions{};
+	std::array<int, MOST_CARS> opinions{};
 	for (int d = 1; d < 16; d++) opinions[size_t(d)] = d % 3 == 0 ? -30 : d % 3 == 1 ? 25 : 0;
 	return make_cup_lines("Arcade Cup", final_race ? 3 : 2, 3, before, cup.standings(), short_driver_names(m, {}), &opinions, !final_race);
 }

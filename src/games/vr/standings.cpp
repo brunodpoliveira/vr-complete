@@ -34,11 +34,7 @@ constexpr uint16_t FONT = 0x8000, FONT_PLAYER = 0xc000, SPACE = 0x8020;
 // The ranking table in the battery RAM (400000 to 40FFFF): tables of 24 records of 24 bytes from E000, the name at +20.
 constexpr uint32_t RANKING = 0xe000, RANKING_TABLE = 0x240, RANKING_RECORD = 24, RANKING_NAME = 20;
 
-int record_of(uint32_t pointer)
-{
-	if (pointer < CARS || pointer >= CARS + 16 * CAR_BYTES || (pointer - CARS) % CAR_BYTES) return -1;
-	return int((pointer - CARS) / CAR_BYTES);
-}
+int record_of(uint32_t pointer) { return car_record_index(pointer); }
 
 std::string clean_name(const std::string &raw)
 {
@@ -119,9 +115,9 @@ bool battle_line::signed_gap(model1 &machine, int player, int other, bool behind
 	return true;
 }
 
-void battle_line::frame(model1 &machine, int player, const std::array<int, 16> &place, bool show)
+void battle_line::frame(model1 &machine, int player, const std::array<int, MOST_CARS> &place, bool show)
 {
-	if (player < 0 || player >= 16) { restore(machine); reset(); return; }
+	if (player < 0 || player >= MOST_CARS) { restore(machine); reset(); return; }
 	const uint32_t car = CARS + uint32_t(player) * CAR_BYTES;
 	const int p = place[size_t(player)];
 	// the cars next to the player in the order of the race (the leader's "car in front" is the last car: not a battle)
@@ -241,15 +237,15 @@ std::string race_standings::format_gap(int frames)
 
 int race_standings::gap_frames(int record) const
 {
-	if (record < 0 || record >= 16 || m_key[size_t(record)] < 0 || m_key[size_t(record)] >= int(m_stamp.size())) return -1;
+	if (record < 0 || record >= m_count || m_key[size_t(record)] < 0 || m_key[size_t(record)] >= int(m_stamp.size())) return -1;
 	const int stamp = m_stamp[size_t(m_key[size_t(record)])];
 	return stamp < 0 ? -1 : std::max(0, m_frames - stamp);
 }
 
 int race_standings::laps_behind(int record) const
 {
-	if (record < 0 || record >= 16) return 0;
-	const int leader = *std::max_element(m_key.begin(), m_key.end());
+	if (record < 0 || record >= m_count) return 0;
+	const int leader = *std::max_element(m_key.begin(), m_key.begin() + m_count);
 	int laps = 0;
 	while (m_key[size_t(record)] + (laps + 1) * LAP_KEYS <= leader) laps++;
 	return laps;
@@ -265,7 +261,7 @@ void race_standings::start(model1 &machine)
 	m_game.clear();
 	m_written.clear();
 	m_battle.reset();
-	// the names: the player's own, then the custom names and the ranking names for the drivers 1 to 15
+	// the names: the player's own, then the custom names and the ranking names for the drivers 1 to 39
 	std::vector<std::string> list;
 	for (const auto &raw : custom_names) {
 		const std::string name = clean_name(raw);
@@ -273,11 +269,15 @@ void race_standings::start(model1 &machine)
 	}
 	for (const auto &name : ranking_names(machine))
 		if (std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
+	m_count = race_car_count(machine);
+	m_key.fill(-1);
+	m_place.fill(MOST_CARS);
 	m_player = record_of(machine.read32(PLAYER_POINTER));
+	if (m_player >= m_count) m_player = -1;
 	int driver = 1;
 	m_driver_of_record.fill(-1);
 	m_record_of_driver.fill(-1);
-	for (int record = 0; record < 16; record++) {
+	for (int record = 0; record < m_count; record++) {
 		if (record == m_player) {
 			m_names[size_t(record)] = "YOU";
 			m_driver_of_record[size_t(record)] = 0;
@@ -296,7 +296,7 @@ void race_standings::start(model1 &machine)
 void race_standings::read(model1 &machine)
 {
 	int top = -1;
-	for (uint32_t record = 0; record < 16; record++) {
+	for (uint32_t record = 0; record < uint32_t(m_count); record++) {
 		const uint32_t car = CARS + record * CAR_BYTES;
 		const int lap = uint8_t(machine.read8(car + CAR_LAP) + 1);   // (FF before the first lap line: 0)
 		const int point = (machine.read8(car + CAR_POINT) | machine.read8(car + CAR_POINT + 1) << 8) & (LAP_KEYS - 1);
@@ -318,16 +318,16 @@ void race_standings::make_lines()
 {
 	m_lines.clear();
 	if (m_player < 0) return;
-	std::array<int, 16> order;
+	std::array<int, MOST_CARS> order;
 	order.fill(-1);
-	for (int record = 0; record < 16; record++)
-		if (m_place[size_t(record)] < 16) order[size_t(m_place[size_t(record)])] = record;
-	for (int record : order) if (record < 0) return;   // (not a race of 16 places)
+	for (int record = 0; record < m_count; record++)
+		if (m_place[size_t(record)] < m_count) order[size_t(m_place[size_t(record)])] = record;
+	for (int q = 0; q < m_count; q++) if (order[size_t(q)] < 0) return;   // (not a race with a place for each car)
 	const int p = m_place[size_t(m_player)];
 	std::vector<int> places;
-	const auto add = [&](int q) { if (q >= 0 && q < 16 && std::find(places.begin(), places.end(), q) == places.end()) places.push_back(q); };
-	for (int q : { 0, p - 1, p, p + 1, 15 }) add(q);
-	for (int d = 2; places.size() < 5 && d < 16; d++) { add(p - d); add(p + d); }
+	const auto add = [&](int q) { if (q >= 0 && q < m_count && std::find(places.begin(), places.end(), q) == places.end()) places.push_back(q); };
+	for (int q : { 0, p - 1, p, p + 1, m_count - 1 }) add(q);
+	for (int d = 2; places.size() < 5 && d < m_count; d++) { add(p - d); add(p + d); }
 	std::sort(places.begin(), places.end());
 	places.resize(std::min<size_t>(places.size(), 5));
 	for (int q : places) {
@@ -417,7 +417,7 @@ void race_standings::restore(model1 &machine)
 
 std::string race_standings::short_name(int driver) const
 {
-	if (driver < 0 || driver >= 16 || m_record_of_driver[size_t(driver)] < 0) return "";
+	if (driver < 0 || driver >= MOST_CARS || m_record_of_driver[size_t(driver)] < 0) return "";
 	return m_names[size_t(m_record_of_driver[size_t(driver)])];
 }
 

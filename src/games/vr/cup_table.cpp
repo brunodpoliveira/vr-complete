@@ -18,7 +18,7 @@ constexpr uint8_t START = 0x10;          // in input port 0, 0 when pressed
 constexpr uint32_t WIN_RECORD = 0x501330, WIN_BIT = 0x40000000;
 }
 
-std::array<std::string, 16> short_driver_names(model1 &machine, const std::vector<std::string> &custom)
+std::array<std::string, MOST_CARS> short_driver_names(model1 &machine, const std::vector<std::string> &custom)
 {
 	std::vector<std::string> list;
 	for (const auto &raw : custom) {
@@ -31,9 +31,9 @@ std::array<std::string, 16> short_driver_names(model1 &machine, const std::vecto
 	}
 	for (const auto &name : ranking_names(machine))
 		if (std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
-	std::array<std::string, 16> names;
+	std::array<std::string, MOST_CARS> names;
 	names[0] = "YOU";
-	for (int driver = 1; driver < 16; driver++) {
+	for (int driver = 1; driver < MOST_CARS; driver++) {
 		char fallback[16];
 		snprintf(fallback, sizeof fallback, "#%02d", driver + 1);   // (as "Driver 2" of the championship)
 		names[size_t(driver)] = size_t(driver - 1) < list.size() ? list[size_t(driver - 1)] : fallback;
@@ -42,7 +42,7 @@ std::array<std::string, 16> short_driver_names(model1 &machine, const std::vecto
 }
 
 cup_lines make_cup_lines(const std::string &cup_name, int race, int races, const std::vector<std::pair<int, int>> &before,
-	const std::vector<std::pair<int, int>> &after, const std::array<std::string, 16> &names, const std::array<int, 16> *opinions,
+	const std::vector<std::pair<int, int>> &after, const std::array<std::string, MOST_CARS> &names, const std::array<int, MOST_CARS> *opinions,
 	bool press_start)
 {
 	cup_lines out;
@@ -56,8 +56,12 @@ cup_lines make_cup_lines(const std::string &cup_name, int race, int races, const
 	}
 	out.lines.push_back(title.substr(0, size_t(cup_table::WIDTH)));
 	char text[96];
-	snprintf(text, sizeof text, "%3s  %-4s %3s  %4s  %-4s  %s", "POS", "NAME", "PTS", "RACE", "MOVE", opinions ? "RELODY" : "");
-	out.lines.push_back(text);
+	size_t own = 0;   // the player's place in the cup
+	while (own < after.size() && after[own].first != 0) own++;
+	if (own < size_t(ARCADE_CARS)) {   // (the player in the top 16: the header. Else the player's line takes its row.)
+		snprintf(text, sizeof text, "%3s  %-4s %3s  %4s  %-4s  %s", "POS", "NAME", "PTS", "RACE", "MOVE", opinions ? "RELODY" : "");
+		out.lines.push_back(text);
+	}
 	const auto points_before = [&](int driver) {
 		for (const auto &[d, p] : before) if (d == driver) return p;
 		return 0;
@@ -68,7 +72,7 @@ cup_lines make_cup_lines(const std::string &cup_name, int race, int races, const
 	};
 	for (size_t i = 0; i < after.size(); i++) {
 		const auto [driver, points] = after[i];
-		if (driver < 0 || driver >= 16) continue;
+		if (driver < 0 || driver >= MOST_CARS || (i >= size_t(ARCADE_CARS) && driver != 0)) continue;
 		const int gained = points - points_before(driver);
 		const std::string got = gained > 0 ? "+" + std::to_string(gained) : "-";
 		std::string move = "-";

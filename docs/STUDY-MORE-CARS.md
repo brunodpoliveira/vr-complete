@@ -215,6 +215,35 @@ Tests (`/home/pc/vr-sets/tools/cars-step3.sh`):
 
 Open for step 4: the standings list of the race (report 7) does not show with more than 16 cars, and the cars 16 to 39 have the colours of the car whose record they take.
 
+## Step 4: our own code (2026-12-02)
+
+The project owner's word: "Yes, start step 4".
+
+- `src/games/vr/cars.h` (new): one place for the car constants (`ARCADE_CARS` 16, `MOST_CARS` 40), the record of car k, the record number of a pointer, and the count of the race now (`race_car_count`, the cell 501114).
+- The standings in the race and the battle line (`standings.*`): arrays for 40 records, and the loops go to the count of the race. The list shows the leader, the cars near the player and the last car of the race.
+- The championship (`championship.*`): a cup keeps its count of drivers (16 to 40, the Cars row at its start), and the program races that count until the cup has no race to come. The settings line has as many numbers as the cup has drivers: a line of 16 (each version before) still loads. The points stay 25 to 1 for the first ten.
+- The cup table (`cup_table.*`): the places 1 to 16, then the player's line when the player is 17th or lower. Then the header goes, so that the table keeps its 18 lines.
+- RELODY (`relody.*`): opinions for 39 drivers. The settings line keeps 15 opinions (as each version before) and grows only when a driver after the 15th has an opinion that is not 0.
+- The names: the roster in `settings.ini` keeps 15 names. A driver after the 15th takes the next name of the game's ranking table, else "#17" to "#40".
+- The C++ opponent driver (`opponent.*`), the test autopilot, the cars of the directory and their colours (`gameplay.cpp`): the record range of 40, and the loops go to the count of the race. Two places keep 16 on purpose: the observer of a linked race (a linked race has 16 cars) and the reflections, which are for the first 8 records.
+- A fault found by a cup of 40 cars: the end screen of a race (FC2346) draws the player's place in large digits from tables for the places 1 to 19. The 40th place read a pointer past them, and the tile copy (FF9436) wrote FF over the stack and the work RAM. `morecars.py` now gives that routine the arcade's "not in the race" exit for a place of 20 or more (routine `place_routine`, site FC237E). So the end screen shows no large place for the places 20 to 40.
+
+Tests (`/home/pc/vr-sets/tools/cars-step4.sh`, `cars-step4b.sh`):
+
+| Test | Result |
+| --- | --- |
+| The championship test (new checks: a cup of 40 drivers, its line, an old line of 16, the table "top 16 plus mine", the RELODY line) | Passed. |
+| The gameplay test | Passed. |
+| The drive test with the default (32 races) | The car hashes are equal to the pack without the patch in all 32 races. |
+| The lockstep test | 32 of 32 races equal to the interpreter. |
+| An Arcade Cup of 40 cars that the program races by itself (the test driver, 40000 frames) | The three races run to their end with no fault. The test driver ends each race at the time limit, 40th, with no points. The final table shows the places 1 to 16 and "40 YOU", with no header. The settings line has 40 numbers. |
+| An Arcade Cup of 16 cars, the same test | Race 1 as before: the table with its header and 16 lines. |
+
+Two findings of these tests, for later:
+
+- The memory of the program grows by about 1.1 GB at each restart between two races of a cup (`restart::game`): 1.2 GB, 2.3 GB, 3.5 GB, then 4.9 GB in the cup of 40 cars. The build of `vr-complete` without this work does the same (2.35 GB, then 3.44 GB in a cup of 16 cars, stopped by a cap of 4 GB). So it is a fault from before, not of more cars. A cup of 7 entries or the Grand Championship (15) can then use all the memory of a PC.
+- The cars 16 to 39 start 16 or 32 road points ahead of the arcade cars, so they lead the race from the start. In the cup of 40 cars, the drivers #31, #30 and #29 took the first three places. A start place behind the player, or a grid in rows, is a choice for the project owner after his drive.
+
 ## Questions for the project owner
 
 1. Do you want linked play with more than 16 cars, or only a race of one cabinet?

@@ -3,6 +3,7 @@
 #include "../../../src/games/vr/championship.h"
 #include "../../../src/games/vr/cup_table.h"
 #include "../../../src/games/vr/relody.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -40,7 +41,7 @@ int main()
 	CHECK(c.running() && c.race == 0 && c.player_rank() == 1);
 	race_result first;   // the player 3rd, driver 15 the winner, driver 14 the second
 	first.finished = true;
-	for (int k = 0; k < DRIVERS; k++) first.places[size_t(k)] = k;
+	for (int k = 0; k < ARCADE_CARS; k++) first.places[size_t(k)] = k;
 	first.places[0] = 2; first.places[15] = 0; first.places[14] = 1; first.places[2] = 15; first.places[1] = 14;
 	c.add(first);
 	CHECK(c.race == 1 && c.points[0] == 15 && c.points[15] == 25 && c.points[14] == 18 && c.points[2] == 0);
@@ -50,13 +51,13 @@ int main()
 	c.add(second);
 	CHECK(c.points[0] == 40 && c.points[15] == 43 && c.points[14] == 33 && c.player_rank() == 2);
 	const auto table = c.standings();
-	CHECK(table.size() == DRIVERS && table[0].first == 15 && table[1].first == 0 && table[2].first == 14);
+	CHECK(table.size() == ARCADE_CARS && table[0].first == 15 && table[1].first == 0 && table[2].first == 14);
 	// equal points: the better place in the last race is first
 	championship tie;
 	tie.start("PS2 Cup");
 	race_result a, b;
 	a.finished = b.finished = true;
-	for (int k = 0; k < DRIVERS; k++) a.places[size_t(k)] = b.places[size_t(k)] = k;
+	for (int k = 0; k < ARCADE_CARS; k++) a.places[size_t(k)] = b.places[size_t(k)] = k;
 	a.places[0] = 0; a.places[1] = 1; a.places[2] = 2;
 	b.places[0] = 1; b.places[1] = 0; b.places[2] = 2;
 	tie.add(a);
@@ -71,7 +72,7 @@ int main()
 	out_of_time.finished = false;
 	dnf.add(out_of_time);
 	CHECK(dnf.points[0] == 0 && dnf.points[15] == 25 && dnf.points[14] == 18 && dnf.points[3] == 15 && dnf.points[4] == 12);
-	CHECK(dnf.player_places.size() == 1 && dnf.player_places[0] == 0 && dnf.player_rank() == DRIVERS);
+	CHECK(dnf.player_places.size() == 1 && dnf.player_places[0] == 0 && dnf.player_rank() == ARCADE_CARS);
 	const championship dnf_again = championship::from_text(dnf.text());
 	CHECK(dnf_again.running() && dnf_again.player_places == dnf.player_places && dnf_again.points == dnf.points);
 	// the weather (report 2.2): a cup with no seed is dry. A cup with a seed has rain in some races, the same after the
@@ -138,13 +139,13 @@ int main()
 		cup.start("Arcade Cup");
 		race_result first;
 		first.finished = true;
-		for (int d = 0; d < DRIVERS; d++) first.places[size_t(d)] = d == 0 ? 4 : d <= 4 ? d - 1 : d;   // (driver 1 wins, the player is 5th)
+		for (int d = 0; d < ARCADE_CARS; d++) first.places[size_t(d)] = d == 0 ? 4 : d <= 4 ? d - 1 : d;   // (driver 1 wins, the player is 5th)
 		cup.add(first);
 		const auto before = cup.standings();
 		race_result second = first;
-		for (int d = 0; d < DRIVERS; d++) second.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;   // (the player wins)
+		for (int d = 0; d < ARCADE_CARS; d++) second.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;   // (the player wins)
 		cup.add(second);
-		std::array<std::string, 16> names;
+		std::array<std::string, MOST_CARS> names;
 		for (int d = 0; d < 16; d++) names[size_t(d)] = d == 0 ? "YOU" : std::string(1, char('A' + d)) + "AA";
 		relody_opinions o;
 		o.value[1] = -40;
@@ -159,6 +160,41 @@ int main()
 		CHECK(hostile);
 		const cup_lines last = make_cup_lines("Arcade Cup", 3, 3, before, cup.standings(), names, nullptr, false);
 		CHECK(last.lines[0] == "ARCADE CUP  FINAL" && last.lines[1].find("RELODY") == std::string::npos);
+	}
+	{   // more cars (docs/STUDY-MORE-CARS.md, step 4): a cup of 40 drivers, its settings line, an old line of 16, the table
+		championship big;
+		big.start("Arcade Cup", 0, 40);
+		CHECK(big.drivers == 40 && big.standings().size() == 40);
+		race_result r;
+		r.finished = true;
+		r.drivers = 40;
+		for (int d = 0; d < 40; d++) r.places[size_t(d)] = d == 0 ? 19 : d <= 19 ? d - 1 : d;   // (the player is 20th)
+		big.add(r);
+		CHECK(big.points[0] == 0 && big.points[1] == 25 && big.player_rank() == 20);
+		const championship back = championship::from_text(big.text());
+		CHECK(back.running() && back.drivers == 40 && back.text() == big.text());
+		championship small;
+		small.start("Arcade Cup");
+		CHECK(small.drivers == 16 && championship::from_text(small.text()).drivers == 16);
+		CHECK(!championship::from_text("Arcade Cup|0|" + std::string("0,0,0") + "|0,0,0|").running());   // (too few drivers)
+		std::array<std::string, MOST_CARS> names;
+		for (int d = 0; d < 40; d++) names[size_t(d)] = d == 0 ? "YOU" : "D" + std::to_string(d + 1);
+		const cup_lines t = make_cup_lines("Arcade Cup", 1, 3, {}, big.standings(), names, nullptr, false);
+		for (const auto &l : t.lines) printf("  %s\n", l.c_str());
+		// "Top 16 plus mine": the title, places 1 to 16, then the player's line; the header goes to keep 18 lines
+		CHECK(t.lines.size() == 18 && t.player_line == 17 && t.lines[17].find("YOU") != std::string::npos &&
+			t.lines[17].rfind(" 20", 0) == 0 && t.lines[1].find("POS") == std::string::npos);
+		const cup_lines top = make_cup_lines("Arcade Cup", 1, 3, {}, small.standings(), names, nullptr, false);
+		CHECK(top.lines.size() == 18 && top.lines[1].find("POS") != std::string::npos);
+		// RELODY: the settings line keeps 15 opinions, and grows only for an opinion of a driver after the 15th
+		relody_opinions o;
+		o.value[3] = 20;
+		const std::string fifteen = o.text();
+		CHECK(std::count(fifteen.begin(), fifteen.end(), ',') == 14 && relody_opinions::from_text(fifteen).value[3] == 20);
+		o.value[30] = -50;
+		const std::string thirty = o.text();
+		CHECK(std::count(thirty.begin(), thirty.end(), ',') == 29 && relody_opinions::from_text(thirty).value[30] == -50);
+		CHECK(relody_opinions::from_text("1,2,3").text() == relody_opinions{}.text());   // (too few: no opinions)
 	}
 	if (failures) return 1;
 	printf("the championship's logic and RELODY's logic: all checks passed\n");

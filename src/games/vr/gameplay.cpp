@@ -218,7 +218,7 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	// FEFB8F's distant car: the complete one-piece model, outside the arcade's cell mask.
 	// Do not admit it through the CPU's drawing loop: that changes the race's timing.
 	if (ram[0x1138] == 0x03 || ram[0x1138] == 0x14) {
-		for (uint32_t car = 0x400d00; car <= 0x403280; car += 0x280) {
+		for (uint32_t car = CAR_RECORDS; car < car_record(race_car_count(machine)); car += CAR_RECORD_BYTES) {
 			if (!(machine.read32(car) & 0x80000000) || car == machine.read32(0x501320)) continue;
 			const uint32_t cell = machine.read16(car + 0x34);
 			if (cell >= 256) {
@@ -457,7 +457,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// read on the grid, before a stop can use one. A C++ FE901E could read the pit quad of the course itself.
 		if (phase == 0x12 || (phase == 0x14 && !state->tyre_wear_checked)) {
 			const uint32_t player = machine.read32(0x501320);
-			if (player >= 0x400d00 && player <= 0x403280 && !((player - 0x400d00) % 0x280)) {
+			if (car_record_index(player) >= 0) {
 				state->no_tyre_wear = machine.read8(player + 0x1bf) == 0;
 				state->tyre_wear_checked = true;
 			}
@@ -517,8 +517,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// car of the directory that has a model for another driver, or stays the arcade's.
 		if (state->rival_cars && state->cars) {
 			const uint32_t own = machine.read32(0x501320);
-			for (uint32_t k = 0; k < 16; k++) {
-				const uint32_t record = 0x400d00 + 0x280 * k;
+			for (uint32_t k = 0; k < uint32_t(race_car_count(machine)); k++) {
+				const uint32_t record = car_record(int(k));
 				const uint32_t table = rival_table(machine, *state, k);
 				if (record == own || !table) continue;
 				for (const auto &[field, entry] : std::array<std::pair<uint32_t, uint32_t>, 5>{ {
@@ -531,7 +531,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// car's ID, its line, its handling) stay.
 		if (state->car > 0) {
 			const uint32_t player = machine.read32(0x501320);
-			if (player < 0x400d00 || player > 0x403280 || (player - 0x400d00) % 0x280) return;
+			if (car_record_index(player) < 0) return;
 			const uint32_t table = CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(state->car - 1) + 16;
 			for (const auto &[field, entry] : std::array<std::pair<uint32_t, uint32_t>, 5>{ {
 				{ 0x18, 4 }, { 0xac, 0 }, { 0xa2, 8 }, { 0xa8, 12 }, { 0xb0, 16 }
@@ -542,7 +542,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		const uint32_t color = machine.read8(0x40dca2);
 		if (!color) return;   // Preserve the original standalone red model.
 		const uint32_t player = machine.read32(0x501320);
-		if (color >= 8 || player < 0x400d00 || player > 0x403280 || (player - 0x400d00) % 0x280) {
+		if (color >= 8 || car_record_index(player) < 0) {
 			fprintf(stderr, "VR: invalid standalone livery color %u or player record %06x\n", color, player);
 			std::abort();
 		}
@@ -641,7 +641,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// A study aid (docs/ROADMAP.md, M7): VR_LOG_CAR_OBJECTS=1 prints each polygon object that a
 		// car draws, one time for each camera, to find what each entry of a model record is for.
 		static const bool log_cars = getenv("VR_LOG_CAR_OBJECTS") != nullptr;
-		if (log_cars && (phase == 0x12 || phase == 0x14) && owner >= 0x400d00 && owner < 0x400d00 + 16 * 0x280 && !((owner - 0x400d00) % 0x280)) {
+		if (log_cars && (phase == 0x12 || phase == 0x14) && car_record_index(owner) >= 0) {
 			static std::set<std::tuple<uint32_t, uint32_t, uint32_t>> seen;
 			const uint32_t car = (owner - 0x400d00) / 0x280;
 			const uint32_t view = machine.read8(0x501d02) & 3;   // (FF1482: the camera index)
@@ -653,8 +653,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		if (owner != machine.read32(0x501320)) {
 			// Another driver's car from the directory has its wheels in its own model: the
 			// arcade's wheel objects for the other cars are not drawn for it.
-			if (state->rival_cars && owner >= 0x400d00 && owner < 0x400d00 + 16 * 0x280 && !((owner - 0x400d00) % 0x280) &&
-				rival_table(machine, *state, (owner - 0x400d00) / 0x280)) {
+			if (state->rival_cars && car_record_index(owner) >= 0 && rival_table(machine, *state, uint32_t(car_record_index(owner)))) {
 				for (const uint32_t wheel : { 0x129583u, 0x129ad5u, 0x12a027u, 0x12a579u, 0x12a822u })
 					if (polygon == wheel) effect.hidden = true;
 				// The stretch goal of batch 9: each other driver's car of the directory has its own paint (rival_livery).
@@ -665,8 +664,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 					for (int scheme = 0; scheme < RIVAL_LIVERIES; scheme++) state->rival_liveries.push_back(rival_livery(palette, scheme));
 				}
 				const uint32_t own = machine.read32(0x501320);
-				const int player = own >= 0x400d00 && own < 0x400d00 + 16 * 0x280 && !((own - 0x400d00) % 0x280) ? int((own - 0x400d00) / 0x280) : -1;
-				const int scheme = rival_livery_scheme(int((owner - 0x400d00) / 0x280), player);
+				const int scheme = rival_livery_scheme(car_record_index(owner), car_record_index(own));
 				if (scheme > 0) {
 					const std::array<uint16_t, 1024> *pens = &state->rival_liveries[size_t(scheme)];
 					effect.material = [pens](uint16_t material) {

@@ -1,4 +1,5 @@
 #include "autopilot.h"
+#include "cars.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -44,7 +45,7 @@ void autopilot::tune_from_environment()
 bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 {
 	const uint32_t car = m.read32(0x501320);
-	if (car < 0x400d00 || car >= 0x400d00 + 16 * 0x280) return false;
+	if (car_record_index(car) < 0) return false;
 	if (line.empty()) {
 		const uint32_t base = m.read32(car + 0xdd), count = m.read8(car + 0xe3) | m.read8(car + 0xe4) << 8;
 		for (uint32_t k = 0; k < count && k < 2000; k++)
@@ -76,7 +77,7 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		const float h = std::atan2(next.first - here.first, next.second - here.second), fx = std::sin(h), fz = std::cos(h);
 		const int speed_now = m.read8(car + 0x14) | m.read8(car + 0x15) << 8;
 		float side = 0.0f;
-		for (uint32_t other = 0x400d00; other < 0x400d00 + 16 * 0x280; other += 0x280) {
+		for (uint32_t other = CAR_RECORDS; other < car_record(race_car_count(m)); other += CAR_RECORD_BYTES) {
 			if (other == car) continue;
 			const float ox = read_float(m, other + 0x1e) - x, oz = read_float(m, other + 0x26) - z;
 			const float ahead = ox * fx + oz * fz, lateral = ox * fz - oz * fx;

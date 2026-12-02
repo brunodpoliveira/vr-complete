@@ -45,7 +45,7 @@ float read_float(model1 &m, uint32_t a)
 uint32_t player_record(model1 &m)
 {
 	const uint32_t player = m.read32(PLAYER_POINTER);
-	return player < CARS || player >= CARS + RELODY_DRIVERS * CAR_BYTES || (player - CARS) % CAR_BYTES ? 0 : player;
+	return car_record_index(player) < 0 ? 0 : player;
 }
 }
 
@@ -107,7 +107,7 @@ std::vector<relody_event> relody_observer::frame(model1 &machine)
 	const float yaw = -float(int16_t(machine.read8(player + CAR_YAW) | machine.read8(player + CAR_YAW + 1) << 8)) * (3.14159265f / 32768.0f);
 	const float fx = std::sin(yaw), fz = std::cos(yaw);
 	int driver = 0;
-	for (int record = 0; record < RELODY_DRIVERS; record++) {
+	for (int record = 0; record < race_car_count(machine); record++) {
 		const uint32_t car = CARS + CAR_BYTES * uint32_t(record);
 		if (car == player) continue;
 		driver++;
@@ -160,7 +160,9 @@ const char *relody_opinions::word(int value)
 std::string relody_opinions::text() const
 {
 	std::ostringstream out;
-	for (int k = 1; k < RELODY_DRIVERS; k++) out << (k > 1 ? "," : "") << value[size_t(k)];
+	int last = RELODY_SAVED - 1;
+	for (int k = RELODY_SAVED; k < RELODY_DRIVERS; k++) if (value[size_t(k)]) last = k;
+	for (int k = 1; k <= last; k++) out << (k > 1 ? "," : "") << value[size_t(k)];
 	return out.str();
 }
 
@@ -175,7 +177,7 @@ relody_opinions relody_opinions::from_text(const std::string &text)
 		if (end == item.c_str() || *end || v < -100 || v > 100 || k >= RELODY_DRIVERS) return none;
 		out.value[size_t(k++)] = int(v);
 	}
-	return k == RELODY_DRIVERS ? out : none;
+	return k >= RELODY_SAVED ? out : none;   // (15 opinions or more)
 }
 
 float relody_pace(int opinion, float ahead, float lateral)
@@ -203,7 +205,7 @@ void relody_pacer::frame(model1 &machine, const relody_opinions &opinions)
 	const float yaw = -float(int16_t(machine.read8(player + CAR_YAW) | machine.read8(player + CAR_YAW + 1) << 8)) * (3.14159265f / 32768.0f);
 	const float fx = std::sin(yaw), fz = std::cos(yaw);
 	int driver = 0;
-	for (int record = 0; record < RELODY_DRIVERS; record++) {
+	for (int record = 0; record < race_car_count(machine); record++) {
 		const uint32_t car = CARS + CAR_BYTES * uint32_t(record);
 		if (car == player) continue;
 		driver++;
@@ -226,13 +228,13 @@ void relody_pacer::frame(model1 &machine, const relody_opinions &opinions)
 	if (!lines) return;
 	// The lines. Each record's own line is the one that it has when this code first sees it.
 	m_frame++;
-	for (int record = 0; record < RELODY_DRIVERS; record++) {
+	for (int record = 0; record < race_car_count(machine); record++) {
 		const uint32_t car = CARS + CAR_BYTES * uint32_t(record);
 		if (!m_own[size_t(record)].base)
 			m_own[size_t(record)] = { machine.read32(car + CAR_LINE), int(machine.read8(car + CAR_LINE_POINTS) | machine.read8(car + CAR_LINE_POINTS + 1) << 8) };
 	}
 	driver = 0;
-	for (int record = 0; record < RELODY_DRIVERS; record++) {
+	for (int record = 0; record < race_car_count(machine); record++) {
 		const uint32_t car = CARS + CAR_BYTES * uint32_t(record);
 		if (car == player) continue;
 		driver++;
@@ -248,7 +250,7 @@ void relody_pacer::frame(model1 &machine, const relody_opinions &opinions)
 			const float px = x + fx * ahead, pz = z + fz * ahead;
 			const uint32_t at = machine.read8(car + CAR_LINE_AT) | uint32_t(machine.read8(car + CAR_LINE_AT + 1)) << 8;
 			float best = opinion < 0 ? 1e30f : -1.0f;
-			for (int other = 0; other < RELODY_DRIVERS; other++) {
+			for (int other = 0; other < race_car_count(machine); other++) {
 				const line candidate = m_own[size_t(other)];
 				if (CARS + CAR_BYTES * uint32_t(other) == player || !candidate.base || at + 32 >= uint32_t(candidate.points) * 16) continue;
 				const float lx = read_float(machine, candidate.base + at + 16), lz = read_float(machine, candidate.base + at + 20);

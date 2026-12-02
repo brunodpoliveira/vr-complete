@@ -30,8 +30,7 @@ uint32_t late_brake(model1 &machine, uint32_t car, uint32_t corner, uint32_t own
 {
 	const float c = std::bit_cast<float>(corner), o = std::bit_cast<float>(own);
 	const uint32_t player = machine.read32(0x501320);
-	const auto record_of = [](uint32_t r) { return r >= 0x400d00 && r < 0x400d00 + 16 * 0x280 && (r - 0x400d00) % 0x280 == 0 ? int((r - 0x400d00) / 0x280) : -1; };
-	const int record = record_of(car), own_record = record_of(player);
+	const int record = car_record_index(car), own_record = car_record_index(player);
 	if (!(c < o) || record < 0 || own_record < 0 || record == own_record) return corner;
 	const int driver = record < own_record ? record + 1 : record;   // (the numbers of relody_pacer and the championship)
 	const auto at = [&](uint32_t r, uint32_t offset) { return std::bit_cast<float>(machine.read32(r + offset)); };

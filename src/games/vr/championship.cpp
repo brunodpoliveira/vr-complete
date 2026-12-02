@@ -10,7 +10,6 @@ namespace {
 constexpr uint32_t PHASE = 0x1138;            // in the work RAM: 0x14 the race, then 0x19 the finish or 0x15 the time's end
 constexpr uint8_t PHASE_RACE = 0x14, PHASE_FINISH = 0x19;
 constexpr uint32_t PLAYER_POINTER = 0x501320;
-constexpr uint32_t CARS = 0x400d00, CAR_BYTES = 0x280;
 constexpr uint32_t CAR_PLACE = 0x123;         // of a car record: its place in the race, 0 the first
 constexpr uint32_t LINKED = 0x40dc8c;         // not 0: a linked race
 
@@ -45,12 +44,14 @@ std::vector<cup> cups(const std::vector<std::string> &pack_courses)
 
 void championship::add(const race_result &result)
 {
-	const int own = std::clamp(result.places[0], 0, DRIVERS - 1);
-	for (int driver = 0; driver < DRIVERS; driver++) {
-		int place = std::clamp(result.places[size_t(driver)], 0, DRIVERS - 1);
+	const int own = std::clamp(result.places[0], 0, drivers - 1);
+	for (int driver = 0; driver < drivers; driver++) {
+		// (a race with fewer cars than the cup: the host races the cup's count, so only a fault gives it. No points.)
+		if (driver >= result.drivers) { last_places[size_t(driver)] = drivers - 1; continue; }
+		int place = std::clamp(result.places[size_t(driver)], 0, drivers - 1);
 		if (!result.finished) {
 			// did not finish: the player is last, and a driver that was behind them is one place better
-			if (driver == 0) { last_places[0] = DRIVERS - 1; continue; }
+			if (driver == 0) { last_places[0] = drivers - 1; continue; }
 			if (place > own) place--;
 		}
 		points[size_t(driver)] += POINTS[size_t(place)];
@@ -73,7 +74,7 @@ bool championship::rain(int number) const
 std::vector<std::pair<int, int>> championship::standings() const
 {
 	std::vector<std::pair<int, int>> out;
-	for (int driver = 0; driver < DRIVERS; driver++) out.push_back({ driver, points[size_t(driver)] });
+	for (int driver = 0; driver < drivers; driver++) out.push_back({ driver, points[size_t(driver)] });
 	std::stable_sort(out.begin(), out.end(), [this](const auto &a, const auto &b) {
 		if (a.second != b.second) return a.second > b.second;
 		return last_places[size_t(a.first)] < last_places[size_t(b.first)];
@@ -86,18 +87,19 @@ int championship::player_rank() const
 	const auto table = standings();
 	for (size_t k = 0; k < table.size(); k++)
 		if (table[k].first == 0) return int(k) + 1;
-	return DRIVERS;
+	return drivers;
 }
 
-// cup|race|points of the 16 drivers|the last race's places of the 16 drivers|the player's places
+// cup|race|points of the drivers|the last race's places of the drivers|the player's places. 16 numbers in each list for a cup
+// of 16 cars (each version before), up to 40.
 std::string championship::text() const
 {
 	if (!running()) return "";
 	std::ostringstream out;
 	out << cup << '|' << race << '|';
-	for (int k = 0; k < DRIVERS; k++) out << (k ? "," : "") << points[size_t(k)];
+	for (int k = 0; k < drivers; k++) out << (k ? "," : "") << points[size_t(k)];
 	out << '|';
-	for (int k = 0; k < DRIVERS; k++) out << (k ? "," : "") << last_places[size_t(k)];
+	for (int k = 0; k < drivers; k++) out << (k ? "," : "") << last_places[size_t(k)];
 	out << '|';
 	for (size_t k = 0; k < player_places.size(); k++) out << (k ? "," : "") << player_places[k];
 	if (weather) out << '|' << weather;   // (a sixth part: a cup of an older version has five, and dry races)
@@ -124,17 +126,20 @@ championship championship::from_text(const std::string &text)
 	championship c;
 	if ((parts.size() != 5 && parts.size() != 6) || parts[0].empty()) return c;
 	const auto race = numbers(parts[1]), points = numbers(parts[2]), last = numbers(parts[3]), places = numbers(parts[4]);
-	if (race.size() != 1 || race[0] < 0 || points.size() != DRIVERS || last.size() != DRIVERS || int(places.size()) != race[0]) return c;
+	const int count = int(points.size());
+	if (race.size() != 1 || race[0] < 0 || count < ARCADE_CARS || count > DRIVERS || int(last.size()) != count || int(places.size()) != race[0])
+		return c;
 	for (const auto *list : { &points, &last, &places })
 		if (std::find(list->begin(), list->end(), -1) != list->end()) return c;
-	for (int value : last) if (value >= DRIVERS) return c;
-	for (int value : places) if (value < 0 || value > DRIVERS) return c;   // (0: did not finish)
+	for (int value : last) if (value >= count) return c;
+	for (int value : places) if (value < 0 || value > count) return c;   // (0: did not finish)
 	if (parts.size() == 6) {
 		const auto seed = numbers(parts[5]);
 		if (seed.size() != 1 || seed[0] < 1) return c;
 		c.weather = unsigned(seed[0]);
 	}
 	c.cup = parts[0];
+	c.drivers = count;
 	c.race = race[0];
 	std::copy(points.begin(), points.end(), c.points.begin());
 	std::copy(last.begin(), last.end(), c.last_places.begin());
@@ -153,17 +158,17 @@ std::optional<race_result> race_watcher::frame(model1 &machine)
 	const uint8_t before = m_last;
 	m_last = phase;
 	if (before != PHASE_RACE || phase == PHASE_RACE || machine.read8(LINKED)) return std::nullopt;
-	const uint32_t player = machine.read32(PLAYER_POINTER);
-	if (player < CARS || player >= CARS + DRIVERS * CAR_BYTES || (player - CARS) % CAR_BYTES) return std::nullopt;
-	const int own = int((player - CARS) / CAR_BYTES);
+	const int own = car_record_index(machine.read32(PLAYER_POINTER)), count = race_car_count(machine);
+	if (own < 0 || own >= count) return std::nullopt;
 	race_result result;
 	result.finished = phase == PHASE_FINISH;
+	result.drivers = count;
 	// Driver 0 is the player's record. The other records keep their order.
 	int driver = 1;
 	std::array<bool, DRIVERS> taken{};
-	for (int record = 0; record < DRIVERS; record++) {
-		const int place = machine.read8(CARS + CAR_BYTES * uint32_t(record) + CAR_PLACE);
-		if (place >= DRIVERS || taken[size_t(place)]) return std::nullopt;   // (not a race with 16 places: no result)
+	for (int record = 0; record < count; record++) {
+		const int place = machine.read8(car_record(record) + CAR_PLACE);
+		if (place >= count || taken[size_t(place)]) return std::nullopt;   // (not a race with a place for each car: no result)
 		taken[size_t(place)] = true;
 		result.places[size_t(record == own ? 0 : driver++)] = place;
 	}

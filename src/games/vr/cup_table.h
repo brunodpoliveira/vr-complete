@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../machine/model1.h"
+#include "cars.h"
 #include "tile_patch.h"
 #include <array>
 #include <string>
@@ -8,22 +9,25 @@
 
 namespace game::vr {
 
-// The names of three letters of the 16 drivers of a race (docs/STUDY-4B.md, 1.6), by the driver numbers of the championship
-// (championship.h): 0 is the player ("YOU"), 1 to 15 the other car records in their order. The names that the player gives
-// (the setting driver_names) come first, then the names of the game's ranking table, then "#02" to "#16".
-std::array<std::string, 16> short_driver_names(model1 &machine, const std::vector<std::string> &custom);
+// The names of three letters of the drivers of a race (docs/STUDY-4B.md, 1.6), by the driver numbers of the championship
+// (championship.h): 0 is the player ("YOU"), 1 to 39 the other car records in their order. The names that the player gives
+// (the setting driver_names) come first, then the names of the game's ranking table, then "#02" to "#40".
+std::array<std::string, MOST_CARS> short_driver_names(model1 &machine, const std::vector<std::string> &custom);
 
 // The lines of the cup table: a title ("ARCADE CUP  RACE 2 OF 3", "PRESS START" at the right with `press_start`), a header,
 // and a line for each driver: the place in the cup, the name, the points, the points of this race, the change of place
 // ("^2" up, "v1" down, "-" the same), and the RELODY word when `opinions` is not null. `before` and `after` are the
-// standings of the cup (championship::standings) before and after the race. `player_line`: the player's line.
+// standings of the cup (championship::standings) before and after the race. `player_line`: the player's line. A cup of more
+// than 16 drivers shows the places 1 to 16, and the player's line after them when the player is 17th or lower. Then the
+// header goes, so that the table keeps 18 lines (docs/STUDY-MORE-CARS.md, the answer of the project owner: "Top 16 plus
+// mine").
 struct cup_lines
 {
 	std::vector<std::string> lines;
 	int player_line = -1;
 };
 cup_lines make_cup_lines(const std::string &cup_name, int race, int races, const std::vector<std::pair<int, int>> &before,
-	const std::vector<std::pair<int, int>> &after, const std::array<std::string, 16> &names, const std::array<int, 16> *opinions,
+	const std::vector<std::pair<int, int>> &after, const std::array<std::string, MOST_CARS> &names, const std::array<int, MOST_CARS> *opinions,
 	bool press_start);
 
 // The cup table after a race of a cup (report 2.4 of docs/ROADMAP.md, docs/STUDY-4B.md 2.4): on the RESULT screen of the game

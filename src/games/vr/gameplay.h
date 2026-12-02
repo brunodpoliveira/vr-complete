@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cars.h"
+
 #include "../game.h"
 #include "cup_table.h"
 #include "standings.h"
@@ -76,9 +78,8 @@ std::array<uint16_t, 1024> rival_livery(const std::array<uint16_t, 1024> &palett
 int rival_livery_scheme(int k, int player);
 // The race clock (gameplay_state::race_clock) and the laps (gameplay_state::race_laps) of the player's own race.
 void set_race_rules(model1 &machine, int clock, int laps);
-// The cars of a race of one cabinet (gameplay_state::car_count), 16 to 40. Only a pack with room for 40 cars
-// (extended/vrtools/arcade/morecars.py) reads it: has_room_for_cars says if the running set is one.
-inline constexpr int ARCADE_CARS = 16, MOST_CARS = 40;
+// The cars of a race of one cabinet (gameplay_state::car_count), 16 to 40 (ARCADE_CARS and MOST_CARS, cars.h). Only a pack
+// with room for 40 cars (extended/vrtools/arcade/morecars.py) reads it: has_room_for_cars says if the running set is one.
 void set_car_count(model1 &machine, int count);
 bool has_room_for_cars(model1 &machine);
 float lod_distance(bool enabled, uint32_t caller, float distance);

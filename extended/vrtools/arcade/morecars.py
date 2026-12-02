@@ -22,6 +22,11 @@ table: the start order loop (FE45D1) gives numbers to 16 cars only. The car setu
 1 + (n - 16) mod 15 of the course's car table for car n (its models, line and pace), and (FE8ADB) moves its start point
 16 road points ahead (32 for the cars from 31). The pass sound (FEA57C, FEA6A5) reads a table of 40 entries. The five
 tests of the bit of a car that a person drives (40D833, a 32-bit word) give "no" for the numbers 32 to 39.
+
+Step 4: the end screen of a race (FC2346) draws the player's place in large digits from tables for the places 1 to 19. A
+place of 20 or more read a pointer past them, and the tile copy (FF9436) wrote over the stack and the work RAM (found in a
+cup of 40 cars at the time limit). For such a place the routine now leaves before it draws, as the arcade does for a place
+that is not in the race.
 """
 from __future__ import annotations
 
@@ -61,6 +66,8 @@ SOUND_SITES = (0xFEA57C, 0xFEA6A5)                      # mov.h FEA7F0[PC](R0), 
 DRIVER_BITS = 0x40D833                                  # a bit for each car that a person drives
 DRIVER_SITES = (0xFE19EC, 0xFE8D48, 0xFEA949, 0xFEADE7, 0xFEAF31)     # test1 R0, 40D833[PC]
 EXTRA_SHIFT = 16                                        # the start points of cars 16 to 39: this many road points ahead
+PLACE_SITE, PLACE_SITE_BYTES = 0xFC237E, bytes.fromhex("0d2a332301" "bc2af291ed53ff")   # movz.bw 123[R19], R10; cmp.w 501114[PC], R10
+BIG_PLACES = 19                         # FC2346 draws the places 1 to 19 only (its digit tables): from place 20 it draws none
 
 
 def record_routine(base: int) -> bytes:
@@ -113,6 +120,22 @@ def driver_routine(base: int) -> bytes:
     b.emit("rsr")
     b.label("none")
     b.emit("cmp.w reg,reg", "r0", "r0")                    # Z = 1, CY = 0: as test1 of a clear bit
+    b.emit("rsr")
+    return b.bytes()
+
+
+def place_routine(base: int) -> bytes:
+    """The place of the end screen of a race (FC2346): R10 = the player's place (from 0), and the flags of the arcade's
+    `cmp.w 501114, R10`, for its `bge` that leaves the routine. A place of 20 or more leaves it too: the routine's digit
+    tables have the places 1 to 19 only, and a higher place reads a pointer past them (a crash in a cup of 40 cars)."""
+    b = Block(base)
+    b.emit("movz.bw disp[reg],reg", 0x123, "r19", "r10")
+    b.emit("cmp.w imm,reg", BIG_PLACES, "r10")
+    b.branch("blt", "drawn")
+    b.emit("cmp.w imm,reg", 0, "r10")                      # (R10 >= 19: the flags of "greater or equal")
+    b.emit("rsr")
+    b.label("drawn")
+    b.emit("cmp.w abs,reg", COUNT_CELLS[0], "r10")
     b.emit("rsr")
     return b.bytes()
 
@@ -202,7 +225,8 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
     if out.boot[COUNT_SITE - V60_BOOT:COUNT_SITE - V60_BOOT + len(COUNT_SITE_BYTES)] != COUNT_SITE_BYTES:
         raise PatchError(f"the car count's site at {COUNT_SITE:#x} is not the arcade's code")
     for at, was, name in [(ORDER_SITE, ORDER_SITE_BYTES, "start order"), (RECORD_SITE, RECORD_SITE_BYTES, "car record"),
-                          (START_SITE, START_SITE_BYTES, "start point")] + [(a, None, "pass sound") for a in SOUND_SITES] + \
+                          (START_SITE, START_SITE_BYTES, "start point"), (PLACE_SITE, PLACE_SITE_BYTES, "end place")] + \
+                         [(a, None, "pass sound") for a in SOUND_SITES] + \
                          [(a, None, "driver bit") for a in DRIVER_SITES]:
         have = out.boot[at - V60_BOOT:at - V60_BOOT + max(8, len(was or b""))]
         if was is not None and have[:len(was)] != was:
@@ -213,7 +237,8 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
             raise PatchError(f"the driver bit site at {at:#x} is not the arcade's code")
     sounds = out.boot[SOUND_TABLE - V60_BOOT:SOUND_TABLE - V60_BOOT + 2 * ARCADE_CARS]
     at_of, image = {}, b""
-    for name, make in (("count", count_routine), ("record", record_routine), ("start", start_routine), ("driver", driver_routine)):
+    for name, make in (("count", count_routine), ("record", record_routine), ("start", start_routine), ("driver", driver_routine),
+                       ("place", place_routine)):
         at_of[name] = COUNT_CODE + len(image)
         image += make(at_of[name])
     image += bytes(-len(image) % 4)
@@ -226,7 +251,8 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
     program[off:off + len(image)] = image
     object.__setattr__(out, "program", bytes(program))
     for site, was, name in ((COUNT_SITE, COUNT_SITE_BYTES, "count"), (RECORD_SITE, RECORD_SITE_BYTES, "record"),
-                            (START_SITE, START_SITE_BYTES, "start")) + tuple((a, b"\0" * 7, "driver") for a in DRIVER_SITES):
+                            (START_SITE, START_SITE_BYTES, "start"), (PLACE_SITE, PLACE_SITE_BYTES, "place")) + \
+                           tuple((a, b"\0" * 7, "driver") for a in DRIVER_SITES):
         call = Block(site)
         call.emit("jsr abs", at_of[name])
         patch_span(out, site, call.bytes(), len(was))

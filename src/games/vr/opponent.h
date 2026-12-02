@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <vector>
+#include "cars.h"
 
 class model1;
 
@@ -34,7 +35,7 @@ struct opponent_counts
 struct opponent_behaviour
 {
 	bool late_braking = false;
-	std::array<int, 16> opinions{};   // as relody_opinions::value: driver N is the Nth car record that is not the player's
+	std::array<int, MOST_CARS> opinions{};   // as relody_opinions::value: driver N is the Nth car record that is not the player's
 };
 // The host sets it on each frame of a race with RELODY (single race only). The default: no change.
 void set_opponent_behaviour(const opponent_behaviour &behaviour);
