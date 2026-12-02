@@ -37,7 +37,9 @@ public:
 	static constexpr float METRES_PER_FRAME = 1.0f / 3.6f / 64.0f;
 	static constexpr int MIN_SPEED = 20;   // km/h: under it the gap is not known
 	// The place in tile map 0: row 7, under the TIME counter (the game leaves rows 6 to 21 empty from column 18 to 48 in a race).
-	static constexpr int ROW = 7, COL = 20, WIDTH = 22;
+	// The line ends at column 40, 3 columns from the standings (column 43). In widescreen the picture joins text that is
+	// 2 columns apart or less into one group, and a group across the middle stays in the middle (model1::pin_hud_tiles).
+	static constexpr int ROW = 7, COL = 19, WIDTH = 22;
 	// The text has '^' and 'v' for the arrow. On the screen they are the arrows of the game's font (codes 1E and 1F).
 	static constexpr char UP = '^', DOWN = 'v';
 	static constexpr uint8_t UP_GLYPH = 0x1e, DOWN_GLYPH = 0x1f;
