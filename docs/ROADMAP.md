@@ -663,6 +663,7 @@ The project owner gave this list on 2026-11-30 and said: "none of that is for no
 | Championship saves | "champioship saves (points, relody, team etc stays when you choose to resume)" | The cup and its points, and the RELODY opinions, are in the settings file and stay. There are no teams and no save slots. |
 | Names for the opponents | "names for the opponents that'll appear in..." (the message ends there) | The drivers are "Driver 2" to "Driver 16". His later answer is report 7 below. |
 | On-screen timings | "on-screen timings" | The arcade lap time and total time only. See reports 7 and 7.1 below. |
+| Custom cockpits | His question of 2026-12-02: "do we have \"custom cockpits for the other cars\" as a stretch goal?" | The cockpit view of a car of the directory shows the arcade F-1 dashboard, with the body, the wheels and the damaged F-1 parts hidden (report 16). A dashboard and a hood for each car are not there. |
 
 ## The refining stage (from 2026-11-30)
 
