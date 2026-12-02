@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 
 static void local_join_screens()
 {
@@ -640,6 +641,48 @@ static void animated_scenery_settings()
 						(pending && caller == 0xff846f && pc == 0xff84a2)) ? 0x7fffffffu : 1234u));
 			}
 		}
+	}
+}
+
+// The stretch goal of batch 9 (docs/ROADMAP.md): the paint of the other drivers' cars. The palette of this test has each
+// colour of 8 levels for each channel, as xBGR555 words; the other pens are black.
+static void rival_liveries()
+{
+	constexpr std::array<int, 8> levels{ 0, 40, 72, 104, 136, 176, 216, 248 };
+	std::array<uint16_t, 1024> palette{};
+	const auto word = [](int r, int g, int b) { return uint16_t((b >> 3) << 10 | (g >> 3) << 5 | r >> 3); };
+	for (int i = 0; i < 512; i++) palette[size_t(i)] = word(levels[size_t(i & 7)], levels[size_t(i >> 3 & 7)], levels[size_t(i >> 6)]);
+	const auto pen = [&](int r, int g, int b) {
+		for (int i = 0; i < 512; i++) if (palette[size_t(i)] == word(r, g, b)) return i;
+		assert(false);
+		return 0;
+	};
+	const int red = pen(248, 0, 0), dark_red = pen(104, 0, 0), white = pen(248, 248, 248), black = pen(0, 0, 0);
+	const int grey = pen(104, 104, 104), yellow = pen(248, 248, 0), orange = pen(248, 136, 0);
+	const auto own = game::vr::rival_livery(palette, 0);
+	for (int i = 0; i < 1024; i++) assert(own[size_t(i)] == i);
+	std::set<std::pair<int, int>> seen;
+	for (int scheme = 1; scheme < game::vr::RIVAL_LIVERIES; scheme++) {
+		const auto pens = game::vr::rival_livery(palette, scheme);
+		assert(pens[size_t(red)] != red && pens[size_t(dark_red)] != dark_red);
+		for (int kept : { black, grey, yellow, orange }) assert(pens[size_t(kept)] == kept);
+		const bool white_parts = scheme == 4 || scheme == 8 || scheme == 9 || scheme == 11 || scheme == 12 || scheme == 14;
+		assert((pens[size_t(white)] != white) == white_parts);
+		assert(seen.insert({ pens[size_t(red)], pens[size_t(white)] }).second);   // (each scheme is different)
+	}
+	assert(game::vr::rival_livery(palette, 1)[size_t(red)] == pen(0, 0, 248));
+	assert(game::vr::rival_livery(palette, 1)[size_t(dark_red)] == pen(0, 0, 104));
+	assert(game::vr::rival_livery(palette, 2)[size_t(red)] == pen(248, 248, 0));
+	assert(game::vr::rival_livery(palette, 4)[size_t(red)] == white && game::vr::rival_livery(palette, 4)[size_t(white)] == red);
+	// Each record has its own scheme, and only the player's car has the car's own paint.
+	for (int player : { 0, 5, 15 }) {
+		std::set<int> schemes;
+		for (int k = 0; k < 16; k++) {
+			const int s = game::vr::rival_livery_scheme(k, player);
+			assert((s == 0) == (k == player) && s >= 0 && s < game::vr::RIVAL_LIVERIES);
+			schemes.insert(s);
+		}
+		assert(schemes.size() == 16);
 	}
 }
 
@@ -1417,6 +1460,7 @@ int main(int argc, char **argv)
 	lod_settings();
 	animated_scenery_settings();
 	car_distance();
+	rival_liveries();
 	if (argc > 2 && (std::string(argv[2]) == "--car-distance" || std::string(argv[2]) == "--car-distance-native"))
 		rom_car_distance(argv[1], std::string(argv[2]) == "--car-distance-native");
 	else if (argc > 2 && (std::string(argv[2]) == "--lod" || std::string(argv[2]) == "--lod-native"))

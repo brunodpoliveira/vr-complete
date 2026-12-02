@@ -39,6 +39,9 @@ constexpr uint32_t ARCADE_BRAKE = 0x44e38000;  // 1820.0, the arcade's brake for
 constexpr uint32_t CAR_BRAKE_LIMIT_CELL = 0x411fbc;   // the same force with a minus sign: the limit of the net force
 constexpr uint32_t CAR_WHEEL_CELL = 0x411ff0;  // the wheel table's address for the game's wheel code (cars.py, WHEEL_CELL)
 constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
+// The polygon palette in the program ROM (1024 words): the boot code copies it to the palette RAM for each course
+// (extended/vrtools/arcade/colours.py, PALETTE_ROM). The converted courses and the cars of a pack use the same palette.
+constexpr uint32_t POLYGON_PALETTE = 0x2ec980;
 
 // The model pointers for the car of the other driver in record `k` (0 to 15) when the other
 // drivers' cars are mixed: the address of five pointers in the directory, or 0 for the arcade's
@@ -604,9 +607,26 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			// Another driver's car from the directory has its wheels in its own model: the
 			// arcade's wheel objects for the other cars are not drawn for it.
 			if (state->rival_cars && owner >= 0x400d00 && owner < 0x400d00 + 16 * 0x280 && !((owner - 0x400d00) % 0x280) &&
-				rival_table(machine, *state, (owner - 0x400d00) / 0x280))
+				rival_table(machine, *state, (owner - 0x400d00) / 0x280)) {
 				for (const uint32_t wheel : { 0x129583u, 0x129ad5u, 0x12a027u, 0x12a579u, 0x12a822u })
 					if (polygon == wheel) effect.hidden = true;
+				// The stretch goal of batch 9: each other driver's car of the directory has its own paint (rival_livery).
+				// Only the drawing changes: the colour pen of each face, after the colour table. The game's data stays.
+				if (state->rival_liveries.empty()) {
+					std::array<uint16_t, 1024> palette;
+					for (uint32_t pen = 0; pen < 1024; pen++) palette[pen] = machine.read16(POLYGON_PALETTE + 2 * pen);
+					for (int scheme = 0; scheme < RIVAL_LIVERIES; scheme++) state->rival_liveries.push_back(rival_livery(palette, scheme));
+				}
+				const uint32_t own = machine.read32(0x501320);
+				const int player = own >= 0x400d00 && own < 0x400d00 + 16 * 0x280 && !((own - 0x400d00) % 0x280) ? int((own - 0x400d00) / 0x280) : -1;
+				const int scheme = rival_livery_scheme(int((owner - 0x400d00) / 0x280), player);
+				if (scheme > 0) {
+					const std::array<uint16_t, 1024> *pens = &state->rival_liveries[size_t(scheme)];
+					effect.material = [pens](uint16_t material) {
+						return material == 0xffff ? material : uint16_t((material & 0xfc00) | (*pens)[material & 0x3ff]);
+					};
+				}
+			}
 			return effect;
 		}
 		if (state->car > 0) {
@@ -792,6 +812,74 @@ float player_car_speed_share(model1 &machine)
 	memcpy(&arcade_gear, &arcade_bits, sizeof arcade_gear);
 	const float share = own_gear > 0 ? arcade_gear / own_gear : 1.0f;
 	return std::isfinite(share) ? std::clamp(share, 0.3f, 1.5f) : 1.0f;
+}
+
+// The schemes of rival_livery: the colour of the paint and the colour of the white parts, each at the full brightness of
+// the source pen (0, 0, 0: no change). The arcade gives its 15 other F-1 cars 7 schemes, two cars for each (docs/ROADMAP.md,
+// batch 9). These are 15 schemes, one for each other car. The colours are near to the arcade's own schemes (red, blue,
+// yellow, green, white, dark blue).
+namespace {
+struct livery_scheme { std::array<float, 3> paint, white; };
+constexpr std::array<livery_scheme, RIVAL_LIVERIES> LIVERY_SCHEMES{ {
+	{ { 0, 0, 0 }, { 0, 0, 0 } },              // the car's own paint
+	{ { 0, 0, 255 }, { 0, 0, 0 } },            // blue
+	{ { 255, 255, 0 }, { 0, 0, 0 } },          // yellow
+	{ { 0, 255, 0 }, { 0, 0, 0 } },            // green
+	{ { 255, 255, 255 }, { 255, 0, 0 } },      // white with red parts
+	{ { 255, 115, 0 }, { 0, 0, 0 } },          // orange
+	{ { 100, 165, 255 }, { 0, 0, 0 } },        // light blue
+	{ { 255, 90, 165 }, { 0, 0, 0 } },         // pink
+	{ { 70, 70, 70 }, { 255, 255, 0 } },       // black with yellow parts
+	{ { 0, 0, 255 }, { 255, 255, 0 } },        // blue with yellow parts
+	{ { 170, 0, 255 }, { 0, 0, 0 } },          // purple
+	{ { 255, 255, 255 }, { 0, 0, 255 } },      // white with blue parts
+	{ { 0, 255, 0 }, { 255, 255, 0 } },        // green with yellow parts
+	{ { 0, 255, 255 }, { 0, 0, 0 } },          // cyan
+	{ { 255, 255, 255 }, { 0, 200, 0 } },      // white with green parts
+	{ { 0, 0, 110 }, { 0, 0, 0 } },            // dark blue
+} };
+}
+
+std::array<uint16_t, 1024> rival_livery(const std::array<uint16_t, 1024> &palette, int scheme)
+{
+	std::array<uint16_t, 1024> out;
+	for (int pen = 0; pen < 1024; pen++) out[size_t(pen)] = uint16_t(pen);
+	if (scheme <= 0 || scheme >= RIVAL_LIVERIES) return out;
+	const auto rgb = [&](int pen) {
+		const uint16_t w = palette[size_t(pen)];
+		return std::array<float, 3>{ float((w & 31) << 3), float((w >> 5 & 31) << 3), float((w >> 10 & 31) << 3) };
+	};
+	const auto nearest = [&](const std::array<float, 3> &want) {
+		int best = 0;
+		float best_distance = 1e30f;
+		for (int pen = 0; pen < 1024; pen++) {
+			const auto c = rgb(pen);
+			const float d = (c[0] - want[0]) * (c[0] - want[0]) + (c[1] - want[1]) * (c[1] - want[1]) + (c[2] - want[2]) * (c[2] - want[2]);
+			if (d < best_distance) best_distance = d, best = pen;
+		}
+		return uint16_t(best);
+	};
+	const livery_scheme &s = LIVERY_SCHEMES[size_t(scheme)];
+	for (int pen = 0; pen < 1024; pen++) {
+		const auto c = rgb(pen);
+		const float high = std::max({ c[0], c[1], c[2] }), low = std::min({ c[0], c[1], c[2] });
+		const float value = high / 248.0f, saturation = high > 0 ? (high - low) / high : 0.0f;
+		// The paint: a red (the hue at most about 25 degrees from red) that is not near to black. The cars of the directory
+		// are red (the PS2, Saturn and 32X cars), some with yellow or white parts.
+		const bool red = saturation >= 0.5f && value >= 0.1f && c[0] == high && std::max(c[1], c[2]) - low <= 0.45f * (high - low);
+		const bool white = saturation < 0.12f && value >= 0.8f;
+		const std::array<float, 3> &target = red ? s.paint : s.white;
+		if ((!red && !white) || (target[0] == 0 && target[1] == 0 && target[2] == 0)) continue;
+		out[size_t(pen)] = nearest({ target[0] * value, target[1] * value, target[2] * value });
+	}
+	return out;
+}
+
+int rival_livery_scheme(int k, int player)
+{
+	if (k == player) return 0;
+	// (the player's car has the car's own paint: the car in record 0 takes the scheme of the player's record)
+	return k == 0 && player > 0 && player < RIVAL_LIVERIES ? player : k & (RIVAL_LIVERIES - 1);
 }
 
 void set_race_rules(model1 &machine, int clock, int laps)
