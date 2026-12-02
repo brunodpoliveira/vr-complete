@@ -142,6 +142,9 @@ Z_MODE_MAX = 2 << 10           # flag bits 10-11 = 2: the polygon sorts at the F
                                # ground polygons carry it (Big Forest: 0x1a01 / 0x1801 on 13 500 of 25 000 records) and the
                                # cars sort at their nearest (0x5601, z mode 1); with z mode 0 ("keep the old z") our ground
                                # sorted in front of the car and hid it for whole stretches (Phase 14 recon)
+Z_MODE_NEAR = 1 << 10          # flag bits 10-11 = 1: the polygon sorts at the NEAREST of its four depths, as the arcade's
+                               # cars (0x5601). A car of the directory needs it (docs/ROADMAP.md, report 4): with Z_MODE_MAX a
+                               # large wheel cover sorted at its far end, and the wheel objects painted over it.
 
 
 def _key(pt: Point) -> tuple[float, float, float]:
@@ -207,14 +210,16 @@ def _chains(run: list[Quad]) -> list[list[tuple[tuple[Point, Point, Point, Point
     return out
 
 
-def encode_object(quads: list[Quad], tex_start: int, no_cull: bool = False, max_records: int = MAX_RECORDS) -> tuple[bytes, ObjectLayout]:
+def encode_object(quads: list[Quad], tex_start: int, no_cull: bool = False, max_records: int = MAX_RECORDS,
+                  z_mode: int = Z_MODE_MAX) -> tuple[bytes, ObjectLayout]:
     """Quads (with non-decreasing tex_adr starting at tex_start) -> polygon-ROM object bytes.
 
     A chain starts with a link-0 record setting the 'old' points (quad.p[1], quad.p[0]) and a record (quad.p[2],
     quad.p[3]) that draws (old_p1, old_p0, p0, p1) = the quad; each following quad of the same tex sharing an edge
     with the polygon just drawn costs one record (`_chains`; Phase 18). Quads of one tex may be reordered and their
     corners rotated (cyclic order kept). The advance flag (0x1000) goes on the first record of the first chain of a
-    tex one more than the previous."""
+    tex one more than the previous. `z_mode` is the sort mode of each record (Z_MODE_MAX for the ground, Z_MODE_NEAR for
+    a car)."""
     if not quads:
         raise ConvertError("no quads")
     if quads[0].tex_adr != tex_start:
@@ -233,13 +238,13 @@ def encode_object(quads: list[Quad], tex_start: int, no_cull: bool = False, max_
     out = struct.pack("<6f", *quads[0].p[1], *quads[0].p[0])
     records = 0
     tex = tex_start
-    draw = 0x1 | Z_MODE_MAX | (0x4000 if no_cull else 0)
+    draw = 0x1 | z_mode | (0x4000 if no_cull else 0)
     for run in runs:
         advance = 0x1000 if run[0].tex_adr == tex + 1 else 0
         tex = run[0].tex_adr
         for chain in _chains(run):
             d0, _, q0 = chain[0]
-            out += _pack_record(0x1 | Z_MODE_MAX | advance, q0.normal, d0[1], d0[0])
+            out += _pack_record(0x1 | z_mode | advance, q0.normal, d0[1], d0[0])
             advance = 0
             for d, link, qd in chain:
                 out += _pack_record((draw & ~0x4000 if qd.one_sided else draw) | (link << 8), qd.normal, d[2], d[3])
