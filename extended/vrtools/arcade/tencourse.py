@@ -1365,7 +1365,7 @@ def install_reverse(rs: RomSet, entry: CourseEntry10, rev: Reversed, at: int, ra
 def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converted | None = None,
                    panels: bool = True, reverse: bool = True, crew: bool = True, originals_reverse: bool = True,
                    weather: bool = True, weather_tunes=None, menu: int | None = None, magic: bytes | None = None,
-                   reserve_weather: bool = False, original_pits: dict | None = None) -> RomSet:
+                   reserve_weather: bool = False, original_pits: dict | None = None, pit_sign: bool = False) -> RomSet:
     """The directory for the three originals followed by `converted` (in order); remaining entries up to ten
     repeat `placeholder` (or the last converted course) under the remaining Saturn names. With `panels`, every
     non-original entry gets a generated select panel (its course outline and name on the host's frame). With `reverse`
@@ -1389,7 +1389,8 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     the storm's bank-0 and program-ROM blocks kept out of the panels' and the pictures' reach (they are placed before it).
     vr-complete (report 12 of docs/ROADMAP.md): `original_pits`, {original's menu entry: (pit quad, box)} for an original that
     has a pit stop in the set and not in the arcade game (`baypit.install` puts Bay Bridge's quads in place); its reverse race
-    has none."""
+    has none. vr-complete (report 26): `pit_sign`, Bay Bridge's pit gets a sign (`baypitsign.install`), through a spawn list of
+    its own for the normal race."""
     from dataclasses import replace
     entries = [c.entry for c in converted]
     outlines = [c.centreline for c in converted]
@@ -1445,6 +1446,10 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
                                                 annex["race"] + RACE_BLOB_BYTES * i, min_run=ORIGINAL_MIN_RUN, avoid=taken())
     if firsts:                                                      # Phase 33 (C3, C4): START reads from behind, no arrow boards
         originals = install_reverse_spawn_lists(out, originals)
+    if pit_sign:                                                    # vr-complete (report 26): after the reverse lists (their room's top
+        from vrtools.arcade import baypit, baypitsign               # holds the sign's colour words)
+        k = baypit.BAY_BRIDGE
+        originals[k] = replace(originals[k], spawn_table=baypitsign.install(out, ORIGINALS[k].spawn_table))
     lay = directory_layout()
     check_backdrop_markers(out.data, backdrop_headers(entries) + [(o.reverse.entry.bank, o.reverse.entry.header_base)
                                                                   for o in originals if o.reverse is not None])

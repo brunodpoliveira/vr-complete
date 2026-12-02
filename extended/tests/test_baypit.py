@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from vrtools import custom
-from vrtools.arcade import baypit, pack
+from vrtools.arcade import baypit, baypitsign, pack
 from vrtools.arcade.course import collision_map, course_table, segments
 from vrtools.arcade.patch import PatchError
 from vrtools.arcade.romset import RomSet
@@ -75,3 +75,25 @@ def test_the_sample_track_with_a_pit_lane(tmp_path):
     ini.write_text(ini.read_text().replace(" left", " right"))
     with pytest.raises(custom.CustomError, match="no pit lane"):
         custom.course_source(tmp_path / "pit")
+
+
+def test_the_pit_sign_stands_before_the_pit_in_a_spawn_list_of_its_own(romset_zip):
+    """Report 26: the sign's object, its colour words and Bay Bridge's new spawn list (the game's entities, then the sign)."""
+    import struct
+    from vrtools.arcade.colours import colour_table
+    from vrtools.arcade.polyrom import decode_object, quads
+    from vrtools.arcade.spawn import decode_spawn_list
+    from vrtools.arcade.tencourse import ORIGINALS
+    rs = RomSet.from_zip(romset_zip).with_room(program=True)
+    game = decode_spawn_list(rs, ORIGINALS[baypit.BAY_BRIDGE].spawn_table)
+    table = baypitsign.install(rs, ORIGINALS[baypit.BAY_BRIDGE].spawn_table)
+    assert baypitsign.check(rs, table) == []
+    ents = decode_spawn_list(rs, table)
+    assert ents[:-1] == game and ents[-1].handler == baypitsign.LAMP
+    assert decode_spawn_list(rs, ORIGINALS[baypit.BAY_BRIDGE].spawn_table) == game          # the game's list stays
+    word, tex, size, _ = struct.unpack("<4I", rs.read_v60(baypitsign.BLOCK[0], 16))
+    words = [colour_table(rs).entry(q.tex_adr) for q in quads(decode_object(rs.polygons, word, size), tex)]
+    assert set(words) == {baypitsign.WHITE, baypitsign.RED, baypitsign.GREY}
+    assert ents[-1].z < min(c[2] for i in baypit.PAIR for c in baypit.pit_quads(decode_collision(rs, baypit.BAY_BRIDGE))[i].corners)
+    with pytest.raises(PatchError):                                                       # one sign: its block is written
+        baypitsign.install(rs, ORIGINALS[baypit.BAY_BRIDGE].spawn_table)

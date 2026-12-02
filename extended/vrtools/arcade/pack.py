@@ -408,7 +408,8 @@ def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None):
         rs, quad, box = baypit.install(rs)
         pits[baypit.BAY_BRIDGE] = (quad, box)
     return T.ten_course_set(rs, converted, weather=weather, weather_tunes=pack_tunes(pack, tunes), menu=pack.menu,
-                            magic=pack.magic, reserve_weather=pack.reserve_weather, original_pits=pits)
+                            magic=pack.magic, reserve_weather=pack.reserve_weather, original_pits=pits,
+                            pit_sign=pack.bay_bridge_pit)   # (report 26: the pit's sign, with the pit)
 
 
 PS2_EXECUTABLE = "SLPM_624.43"      # Sega Ages 2500 Vol. 8: Virtua Racing FlatOut (Japan): the one release this build reads

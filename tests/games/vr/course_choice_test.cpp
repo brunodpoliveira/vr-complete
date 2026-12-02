@@ -196,10 +196,16 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		}
 		// VR_SHOT_AFTER=N with VR_DUMP_DIR (the study of the finish scene, batch 4b): after the race, the drawn picture each
 		// N frames, as shot-FRAME-PHASE.ppm
-		// VR_SHOT_RACE=N: the same picture at race frame N
+		// VR_SHOT_RACE=N[,N...]: the same picture at each of these race frames
 		const char *after = getenv("VR_SHOT_AFTER"), *at = getenv("VR_SHOT_RACE");
+		const auto shot_now = [&] {
+			for (const char *c = at; c && *c; c = strchr(c, ',') ? strchr(c, ',') + 1 : "")
+				if (atoi(c) == racing) return true;
+			return false;
+		};
+		static int shot_racing = -1;   // (one picture for each race frame)
 		if (getenv("VR_DUMP_DIR") && ((after && racing > 600 && phase != 0x14 && frame % std::max(1, atoi(after)) == 0) ||
-			(at && phase == 0x14 && racing == atoi(at)))) {
+			(at && phase == 0x14 && racing != shot_racing && shot_now() && (shot_racing = racing) >= 0))) {
 			const bitmap_rgb32 &b = m.frame();
 			char name[64];
 			snprintf(name, sizeof name, "/shot-%05d-%02x.ppm", frame, phase);
@@ -475,7 +481,15 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 						number(record + 0x1e), number(record + 0x22), number(record + 0x26), number(record + 0x5e), number(record + 0x67)),
 					[&] { if (!getenv("VR_LOG_BOARD_BYTES")) return; fprintf(stderr, "  bytes"); for (uint32_t i = 0; i < 0x80; i += 4) fprintf(stderr, " %08x", m.read32(record + i)); fprintf(stderr, "\n"); }();
 		}
-		if (ram_dump && m.work_ram()[0x1138] == 0x14 && racing % 20 == 0 && racing >= 200 && racing < 1000) {
+		// (VR_RAM_DUMP_AT=N[,N...]: only at these race frames, report 26)
+		static const char *dump_at = getenv("VR_RAM_DUMP_AT");
+		const auto dump_now = [&] {
+			if (!dump_at) return racing % 20 == 0 && racing >= 200 && racing < 1000;
+			for (const char *c = dump_at; *c; c = strchr(c, ',') ? strchr(c, ',') + 1 : "") if (atoi(c) == racing) return true;
+			return false;
+		};
+		static int dumped = -1;
+		if (ram_dump && m.work_ram()[0x1138] == 0x14 && racing != dumped && dump_now() && (dumped = racing) >= 0) {
 			// VR_RAM_DUMP=folder (a study): the work RAM and the battery RAM on each 20th race frame from 200 to 980
 			const std::string path = std::string(ram_dump) + "/ram-" + std::to_string(racing) + ".bin";
 			if (FILE *f = fopen(path.c_str(), "wb")) {
