@@ -936,12 +936,22 @@ void keep_disc(const std::string &data, const std::string &name, const std::stri
 // from it for the unified pack. Empty: the folder has none.
 constexpr unsigned long DELUXE_ROM_CRC = 0x0908E888;       // Japan
 constexpr unsigned long DELUXE_ROM_CRC_USA = 0x7896B62E;
-std::string deluxe_rom(const std::string &roms)
+// The state of the 32X ROM in the ROM folder (issue 2 on GitHub: a player did not know where the program takes it from):
+// `path` the file that the builder gets (empty: none), `version` "Japan" or "USA", `unknown` a .32x file of 3 MB that is
+// not a known version (empty: none).
+struct deluxe_found { std::string path, version, unknown; };
+inline unsigned long file_crc(const std::filesystem::path &file, size_t size)
+{
+	std::ifstream in(file, std::ios::binary);
+	std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	return bytes.size() == size ? crc32(0L, bytes.data(), uInt(bytes.size())) : 0;
+}
+deluxe_found find_deluxe(const std::string &roms)
 {
 	namespace fs = std::filesystem;
 	std::error_code ec;
-	if (roms.empty()) return "";
-	std::string usa;
+	deluxe_found out, usa;
+	if (roms.empty()) return out;
 	for (const fs::directory_entry &e : fs::directory_iterator(roms, ec)) {
 		std::string ext = e.path().extension().string();
 		for (char &c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
@@ -949,16 +959,35 @@ std::string deluxe_rom(const std::string &roms)
 		// Only the ROMs that the builder's reader knows (extended/vrtools/deluxe32x.py, ROM_CRCS: Japan and USA). With
 		// the two ROMs in one folder the order of the files must not decide: the Japan ROM goes first, because the 32X
 		// courses were tuned on it.
-		std::ifstream in(e.path(), std::ios::binary);
-		std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		const unsigned long crc = bytes.size() == 0x300000 ? crc32(0L, bytes.data(), uInt(bytes.size())) : 0;
-		if (crc == DELUXE_ROM_CRC) return e.path().string();
-		if (crc == DELUXE_ROM_CRC_USA) { usa = e.path().string(); continue; }
+		const unsigned long crc = file_crc(e.path(), 0x300000);
+		if (crc == DELUXE_ROM_CRC) return { e.path().string(), "Japan", "" };
+		if (crc == DELUXE_ROM_CRC_USA) { usa = { e.path().string(), "USA", "" }; continue; }
+		if (out.unknown.empty()) out.unknown = e.path().filename().string();
 		static bool told = false;
 		if (!told) fprintf(stderr, "the 32X ROM %s is not a known version (Japan or USA): not used\n", e.path().string().c_str());
 		told = true;
 	}
-	return usa;
+	if (!usa.path.empty()) usa.unknown = out.unknown;
+	return usa.path.empty() ? out : usa;
+}
+std::string deluxe_rom(const std::string &roms) { return find_deluxe(roms).path; }
+
+// Copies the 32X ROM that the player chose into the ROM folder. Empty: done, else what is wrong, for the player.
+std::string add_deluxe_rom(const std::string &file, const std::string &roms)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	if (roms.empty()) return "The ROM folder is not known.";
+	if (!fs::is_regular_file(file, ec) || fs::file_size(file, ec) != 0x300000)
+		return "Not the 32X ROM: choose the .32x file of 3 MB, not a .zip.";
+	const unsigned long crc = file_crc(file, 0x300000);
+	if (crc != DELUXE_ROM_CRC && crc != DELUXE_ROM_CRC_USA)
+		return "Not a known 32X ROM: choose the Japan or the USA ROM.";
+	const fs::path to = fs::path(roms) / fs::path(file).filename();
+	if (fs::equivalent(file, to, ec)) return "";
+	fs::create_directories(roms, ec);
+	fs::copy_file(file, to, fs::copy_options::overwrite_existing, ec);
+	return ec ? "The program could not copy the file to " + roms + ": " + ec.message() : "";
 }
 
 // True when the unified pack can be built now and is missing, older than one of the two packs, from an older version of
@@ -1052,6 +1081,9 @@ inline constexpr pack_info PACKS[] = {
 	{ "ps2", "PS2 courses", "Choose the .cue, .bin or .iso file of your PS2 disc Virtua Racing FlatOut (Sega Ages 2500 Vol. 8, the Japanese release).",
 	  "PS2 disc (cue, bin, iso)", "cue;bin;iso" },
 };
+// The file picker of the 32X ROM (issue 2): the same dialog as the discs'.
+inline constexpr pack_info DELUXE_PICK{ "deluxe", "32X ROM",
+	"Choose the .32x file of the 32X ROM Virtua Racing Deluxe (Japan or USA, 3 MB).", "32X ROM (32x)", "32x" };
 inline const pack_info *find_pack(const std::string &name)
 {
 	for (const pack_info &p : PACKS) if (name == p.name) return &p;
@@ -1330,6 +1362,25 @@ void ask_first_discs()
 		const std::string disc = pick_disc(pack, nullptr);
 		if (!disc.empty()) session.first_discs.push_back({ pack.name, disc });
 	}
+	// The 32X ROM (issue 2 on GitHub): the program finds it in the ROM folder, and the first start says so and offers to copy
+	// it there.
+	if (!find_deluxe(session.roms).path.empty()) return;
+	const std::string text = std::string("Do you have the 32X ROM of Virtua Racing Deluxe?\n\n") + DELUXE_PICK.disc_help +
+		"\n\nIt adds the courses Highland and Sand Park and two cars to the list of all courses, which also needs the Saturn and "
+		"PS2 discs. The program copies the file into your ROM folder:\n" + session.roms +
+		"\n\nYou can also add it later: Menu > Courses, or put the .32x file in that folder.";
+	const SDL_MessageBoxButtonData buttons[] = {
+		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
+		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose the file" },
+	};
+	const SDL_MessageBoxData box{ SDL_MESSAGEBOX_INFORMATION, nullptr, "Virtua Racing: more courses", text.c_str(), 2, buttons, nullptr };
+	int button = 0;
+	if (!SDL_ShowMessageBox(&box, &button) || button != 1) return;
+	const std::string file = pick_disc(DELUXE_PICK, nullptr);
+	if (file.empty()) return;
+	const std::string error = add_deluxe_rom(file, session.roms);
+	fprintf(stderr, "the 32X ROM %s: %s\n", file.c_str(), error.empty() ? "copied to the ROM folder" : error.c_str());
+	if (!error.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Virtua Racing: the 32X ROM", error.c_str(), nullptr);
 }
 
 // Starts the program again (another pack chosen): the same command line, this run's settings saved first.
@@ -3289,6 +3340,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		return page;
 	};
 	// Menu > Courses (docs/ROADMAP.md, M2): which pack the game starts with, and the discs to add.
+	std::string deluxe_error;   // (issue 2: what was wrong with the 32X ROM that the player chose last)
 	auto courses_page = [&] {
 		menu_page page{"Courses", "Courses from your own Saturn and PS2 discs are built one time and kept.", {}};
 		menu_item set{"Course set",
@@ -3425,6 +3477,32 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					"Add the Saturn and the PS2 courses for their courses and cars.");
 			}};
 		page.items.push_back(std::move(modes));
+		// The 32X ROM (issue 2 on GitHub): what the program found in the ROM folder, and Enter to choose the file
+		menu_item deluxe{"32X ROM",
+			"The 32X ROM Virtua Racing Deluxe (Japan or USA, a .32x file of 3 MB) adds Highland, Sand Park and two cars to the "
+			"list of all courses. The program takes it from your ROM folder: " + course_packs::session.roms +
+			". Enter chooses the file and copies it there. The list of all courses is then built again.",
+			[&]() -> std::string {
+				const auto found = course_packs::find_deluxe(course_packs::session.roms);
+				if (!found.path.empty()) return "Found (" + found.version + ")";
+				if (!found.unknown.empty()) return "Not a known version: " + found.unknown;
+				return "Not in the ROM folder";
+			},
+			{},
+			[&] {
+				const std::string file = course_packs::pick_disc(course_packs::DELUXE_PICK, nullptr);
+				if (file.empty()) return;
+				const std::string error = course_packs::add_deluxe_rom(file, course_packs::session.roms);
+				fprintf(stderr, "the 32X ROM %s: %s\n", file.c_str(), error.empty() ? "copied to the ROM folder" : error.c_str());
+				deluxe_error = error;   // (shown under the row at once: a notice waits until the menu closes)
+				join_overlay.refresh();
+				if (!error.empty()) return;
+				join_overlay.toast("The 32X ROM is in your ROM folder. The list of all courses is built again when the Saturn "
+					"and PS2 courses are there.", 12);
+				queue_unified();
+			}};
+		deluxe.below = [&] { return deluxe_error; };
+		page.items.push_back(std::move(deluxe));
 		page.items.push_back(back_item());
 		return page;
 	};
