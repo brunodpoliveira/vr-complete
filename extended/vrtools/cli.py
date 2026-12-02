@@ -24,7 +24,8 @@ from vrtools import config
 from vrtools.arcade.directory import decode_directory
 from vrtools.arcade.patch import PatchError
 from vrtools.arcade.romset import EXPECTED, OTHER_FILES, RomSet, RomSetError
-from vrtools.arcade.tencourse import COURSES, CoursePlan, build_all, poly_budget, report_lines, ten_course_set, tgp_budget
+from vrtools.arcade.tencourse import (BACKDROP_FOLDER, COURSES, CoursePlan, build_all, poly_budget, report_lines, ten_course_set, tgp_budget,
+                                      write_backdrops)
 
 EXTRA_ZIPS = ("model1io.zip", "m1comm.zip")          # MAME loads them beside vr.zip; the build only copies them
 TUNE_KEYS = {"laps": int, "time_factor": float, "pace": float}   # the playtest knobs of a CoursePlan (spec decision 11)
@@ -205,7 +206,9 @@ def build(roms: Path, saturn: Path, out: Path, tune: dict[str, dict[str, float |
     for name in EXTRA_ZIPS:
         if (roms / name).is_file():
             shutil.copy(roms / name, out / name)
+    pictures = write_backdrops(out, converted)                    # vr-complete (report 20)
     lines = report_lines(before, tgp_budget(patched), converted, plans, poly_left=poly_budget(patched), directory=decode_directory(patched))
+    lines.append(backdrop_line(pictures))
     rc = 0
     if smoke:
         ok, line = run_smoke(out, seconds=seconds)
@@ -315,10 +318,16 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                  f"tag {plan.magic.rstrip(bytes(1)).decode('ascii')!r}"] + report_lines(before, tgp_budget(patched), converted, list(plan.slots), poly_left=poly_budget(patched),
                                                 directory=decode_directory(patched))
         lines += car_lines
+        lines.append(backdrop_line(write_backdrops(out, converted)))   # vr-complete (report 20)
         lines.append(run_line(out, name))
         (out / "build-report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
         print("\n".join(lines))
         return 0
+
+
+def backdrop_line(count: int) -> str:
+    """vr-complete (report 20): the report's line on the band pictures (`tencourse.write_backdrops`)."""
+    return f"backdrop pictures: {count} in {BACKDROP_FOLDER}/ (the runtime draws them in place of the tiles)"
 
 
 def run_line(out: Path, pack: str = "saturn") -> str:

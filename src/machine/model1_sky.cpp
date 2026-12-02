@@ -66,33 +66,146 @@ void model1::init_skies()
 				if (rd32(blk + 4) < 1) continue;
 				for (int x = 0; x < 32; x++) a.entries[size_t(b) * 32 + x] = rd16(blk + 12 + 2 * x);
 			}
-		// a panorama may repeat (the desert's two halves are the same): placed within one repeat
-		a.period = 256;
-		while (a.period > 8) {
-			const int half = a.period / 2;
-			bool same = true;
-			for (int y = 0; y < a.rows && same; y++)
-				for (int x = 0; x < 256 && same; x++)
-					same = a.entries[size_t(y) * 256 + x] == a.entries[size_t(y) * 256 + (x + half) % 256];
-			if (!same) break;
-			a.period = half;
-		}
-		// the columns that occur once in a repeat: those place the panorama unambiguously
-		std::unordered_map<uint64_t, int> count;
-		for (int p = 0; p < a.period; p++) count[column_hash(&a.entries[p], 256, a.rows)]++;
-		for (int p = 0; p < a.period; p++) {
-			uint64_t hsh = column_hash(&a.entries[p], 256, a.rows);
-			if (count[hsh] == 1) a.unique[hsh] = p;
-		}
-		// the palette lines and tiles it uses, to notice when its colours or pictures change
-		for (uint16_t e : a.entries) {
-			const int line = (e >> 7) & 0xff;
-			if (std::find(a.lines.begin(), a.lines.end(), line) == a.lines.end()) a.lines.push_back(line);
-			const uint32_t code = m_tiles.tile_code(e);
-			if (std::find(a.codes.begin(), a.codes.end(), code) == a.codes.end()) a.codes.push_back(code);
-		}
+		finish_sky(a);
 		m_skies.push_back(std::move(a));
 	}
+}
+
+// A record's panorama, read: where it repeats, its columns that place it, and the palette lines
+// and tiles it uses.
+void model1::finish_sky(sky_art &a)
+{
+	// a panorama may repeat (the desert's two halves are the same): placed within one repeat
+	a.period = 256;
+	while (a.period > 8) {
+		const int half = a.period / 2;
+		bool same = true;
+		for (int y = 0; y < a.rows && same; y++)
+			for (int x = 0; x < 256 && same; x++)
+				same = a.entries[size_t(y) * 256 + x] == a.entries[size_t(y) * 256 + (x + half) % 256];
+		if (!same) break;
+		a.period = half;
+	}
+	// the columns that occur once in a repeat: those place the panorama unambiguously
+	std::unordered_map<uint64_t, int> count;
+	for (int p = 0; p < a.period; p++) count[column_hash(&a.entries[p], 256, a.rows)]++;
+	for (int p = 0; p < a.period; p++) {
+		uint64_t hsh = column_hash(&a.entries[p], 256, a.rows);
+		if (count[hsh] == 1) a.unique[hsh] = p;
+	}
+	// the palette lines and tiles it uses, to notice when its colours or pictures change
+	for (uint16_t e : a.entries) {
+		const int line = (e >> 7) & 0xff;
+		if (std::find(a.lines.begin(), a.lines.end(), line) == a.lines.end()) a.lines.push_back(line);
+		const uint32_t code = m_tiles.tile_code(e);
+		if (std::find(a.codes.begin(), a.codes.end(), code) == a.codes.end()) a.codes.push_back(code);
+	}
+}
+
+bool model1::add_sky(const std::string &name, std::vector<uint16_t> entries, int rows, int ref_line, std::vector<uint32_t> ref,
+					 std::vector<uint32_t> px, int w, int h)
+{
+	init_skies();
+	if (rows <= 0 || rows > 48 || entries.size() != size_t(256) * rows || w <= 0 || h <= 0 || px.size() < size_t(w) * h) return false;
+	for (const sky_art &have : m_skies) if (have.name == name) return false;
+	sky_art a;
+	a.name = name;
+	a.rows = rows;
+	a.entries = std::move(entries);
+	finish_sky(a);
+	if (a.unique.size() < 2) return false;           // nothing on it tells where it is (a plain gradient): its tiles are drawn
+	a.base_px = px;
+	a.px = std::move(px);
+	a.w = w;
+	a.h = h;
+	a.original = false;
+	a.identity = false;
+	a.ref_line = ref_line;
+	a.ref = std::move(ref);
+	// (the art is kept by pointer: none is held yet before the first frame, and none may stay after the vector grows)
+	if (m_sky_job.valid()) m_sky_job.wait();
+	m_sky_now = m_sky_last = nullptr;
+	m_sky_scaled_for = m_sky_job_for = nullptr;
+	m_sky_edges_art = nullptr;
+	m_skies.push_back(std::move(a));
+	return true;
+}
+
+// add_sky's picture in the game's colours of now. With the palette it goes with, the picture as it
+// is. With another (the rain's grey, a fade), once that palette has held still for a few frames
+// (the tiles are drawn meanwhile), the picture through the one colour change (3 x 3 and an offset)
+// that maps its palette onto the game's best: least squares over the colours the panorama uses.
+// The rain's grey of a sky is such a change (extended/vrtools/arcade/weather/rain.py, grey_sky).
+bool model1::tint_sky(sky_art &a)
+{
+	uint64_t sig = 1469598103934665603ull;
+	for (int line : a.lines)
+		for (int i = 0; i < 16; i++) sig = (sig ^ m_pens[(line * 16 + i) & 0x1fff]) * 1099511628211ull;
+	if (sig == a.pen_sig && !a.px.empty()) return true;
+	if (m_redrawing) return false;                   // drawing a shown picture again: as it was
+	if (sig != a.pending_sig) { a.pending_sig = sig; a.pending_count = 0; }
+	if (++a.pending_count < 6) return false;
+	double ata[3][4][4] = {}, atb[3][4] = {};
+	bool same = true;
+	int n = 0;
+	for (int line : a.lines) {
+		const int k = line - a.ref_line;
+		if (k < 0 || size_t(k + 1) * 16 > a.ref.size()) continue;
+		for (int i = 1; i < 16; i++) {
+			const uint32_t r = a.ref[size_t(k) * 16 + i] & 0xffffff, g = uint32_t(m_pens[(line * 16 + i) & 0x1fff]) & 0xffffff;
+			same &= r == g;
+			const double x[4] = { double(r >> 16 & 0xff), double(r >> 8 & 0xff), double(r & 0xff), 1.0 };
+			const double y[3] = { double(g >> 16 & 0xff), double(g >> 8 & 0xff), double(g & 0xff) };
+			for (int c = 0; c < 3; c++)
+				for (int u = 0; u < 4; u++) {
+					atb[c][u] += x[u] * y[c];
+					for (int v = 0; v < 4; v++) ata[c][u][v] += x[u] * x[v];
+				}
+			n++;
+		}
+	}
+	if (same || n == 0) a.px = a.base_px;
+	else {
+		// each channel: (AᵀA + λI) m = Aᵀb + λ m0, m0 the channel itself (a few colours alone do not tie the change down)
+		double m[3][4];
+		const double lambda = 1e-3 * n * 255.0 * 255.0;
+		for (int c = 0; c < 3; c++) {
+			double e[4][5];
+			for (int u = 0; u < 4; u++) {
+				for (int v = 0; v < 4; v++) e[u][v] = ata[c][u][v] + (u == v && u < 3 ? lambda : 0.0);
+				e[u][4] = atb[c][u] + (u == c ? lambda : 0.0);
+			}
+			e[3][3] += 1e-6 * n;
+			for (int col = 0; col < 4; col++) {             // Gauss-Jordan with the largest pivot
+				int best = col;
+				for (int r = col + 1; r < 4; r++) if (std::fabs(e[r][col]) > std::fabs(e[best][col])) best = r;
+				std::swap(e[col], e[best]);
+				const double d = e[col][col];
+				if (std::fabs(d) < 1e-12) continue;
+				for (int v = 0; v < 5; v++) e[col][v] /= d;
+				for (int r = 0; r < 4; r++) {
+					if (r == col) continue;
+					const double f = e[r][col];
+					for (int v = 0; v < 5; v++) e[r][v] -= f * e[col][v];
+				}
+			}
+			for (int u = 0; u < 4; u++) m[c][u] = e[u][4];
+		}
+		a.px.resize(a.base_px.size());
+		for (size_t i = 0; i < a.base_px.size(); i++) {
+			const uint32_t p = a.base_px[i];
+			const double x[3] = { double(p >> 16 & 0xff), double(p >> 8 & 0xff), double(p & 0xff) };
+			uint32_t o = 0;
+			for (int c = 0; c < 3; c++) {
+				const double v = m[c][0] * x[0] + m[c][1] * x[1] + m[c][2] * x[2] + m[c][3];
+				o |= uint32_t(std::clamp(int(v + 0.5), 0, 255)) << (16 - 8 * c);
+			}
+			a.px[i] = o;
+		}
+	}
+	a.pen_sig = sig;
+	if (m_sky_scaled_for == &a) m_sky_scaled_for = nullptr;
+	return true;
 }
 
 bool model1::load_sky(const std::string &name, std::vector<uint32_t> px, int w, int h)
@@ -115,7 +228,7 @@ bool model1::load_sky(const std::string &name, std::vector<uint32_t> px, int w, 
 // once they have held still for a few frames the panorama is built again.
 bool model1::prepare_sky(sky_art &a)
 {
-	if (!a.original) return true;
+	if (!a.original) return a.ref.empty() || tint_sky(a);
 	uint64_t sig = 1469598103934665603ull;
 	for (int line : a.lines)
 		for (int i = 0; i < 16; i++) sig = (sig ^ m_pens[(line * 16 + i) & 0x1fff]) * 1099511628211ull;
@@ -195,6 +308,7 @@ int model1::sky_identity()
 	int best = -1, best_n = 0;
 	for (size_t k = 0; k < m_skies.size(); k++) {
 		const sky_art &a = m_skies[k];
+		if (!a.identity) continue;
 		int n = 0;
 		for (int t = 0; t < 64; t++) {
 			uint16_t col[48];
@@ -366,7 +480,7 @@ bool model1::sky_ready(const sky_art &a)
 {
 	constexpr uint64_t SKY_LEAD = 10;
 	if (m_sky_scaled_for == &a && m_sky_scaled_s == m_scale) return true;
-	const uint64_t version = a.original ? a.pen_sig : 0;
+	const uint64_t version = a.original || !a.ref.empty() ? a.pen_sig : 0;
 	const bool same_job = m_sky_job.valid() && m_sky_job_for == &a && m_sky_job_s == m_scale &&
 						  m_sky_job_smooth == m_sky_smooth && m_sky_job_version == version;
 	if (!same_job) {

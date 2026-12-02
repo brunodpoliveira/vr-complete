@@ -87,3 +87,74 @@ def test_the_bands_top_runs_into_the_flat_sky_above_it():
     assert step < 12, step                                                    # and none on the way down
     below = d[8 + TOP_FADE + 8]
     assert np.abs(below[100] - below[1500]).sum() > 40                        # under the fade: the picture as it was
+
+
+# ---- vr-complete (report 20): the band as one picture, beside the tiles ----------------------------------------------------
+
+def _smooth(k=1):
+    """A smooth Saturn-shaped panorama, (256 k, 1280 k, 3) floats 0..31."""
+    y, x = (np.mgrid[0:256 * k, 0:1280 * k] + 0.5) / k - 0.5                     # each pixel's centre in Saturn pixels
+    return np.stack([15 + 15 * np.sin(x * 2 * np.pi / 160), 15 + 15 * np.cos(y / 20), 15 + 10 * np.sin(x * 2 * np.pi / 320 + y / 50)], -1)   # (round the turn: no seam)
+
+
+def test_the_picture_is_the_tiles_target():
+    """The picture's samples are the ones the tiles approximate: `_resample`, the top fade, the top colour in five bits."""
+    from vrtools.convert.backdrop import _resample, _top_fade, picture, saturn_rgb
+    rgb = saturn_rgb(_noise(3))
+    target = _resample(rgb, 15.0, 300, 24, 1.46)
+    target = _top_fade(target, np.round(np.clip(target[0].mean(0), 0, 31)))
+    pic = picture(rgb, 15.0, 300, v_scale=1.46)
+    assert pic.shape == (192, 2048, 3) and pic.dtype == np.uint8
+    assert (pic == np.clip(np.round(target * 255 / 31), 0, 255)).all()
+    assert len({tuple(c) for c in pic[:8].reshape(-1, 3)}) == 1                 # the first tile row: the fill's one colour
+
+
+def test_a_larger_source_gives_the_same_picture():
+    """A source k times as large (the PS2 sky's, `ps2course.panorama_rgb`) lies at the same place in the band."""
+    from vrtools.convert.backdrop import picture
+    one, two = picture(_smooth(1), 15.0, 77, v_scale=1.46), picture(_smooth(2), 15.0, 77, v_scale=1.46)
+    assert np.abs(one.astype(int) - two).max() <= 2
+
+
+def test_the_png_holds_the_picture():
+    import struct
+    import zlib
+    from vrtools.convert.backdrop import png
+    img = np.random.default_rng(4).integers(0, 256, (5, 7, 3), dtype=np.uint8)
+    data = png(img)
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    w, h, depth, kind = struct.unpack(">IIBB", data[16:26])
+    assert (w, h, depth, kind) == (7, 5, 8, 2)
+    raw = np.frombuffer(zlib.decompress(data[data.index(b"IDAT") + 4:data.index(b"IEND") - 8]), np.uint8).reshape(5, 1 + 21)
+    assert (raw[:, 0] == 1).all()                                                 # the Sub filter on each row
+    rows = raw[:, 1:].astype(int)
+    for x in range(3, 21):
+        rows[:, x] = (rows[:, x] + rows[:, x - 3]) & 0xFF
+    assert (rows.reshape(5, 7, 3) == img).all()
+
+
+def test_write_backdrops(tmp_path):
+    """One picture for each tile map, named by its SHA-1; a course with no picture (an older stage file) has none."""
+    from types import SimpleNamespace
+    from vrtools.arcade.tencourse import BACKDROP_FOLDER, write_backdrops
+    pic = np.zeros((192, 2048, 3), np.uint8)
+    (tmp_path / BACKDROP_FOLDER).mkdir()
+    (tmp_path / BACKDROP_FOLDER / "old.png").write_bytes(b"x")
+    converted = [SimpleNamespace(backdrop_picture=pic, report={"backdrop": {"map_sha1": "aa"}}),
+                 SimpleNamespace(backdrop_picture=pic, report={"backdrop": {"map_sha1": "aa"}}),
+                 SimpleNamespace(backdrop_picture=pic, report={"backdrop": {"map_sha1": "bb"}}),
+                 SimpleNamespace(report={"backdrop": {"map_sha1": "cc"}}),
+                 SimpleNamespace(backdrop_picture=pic, report={})]
+    assert write_backdrops(tmp_path, converted) == 2
+    assert sorted(p.name for p in (tmp_path / BACKDROP_FOLDER).iterdir()) == ["aa.png", "bb.png"]
+
+
+def test_the_ps2_sky_resize():
+    """`ps2course.panorama_rgb`: each output pixel a mean of source pixels; the shape the band picture reads."""
+    from types import SimpleNamespace
+    from vrtools.convert.ps2course import _axis, panorama_rgb
+    for src, dst, wrap in ((512, 2560, True), (256, 208, False), (64, 304, False), (256, 1280, True)):
+        assert np.allclose(_axis(src, dst, wrap).sum(1), 1)
+    flat = SimpleNamespace(rgb=lambda: np.full((256, 256, 3), 80, np.uint8))
+    rgb = panorama_rgb(SimpleNamespace(skies={"sky0a": flat, "sky0b": flat}))
+    assert rgb.shape == (512, 2560, 3) and np.allclose(rgb, 10.0)

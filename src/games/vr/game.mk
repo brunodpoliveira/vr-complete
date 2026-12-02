@@ -74,7 +74,7 @@ test-vr-course-pack: $(BIN)/vr_course_pack_test
 .PHONY: test-vr-course-pack
 
 # The menu's course, direction and weather put in through the game's own screens (docs/ROADMAP.md, M3).
-$(BIN)/vr_course_choice_test: $(OBJ)/tests/games/vr/course_choice_test.o $(OBJ)/src/games/vr/romset.o $(call objs,$(ROMSET)) $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
+$(BIN)/vr_course_choice_test: $(OBJ)/tests/games/vr/course_choice_test.o $(OBJ)/src/games/vr/romset.o $(call objs,$(ROMSET) src/host/stb_image_impl.cpp) $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
 test-vr-course-choice: $(BIN)/vr_course_choice_test

@@ -17,6 +17,7 @@
 #include "../../../src/games/vr/gameplay.h"
 #include "../../../src/games/vr/relody.h"
 #include "../../../src/games/vr/romset.h"
+#include "../../../src/host/backgrounds.h"
 #include "../../../src/host/regions.h"
 #include "../../../src/machine/model1_romset.h"
 #include "../../../src/rt/native.h"
@@ -31,6 +32,7 @@
 #include <cmath>
 
 static bool strict = false, lockstep = false;
+static std::string pack_folder;   // the pack's folder (its backdrop pictures are in <pack>/backdrops)
 static int drive = 60;       // race frames before the test ends
 static bool driven = false;  // --drive: print the cars' hash
 static int view = -1;        // --view N: press the camera button N (0 to 3) at the start of the race
@@ -107,6 +109,12 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	// VR_SHOT_ASPECT=W/H as a number, for example 1.7778 (report 7.1): the pictures are wide, as in the host, with the HUD
 	// pinned to the edges (model1::pin_hud_tiles).
 	if (const char *e = getenv("VR_SHOT_ASPECT")) m.set_aspect(float(atof(e)));
+	// VR_SHOT_SCALE=N (report 20 of docs/ROADMAP.md): the pictures at N times the arcade's size, as the host draws above 1x.
+	// The pack's backdrop pictures then take the place of the tile backdrops of its courses, as in the host;
+	// VR_NO_BACKDROPS=1: the tiles, as before report 20.
+	if (const char *e = getenv("VR_SHOT_SCALE")) m.set_render_scale(atoi(e));
+	if ((getenv("VR_SHOT_AFTER") || getenv("VR_SHOT_RACE")) && !getenv("VR_NO_BACKDROPS"))
+		fprintf(stderr, "backdrop pictures: %d\n", pack_backdrops::load(m, pack_folder + "/backdrops"));
 	std::unique_ptr<model1> reference;
 	if (lockstep) {
 		reference = std::make_unique<model1>(model1::regions(regions));
@@ -704,6 +712,7 @@ int main(int argc, char **argv)
 	}
 	if (argc < 2 || argc > 3) { fprintf(stderr, "usage: %s <pack folder> [course] [--strict] [--lockstep] [--drive N] [--car N] [--view N] [--autopilot]\n", argv[0]); return 2; }
 	const std::filesystem::path pack = argv[1];
+	pack_folder = pack.string();
 	// A folder with maincpu.bin: the regions of the arcade set itself (tools/romset.py), with its three courses in the order of the
 	// arcade's wheel. It races the normal direction on a dry road only (the arcade set has no screens for the two).
 	arcade_set = std::filesystem::exists(pack / "maincpu.bin");
