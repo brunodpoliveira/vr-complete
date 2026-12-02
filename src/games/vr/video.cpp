@@ -106,9 +106,10 @@ const video_traits VIDEO{ .smooth_frames = true,
 	.right_edge_objects = { 0x1031c7 },
 	.edge_views = { { -232, 134, -1 }, { 149, 12, 1 } },   // position pointer; circuit map and its cars
 	.edge_viewports = { { 405, 59, 1 } },   // Live Monitor's commentator window
-	// position gauge, beside the large GO! tiles; the large font of POSITION, TIME and the EXTEND TIME banner, so that the
-	// banner does not join the standings of report 7 (docs/ROADMAP.md) and pull them into the middle each time it flashes
-	.hud_tile_groups = { { 0x1180, 0x11bc }, { 0x0400, 0x05ff } },
+	// position gauge, beside the large GO! tiles; the 8 x 8 font of the standings, the battle line and the RELODY notes
+	// (reports 7, 7.1 and 3 of docs/ROADMAP.md), so that the EXTEND TIME banner does not pull the standings into the middle,
+	// and a note does not pull SPEED and GEAR into the middle
+	.hud_tile_groups = { { 0x1180, 0x11bc }, { 0x001e, 0x007f } },   // (1E and 1F: the arrows)
 	.wide_tile_slides = { { 0x07, 1, 480 }, { 0x1c, 1, 480 } },   // linked-play notice and results
 	// FFE3C6/FFE444 average these whole-pixel scrolls on even video frames; odd frames
 	// use the current pair directly. Keep the half-pixels lost by the tile-register writes.
