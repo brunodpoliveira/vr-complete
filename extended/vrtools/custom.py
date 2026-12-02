@@ -47,6 +47,7 @@ SETTINGS = {
     "reverse line": "yes when the points of the line go against the race direction (no)",
     "sky": "the colour of the sky at the horizon and at the top, as six numbers r g b r g b (70 120 200 220 230 250)",
     "pit": "the pit lane: where its stretch starts and ends as parts of the lap, and its side, as 0.92 0.05 left (none)",
+    "both sides": "yes when the faces of the model do not have their fronts toward the viewer: each face is then drawn from both sides (no)",
 }
 PIT_SIDES = {"left": -1, "right": 1}
 PIT_SCAN = 60.0                      # the lane is looked for this far from the line, on its side
@@ -77,6 +78,7 @@ class Track:
     reverse_line: bool
     sky: tuple
     pit: tuple | None = None          # (start, end, side): parts of the lap and -1 left, 1 right; None: no pit stop
+    both_sides: bool = False          # report 26: each face drawn from both sides, as before (a model with faces wound by chance)
 
 
 def read_settings(folder: Path) -> Track:
@@ -84,7 +86,7 @@ def read_settings(folder: Path) -> Track:
     folder = Path(folder)
     values = {"name": folder.name.upper().replace("_", " ").replace("-", " "), "host": "bay bridge", "level": "medium", "laps": "5",
               "scale": "1", "checkpoints": "", "round": str(coursekit.LINE_ROUND), "reverse line": "no",
-              "sky": "70 120 200 220 230 250", "pit": "none"}
+              "sky": "70 120 200 220 230 250", "pit": "none", "both sides": "no"}
     ini = folder / "track.ini"
     if ini.is_file():
         for number, row in enumerate(ini.read_text(encoding="utf-8").splitlines(), 1):
@@ -126,7 +128,8 @@ def read_settings(folder: Path) -> Track:
             raise CustomError(f"{ini}: the pit is two parts of the lap from 0 to 1 and a side, as 'pit = 0.92 0.05 left'")
         pit = (start, end, PIT_SIDES[words[2].lower()])
     return Track(folder, name, host, level, laps, scale, checkpoints, round_length,
-                 values["reverse line"].lower() in ("yes", "true", "1"), (sky[:3], sky[3:]), pit)
+                 values["reverse line"].lower() in ("yes", "true", "1"), (sky[:3], sky[3:]), pit,
+                 values["both sides"].lower() in ("yes", "true", "1"))
 
 
 def _materials(path: Path) -> dict[str, tuple[int, int, int]]:
@@ -283,7 +286,7 @@ def course_source(folder):
     pit = pit_lane(track, tris[kinds == 2], tris[ground], line, lap) if track.pit else None
     try:
         course = coursekit.make_course(track.name, tris, colour_of, colours, tris[ground], kinds[ground] == 2, line, gates, sky=track.sky,
-                                       pit=pit)
+                                       pit=pit, one_sided=not track.both_sides)
     except coursekit.CourseError as e:
         raise CustomError(f"{where}: {e}") from None
     report = course.source_report

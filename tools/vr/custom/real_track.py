@@ -232,7 +232,7 @@ COLOURS = {
     "kerb_red": (0.80, 0.12, 0.10), "kerb_white": (0.95, 0.95, 0.95), "paint_start": (0.97, 0.97, 0.97),
     "grass": (0.28, 0.56, 0.22), "grass_dark": (0.24, 0.50, 0.19), "verge_pavement": (0.62, 0.60, 0.57),
     "barrier": (0.72, 0.74, 0.76), "barrier_red": (0.78, 0.16, 0.14), "wall": (0.84, 0.83, 0.80), "wall_red": (0.80, 0.20, 0.18),
-    "tunnel": (0.40, 0.38, 0.36), "tunnel_light": (0.95, 0.88, 0.55), "bridge": (0.55, 0.55, 0.58),
+    "tunnel": (0.40, 0.38, 0.36), "tunnel_light": (0.95, 0.88, 0.55), "tunnel_shell": (0.66, 0.64, 0.60), "bridge": (0.55, 0.55, 0.58),
     "land": (0.36, 0.52, 0.26), "land_light": (0.40, 0.57, 0.29), "sea": (0.10, 0.32, 0.55), "sea_light": (0.14, 0.38, 0.62),
     "tree": (0.10, 0.38, 0.15), "tree_dark": (0.07, 0.30, 0.12), "tree_light": (0.20, 0.46, 0.16),
     "building_cream": (0.86, 0.80, 0.66), "building_ochre": (0.82, 0.62, 0.38), "building_pink": (0.86, 0.62, 0.58),
@@ -667,7 +667,9 @@ def _edge(box, cx, cz, angle) -> tuple[float, float]:
 
 
 def _tunnel_piece(m: Model, a, b, right, r: int) -> None:
-    """A piece of a tunnel over the road between the sections a and b: walls and a ceiling inside, a roof outside."""
+    """A piece of a tunnel over the road between the sections a and b: walls and a ceiling inside, and outside a roof and two
+    side walls. The builder draws each face from its front only (report 26), so without the outside walls a driver near the
+    tunnel saw into it: the inside of the far wall through the back of the near wall."""
     rx, rz = right
     up = TUNNEL_HEIGHT
     la, lb, ra, rb = a[1], b[1], a[4], b[4]
@@ -676,6 +678,9 @@ def _tunnel_piece(m: Model, a, b, right, r: int) -> None:
     m.face("tunnel", [ra, rb, top(rb, up), top(ra, up)], (-rx, 0.0, -rz))
     m.face("tunnel_light" if r % 4 == 0 else "tunnel", [top(la, up), top(ra, up), top(rb, up), top(lb, up)], (0.0, -1.0, 0.0))
     m.face("roof_flat", [top(a[0], up + 1), top(a[5], up + 1), top(b[5], up + 1), top(b[0], up + 1)], (0.0, 1.0, 0.0))
+    for e, side in ((0, -1.0), (5, 1.0)):
+        low_a, low_b = (a[e][0], a[e][1] - 1.5, a[e][2]), (b[e][0], b[e][1] - 1.5, b[e][2])
+        m.face("tunnel_shell", [low_a, low_b, top(b[e], up + 1), top(a[e], up + 1)], (rx * side, 0.0, rz * side))
 
 
 def _box(m: Model, corners, y0: float, y1: float, wall: str, roof: str) -> None:
