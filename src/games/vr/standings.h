@@ -4,6 +4,7 @@
 #include "tile_patch.h"
 #include <array>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace game::vr {
@@ -28,6 +29,9 @@ public:
 
 	static constexpr float FRONT_SECONDS = 1.5f, BEHIND_SECONDS = 1.0f;
 	static constexpr int HOLD_FRAMES = 2 * 64, TREND_FRAMES = 64;   // (the game's clock: 64 frames a second)
+	// When the game writes its own text in the row of the line (the EXTEND TIME banner flashes there each 16 frames), the
+	// line goes, and it comes back 1 second after the last frame with game text.
+	static constexpr int QUIET_FRAMES = 64;
 	// The speed word +14 is in km/h, and the positions are in metres: on Big Forest the car moves 1 / 230.24 of its speed in
 	// a frame on average (the game moves the cars on each second frame only).
 	static constexpr float METRES_PER_FRAME = 1.0f / 3.6f / 64.0f;
@@ -46,10 +50,13 @@ private:
 	char m_arrow = ' ';
 	std::array<float, TREND_FRAMES> m_trend{};   // the signed gaps of the last second
 	int m_trend_count = 0;
+	int m_quiet = 0;         // the frames that the line stays away after game text in its row
+	std::unordered_map<uint16_t, bool> m_blank;   // by tile word: no pixel other than the pixels of the space
 	std::string m_text;
 	std::vector<uint16_t> m_game, m_written;   // (as race_standings: the game's words and the words of the line)
 
 	bool signed_gap(model1 &machine, int player, int other, bool behind, float &gap) const;
+	bool blank(model1 &machine, uint16_t word);
 	void draw(model1 &machine);
 };
 

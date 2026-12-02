@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 namespace game::vr {
 
@@ -20,6 +21,11 @@ constexpr uint32_t LINKED = 0x40dc8c;   // not 0: a linked race
 // from the label's row, and the 18 columns that end 10 columns right of the label's start (column 60: the screen edge cuts
 // column 61).
 constexpr int MAP_W = 64, BOX_W = 18, BOX_H = 6, BOX_RIGHT = 10;
+// From lap 3 the game writes each new lap time two rows under the last, in the large font of the lap time box (tile codes
+// 180 to 1FF: the lap 3 time in rows 7 and 8, the lap 4 time in rows 9 and 10). Under its lines the list hides these words
+// in its columns down to row 43, and keeps all other words of the game.
+constexpr int AREA_END = 44;
+constexpr uint16_t LAP_FONT_FIRST = 0x0180, LAP_FONT_END = 0x0200;
 constexpr uint16_t LABEL_FIRST = 0x0f40, CODE_MASK = 0x3fff;
 // The game's 8 x 8 font: the tile code is the ASCII code. 8000 plus the code: white. C000 plus the code: green on black.
 constexpr uint16_t FONT = 0x8000, FONT_PLAYER = 0xc000, SPACE = 0x8020;
@@ -88,6 +94,8 @@ void battle_line::reset()
 	m_gap = 0;
 	m_arrow = ' ';
 	m_trend_count = 0;
+	m_quiet = 0;
+	m_blank.clear();   // (a pack can change the character RAM)
 	m_text.clear();
 	m_game.clear();
 	m_written.clear();
@@ -155,8 +163,23 @@ void battle_line::frame(model1 &machine, int player, const std::array<int, 16> &
 	if (show) draw(machine); else restore(machine);
 }
 
+// A tile word that shows no pixel other than the pixels of the space. The game clears the EXTEND TIME banner with the
+// empty tiles of its large font (8400 and 8401), not with the space.
+bool battle_line::blank(model1 &machine, uint16_t word)
+{
+	if (word == SPACE) return true;
+	if (const auto it = m_blank.find(word); it != m_blank.end()) return it->second;
+	uint32_t space[64], tile[64];
+	const uint16_t space_word = SPACE;
+	machine.render_tiles(&space_word, 1, 1, space);
+	machine.render_tiles(&word, 1, 1, tile);
+	const bool empty = std::equal(std::begin(tile), std::end(tile), std::begin(space));
+	m_blank[word] = empty;
+	return empty;
+}
+
 // The same method as race_standings::draw: the words that the game writes in the place of the line are kept, and come back
-// when the line goes. When the game writes a word other than the space there, the line gives way to it.
+// when the line goes. When the game writes a word that is not blank there, the line gives way to it.
 void battle_line::draw(model1 &machine)
 {
 	const bool first = m_written.empty();
@@ -166,9 +189,11 @@ void battle_line::draw(model1 &machine)
 		const size_t i = size_t(col);
 		const uint16_t now = machine.tile_word(uint32_t(ROW * MAP_W + COL + col));
 		if (first || now != m_written[i]) m_game[i] = now;
-		game_text = game_text || m_game[i] != SPACE;
+		game_text = game_text || !blank(machine, m_game[i]);
 	}
-	if (game_text || m_text.empty()) { restore(machine); return; }
+	if (game_text) m_quiet = QUIET_FRAMES;
+	else if (m_quiet > 0) m_quiet--;
+	if (m_quiet > 0 || m_text.empty()) { restore(machine); return; }
 	const int left = (WIDTH - int(m_text.size())) / 2;
 	for (int col = 0; col < WIDTH; col++) {
 		const size_t i = size_t(col);
@@ -351,17 +376,21 @@ bool race_standings::find_box(model1 &machine)
 void race_standings::draw(model1 &machine)
 {
 	if (m_col < 0 && (m_frames % 30 != 1 || !find_box(machine))) return;
-	const size_t cells = size_t(BOX_W) * BOX_H;
+	const int rows = std::max(BOX_H, AREA_END - m_row);
+	const size_t cells = size_t(BOX_W) * size_t(rows);
 	const bool first = m_written.empty();
 	if (first) { m_game.assign(cells, SPACE); m_written.assign(cells, SPACE); }
-	for (int row = 0; row < BOX_H; row++)
+	for (int row = 0; row < rows; row++)
 		for (int col = 0; col < BOX_W; col++) {
 			const size_t i = size_t(row) * BOX_W + col;
 			const uint32_t at = uint32_t((m_row + row) * MAP_W + m_col + col);
 			const uint16_t now = machine.tile_word(at);
 			if (first || now != m_written[i]) m_game[i] = now;   // (the game wrote it: keep it for later)
 			uint16_t want = SPACE;
-			if (size_t(row) < m_lines.size()) {
+			if (row >= BOX_H) {   // (under the list: only the lap times of the game go)
+				const uint16_t code = m_game[i] & CODE_MASK;
+				want = code >= LAP_FONT_FIRST && code < LAP_FONT_END ? SPACE : m_game[i];
+			} else if (size_t(row) < m_lines.size()) {
 				const auto &l = m_lines[size_t(row)];
 				want = uint16_t((l.player ? FONT_PLAYER : FONT) | uint8_t(l.text[size_t(col)]));
 			}
@@ -373,7 +402,8 @@ void race_standings::draw(model1 &machine)
 void race_standings::restore(model1 &machine)
 {
 	if (m_written.empty() || m_col < 0) return;
-	for (int row = 0; row < BOX_H; row++)
+	const int rows = int(m_written.size() / BOX_W);
+	for (int row = 0; row < rows; row++)
 		for (int col = 0; col < BOX_W; col++) {
 			const size_t i = size_t(row) * BOX_W + col;
 			const uint32_t at = uint32_t((m_row + row) * MAP_W + m_col + col);

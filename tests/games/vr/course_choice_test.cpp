@@ -324,10 +324,21 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				// VR_LOG_BATTLE=N (report 7.1): each N race frames while a battle line shows, the line, the other car and the
 				// signed gap. VR_LOG_BATTLE_SPEED=N: each N race frames, the speed word +14 of the player's car and the distance
 				// that the car moved in the frame (the study of the speed unit).
+				// The words of the line's row in tile map 0 follow: the text for the 8 x 8 font, else the word in hex.
 				if (const char *e = getenv("VR_LOG_BATTLE"); e && racing % std::max(1, atoi(e)) == 0)
-					if (auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(m.game_state()); state && !state->standings.battle().text().empty())
-						fprintf(stderr, "battle: race frame %d: [%s] other car %d gap %+.3f\n", racing, state->standings.battle().text().c_str(),
-							state->standings.battle().opponent(), state->standings.battle().gap());
+					if (auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(m.game_state())) {
+						using line = game::vr::battle_line;
+						std::string row;
+						for (int col = line::COL; col < line::COL + line::WIDTH; col++) {
+							const uint16_t w = m.tile_word(uint32_t(line::ROW * 64 + col));
+							char cell[8];
+							if ((w & 0xff00) == 0x8000 && (w & 0xff) >= 0x20 && (w & 0xff) < 0x7f) snprintf(cell, sizeof cell, "%c", char(w & 0xff));
+							else snprintf(cell, sizeof cell, "<%04x>", w);
+							row += cell;
+						}
+						fprintf(stderr, "battle: race frame %d: [%s] other car %d gap %+.3f, row {%s}\n", racing, state->standings.battle().text().c_str(),
+							state->standings.battle().opponent(), state->standings.battle().gap(), row.c_str());
+					}
 				if (const char *e = getenv("VR_LOG_BATTLE_SPEED")) {
 					static float last_x = 0, last_z = 0;
 					uint32_t bx = m.read32(player + 0x1e), bz = m.read32(player + 0x26);
