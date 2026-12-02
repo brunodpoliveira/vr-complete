@@ -244,6 +244,34 @@ Two findings of these tests, for later:
 - The memory of the program grows by about 1.1 GB at each restart between two races of a cup (`restart::game`): 1.2 GB, 2.3 GB, 3.5 GB, then 4.9 GB in the cup of 40 cars. The build of `vr-complete` without this work does the same (2.35 GB, then 3.44 GB in a cup of 16 cars, stopped by a cap of 4 GB). So it is a fault from before, not of more cars. A cup of 7 entries or the Grand Championship (15) can then use all the memory of a PC.
 - The cars 16 to 39 start 16 or 32 road points ahead of the arcade cars, so they lead the race from the start. In the cup of 40 cars, the drivers #31, #30 and #29 took the first three places. A start place behind the player, or a grid in rows, is a choice for the project owner after his drive.
 
+## Step 5: the drive of the project owner (a guide)
+
+His word of 2026-12-02: "you may start on non RAM heavy tasks on step 5 in the meantime". The tests of steps 1 to 4 use the test driver. Only a person can say if a race of 40 cars is good to play. This guide is for that drive.
+
+Before the drive:
+
+1. The work must be in `vr-complete` (the merge of `vr-more-cars`). Then start the program as always.
+2. The program sees that the unified pack has an older version (12) and builds it again (version 13). This takes about 3 minutes with the stage of the pack, or about 70 minutes from the discs.
+3. Open Menu > Game. The row **Cars** shows only in the unified pack and the custom pack. Set it to 40 (steps of 4).
+
+What to drive, in this order (about 30 minutes):
+
+| # | Drive | What to look at |
+| --- | --- | --- |
+| 1 | A race of 24 cars on Bay Bridge | The grid: the 8 new cars stand ahead of the arcade cars. The HUD says "16TH/24" or so. The list at the right has 5 lines. |
+| 2 | A race of 40 cars on Big Forest | The frames in the traffic, the pass sounds, the course map with 40 marks. Pass at least 10 cars. |
+| 3 | The same race, to its end or to the time limit | The end screen: for a place of 20 or more it shows no large place number (a known limit). The RESULT screen. |
+| 4 | An Arcade Cup of 40 cars | The cup table after each race: the top 16 and your line. The Cars row cannot change during the cup. |
+| 5 | A race of 16 cars | All as before this work. |
+
+What the tests already found, and what is open for his choice:
+
+- The 24 new cars start 16 or 32 road points ahead of the arcade cars, so they lead the race. In the test cup the new drivers #31, #30 and #29 took the first three places. A choice for him: a start behind the player, a grid in rows, or as it is.
+- Each new car takes the model, the line and the pace of one arcade car (car 1 + (n - 16) mod 15). So the field has "twins". The Other cars row (Mixed, Your car) gives the cars of the discs to them too.
+- The names of the drivers 16 to 40 come from the game's ranking table. When that table has no more names, a driver shows as "#23" and so on. His own names (`driver_names` in `settings.ini`) can fill them.
+- The memory of the program grows by about 1.1 GB at each race of a cup (a fault from before this work, in its own session).
+- Linked play keeps 16 cars (his answer).
+
 ## Questions for the project owner
 
 1. Do you want linked play with more than 16 cars, or only a race of one cabinet?
