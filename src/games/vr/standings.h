@@ -7,6 +7,51 @@
 
 namespace game::vr {
 
+// The battle line (report 7.1 of docs/ROADMAP.md, docs/STUDY-4B.md 2.2): one line in the game's 8 x 8 font, for example
+// "BATTLE FOR 7TH ^0.576", when the car in front of the player is less than 1.5 seconds away or the car behind is less
+// than 1.0 second away. The position is the higher place of the two cars. The gap is the distance between the two cars
+// (+1E and +26 of the car records) divided by the speed of the car behind (+14), in seconds of the game's clock. The arrow
+// is up when the player gained in the last second, and down when the player lost. The line stays while the battle lasts
+// and for 2 seconds after.
+class battle_line
+{
+public:
+	void reset();
+	// On each race frame. place: the place of each car record (from 0). show: false puts the game's words back.
+	void frame(model1 &machine, int player, const std::array<int, 16> &place, bool show);
+	void restore(model1 &machine);
+
+	const std::string &text() const { return m_text; }   // the line on the screen now (empty: no line)
+	int opponent() const { return m_text.empty() ? -1 : m_opponent; }
+	float gap() const { return m_gap; }                  // in seconds: more than 0 when the player is behind
+
+	static constexpr float FRONT_SECONDS = 1.5f, BEHIND_SECONDS = 1.0f;
+	static constexpr int HOLD_FRAMES = 2 * 64, TREND_FRAMES = 64;   // (the game's clock: 64 frames a second)
+	// The speed word +14 is in km/h, and the positions are in metres: on Big Forest the car moves 1 / 230.24 of its speed in
+	// a frame on average (the game moves the cars on each second frame only).
+	static constexpr float METRES_PER_FRAME = 1.0f / 3.6f / 64.0f;
+	static constexpr int MIN_SPEED = 20;   // km/h: under it the gap is not known
+	// The place in tile map 0: row 7, under the TIME counter (the game leaves rows 6 to 21 empty from column 18 to 48 in a race).
+	static constexpr int ROW = 7, COL = 20, WIDTH = 22;
+	// The text has '^' and 'v' for the arrow. On the screen they are the arrows of the game's font (codes 1E and 1F).
+	static constexpr char UP = '^', DOWN = 'v';
+	static constexpr uint8_t UP_GLYPH = 0x1e, DOWN_GLYPH = 0x1f;
+	static std::string format(int place, char arrow, float seconds);   // "BATTLE FOR 7TH ^0.576"
+
+private:
+	int m_opponent = -1;
+	int m_hold = 0;          // the frames that the line stays when the battle stopped
+	float m_gap = 0;
+	char m_arrow = ' ';
+	std::array<float, TREND_FRAMES> m_trend{};   // the signed gaps of the last second
+	int m_trend_count = 0;
+	std::string m_text;
+	std::vector<uint16_t> m_game, m_written;   // (as race_standings: the game's words and the words of the line)
+
+	bool signed_gap(model1 &machine, int player, int other, bool behind, float &gap) const;
+	void draw(model1 &machine);
+};
+
 // The standings in the race (report 7 of docs/ROADMAP.md, docs/STUDY-4B.md): five lines in place of the lap time box of the
 // game, in the game's own 8 x 8 font. The leader, the car in front of the player, the player, the car behind and the last
 // car, each with a name of three letters and the gap to the leader. The leader shows the race time, and the player's line
@@ -39,6 +84,7 @@ public:
 	int gap_frames(int record) const;
 	int laps_behind(int record) const;
 	int race_frames() const { return m_frames; }
+	const battle_line &battle() const { return m_battle; }   // report 7.1
 
 	static constexpr int FRAMES_PER_SECOND = 64;   // the game's clock (docs/STUDY-4B.md, 1.2)
 	static constexpr int LAP_KEYS = 4096;          // a key for each road point of a lap
@@ -58,6 +104,7 @@ private:
 	// The tiles of the box: the game's own words (put back when the list goes) and the words that the list wrote.
 	int m_col = -1, m_row = -1;
 	std::vector<uint16_t> m_game, m_written;
+	battle_line m_battle;
 
 	void start(model1 &machine);
 	void read(model1 &machine);

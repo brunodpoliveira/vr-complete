@@ -292,6 +292,23 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 						for (const auto &l : state->standings.lines()) fprintf(stderr, " [%s]%s", l.text.c_str(), l.player ? "*" : "");
 						fprintf(stderr, "\n");
 					}
+				// VR_LOG_BATTLE=N (report 7.1): each N race frames while a battle line shows, the line, the other car and the
+				// signed gap. VR_LOG_BATTLE_SPEED=N: each N race frames, the speed word +14 of the player's car and the distance
+				// that the car moved in the frame (the study of the speed unit).
+				if (const char *e = getenv("VR_LOG_BATTLE"); e && racing % std::max(1, atoi(e)) == 0)
+					if (auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(m.game_state()); state && !state->standings.battle().text().empty())
+						fprintf(stderr, "battle: race frame %d: [%s] other car %d gap %+.3f\n", racing, state->standings.battle().text().c_str(),
+							state->standings.battle().opponent(), state->standings.battle().gap());
+				if (const char *e = getenv("VR_LOG_BATTLE_SPEED")) {
+					static float last_x = 0, last_z = 0;
+					uint32_t bx = m.read32(player + 0x1e), bz = m.read32(player + 0x26);
+					float fx, fz;
+					memcpy(&fx, &bx, 4); memcpy(&fz, &bz, 4);
+					if (racing % std::max(1, atoi(e)) == 0)
+						fprintf(stderr, "speed: race frame %d speed %d moved %.4f\n", racing, m.read8(player + 0x14) | m.read8(player + 0x15) << 8,
+							std::sqrt((fx - last_x) * (fx - last_x) + (fz - last_z) * (fz - last_z)));
+					last_x = fx; last_z = fz;
+				}
 				if (autopilot) {   // (a hole in the road shows as a car that stops, or as a height far from the road's)
 					uint32_t bits = m.read32(player + 0x22);
 					float y;

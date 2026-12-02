@@ -1,6 +1,8 @@
 #include "standings.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace game::vr {
 
@@ -55,6 +57,143 @@ std::vector<std::string> ranking_names(model1 &machine)
 	return names;
 }
 
+namespace {
+constexpr uint32_t CAR_SPEED = 0x14, CAR_X = 0x1e, CAR_Z = 0x26;   // docs/OPTION-B.md, "Cars and opponents"
+constexpr uint32_t CAR_FRONT = 0x198, CAR_BEHIND = 0x19c;           // docs/STUDY-4B.md, 1.1
+
+float read_float(model1 &machine, uint32_t address)
+{
+	const uint32_t bits = machine.read32(address);
+	float value;
+	memcpy(&value, &bits, sizeof value);
+	return value;
+}
+}
+
+std::string battle_line::format(int place, char arrow, float seconds)
+{
+	const int n = place + 1;
+	const char *suffix = (n % 100 >= 11 && n % 100 <= 13) ? "TH" : n % 10 == 1 ? "ST" : n % 10 == 2 ? "ND" : n % 10 == 3 ? "RD" : "TH";
+	const int thousandths = std::min(9999, int(std::fabs(seconds) * 1000.0f + 0.5f));
+	char text[48];
+	snprintf(text, sizeof text, "BATTLE FOR %d%s %c%d.%03d", n, suffix, arrow, thousandths / 1000, thousandths % 1000);
+	return text;
+}
+
+void battle_line::reset()
+{
+	m_opponent = -1;
+	m_hold = 0;
+	m_gap = 0;
+	m_arrow = ' ';
+	m_trend_count = 0;
+	m_text.clear();
+	m_game.clear();
+	m_written.clear();
+}
+
+// The gap between the player and another car, in seconds: the distance between the two cars divided by the speed of the
+// car behind. More than 0 when the player is behind. False when the car behind is too slow for a gap.
+bool battle_line::signed_gap(model1 &machine, int player, int other, bool behind, float &gap) const
+{
+	const uint32_t a = CARS + uint32_t(player) * CAR_BYTES, b = CARS + uint32_t(other) * CAR_BYTES;
+	const uint32_t back = behind ? a : b;   // (behind: the player is the car behind)
+	const int speed = machine.read8(back + CAR_SPEED) | machine.read8(back + CAR_SPEED + 1) << 8;
+	if (speed < MIN_SPEED) return false;
+	const float dx = read_float(machine, a + CAR_X) - read_float(machine, b + CAR_X);
+	const float dz = read_float(machine, a + CAR_Z) - read_float(machine, b + CAR_Z);
+	const float seconds = std::sqrt(dx * dx + dz * dz) / (float(speed) * METRES_PER_FRAME) / 64.0f;
+	if (!std::isfinite(seconds)) return false;
+	gap = behind ? seconds : -seconds;
+	return true;
+}
+
+void battle_line::frame(model1 &machine, int player, const std::array<int, 16> &place, bool show)
+{
+	if (player < 0 || player >= 16) { restore(machine); reset(); return; }
+	const uint32_t car = CARS + uint32_t(player) * CAR_BYTES;
+	const int p = place[size_t(player)];
+	// the cars next to the player in the order of the race (the leader's "car in front" is the last car: not a battle)
+	int front = record_of(machine.read32(car + CAR_FRONT)), behind = record_of(machine.read32(car + CAR_BEHIND));
+	if (front >= 0 && place[size_t(front)] != p - 1) front = -1;
+	if (behind >= 0 && place[size_t(behind)] != p + 1) behind = -1;
+	float front_gap = 0, behind_gap = 0;
+	const bool front_near = front >= 0 && signed_gap(machine, player, front, true, front_gap) && front_gap < FRONT_SECONDS;
+	const bool behind_near = behind >= 0 && signed_gap(machine, player, behind, false, behind_gap) && -behind_gap < BEHIND_SECONDS;
+	// the opponent: the current one while it is near, else the nearer of the two
+	int next = -1;
+	float next_gap = 0;
+	if (m_opponent >= 0 && m_opponent == front && front_near) { next = front; next_gap = front_gap; }
+	else if (m_opponent >= 0 && m_opponent == behind && behind_near) { next = behind; next_gap = behind_gap; }
+	else if (front_near && (!behind_near || front_gap <= -behind_gap)) { next = front; next_gap = front_gap; }
+	else if (behind_near) { next = behind; next_gap = behind_gap; }
+	if (next >= 0) {
+		if (next != m_opponent) { m_opponent = next; m_trend_count = 0; m_arrow = ' '; }
+		m_gap = next_gap;
+		m_hold = HOLD_FRAMES;
+	} else if (m_opponent >= 0 && m_hold > 0) {   // the 2 seconds after the battle: the same two cars
+		m_hold--;
+		const bool player_behind = place[size_t(player)] > place[size_t(m_opponent)];
+		float gap;
+		if (signed_gap(machine, player, m_opponent, player_behind, gap)) m_gap = gap;
+	} else {
+		m_opponent = -1;
+		m_text.clear();
+		if (show) draw(machine); else restore(machine);
+		return;
+	}
+	// the arrow: the signed gap now against the signed gap one second before (smaller: the player gained)
+	const float before = m_trend[size_t(m_trend_count >= TREND_FRAMES ? m_trend_count % TREND_FRAMES : 0)];
+	if (m_trend_count > 0) {
+		if (m_gap < before - 0.0005f) m_arrow = UP;
+		else if (m_gap > before + 0.0005f) m_arrow = DOWN;
+	}
+	m_trend[size_t(m_trend_count % TREND_FRAMES)] = m_gap;
+	m_trend_count++;
+	m_text = format(std::min(place[size_t(player)], place[size_t(m_opponent)]), m_arrow, m_gap);
+	if (show) draw(machine); else restore(machine);
+}
+
+// The same method as race_standings::draw: the words that the game writes in the place of the line are kept, and come back
+// when the line goes. When the game writes a word other than the space there, the line gives way to it.
+void battle_line::draw(model1 &machine)
+{
+	const bool first = m_written.empty();
+	if (first) { m_game.assign(WIDTH, SPACE); m_written.assign(WIDTH, SPACE); }
+	bool game_text = false;
+	for (int col = 0; col < WIDTH; col++) {
+		const size_t i = size_t(col);
+		const uint16_t now = machine.tile_word(uint32_t(ROW * MAP_W + COL + col));
+		if (first || now != m_written[i]) m_game[i] = now;
+		game_text = game_text || m_game[i] != SPACE;
+	}
+	if (game_text || m_text.empty()) { restore(machine); return; }
+	const int left = (WIDTH - int(m_text.size())) / 2;
+	for (int col = 0; col < WIDTH; col++) {
+		const size_t i = size_t(col);
+		const uint32_t at = uint32_t(ROW * MAP_W + COL + col);
+		const int c = col - left;
+		uint8_t code = c >= 0 && c < int(m_text.size()) ? uint8_t(m_text[size_t(c)]) : ' ';
+		if (code == UP) code = UP_GLYPH;
+		else if (code == DOWN) code = DOWN_GLYPH;
+		const uint16_t want = uint16_t(FONT | code);
+		if (machine.tile_word(at) != want) machine.tile_write(at, want);
+		m_written[i] = want;
+	}
+}
+
+void battle_line::restore(model1 &machine)
+{
+	if (m_written.empty()) return;
+	for (int col = 0; col < WIDTH; col++) {
+		const size_t i = size_t(col);
+		const uint32_t at = uint32_t(ROW * MAP_W + COL + col);
+		if (machine.tile_word(at) == m_written[i] && m_game[i] != m_written[i]) machine.tile_write(at, m_game[i]);
+	}
+	m_written.clear();
+	m_game.clear();
+}
+
 std::string race_standings::format_time(int frames)
 {
 	const int tenths = std::max(0, frames) * 10 / FRAMES_PER_SECOND;
@@ -97,6 +236,7 @@ void race_standings::start(model1 &machine)
 	m_col = m_row = -1;
 	m_game.clear();
 	m_written.clear();
+	m_battle.reset();
 	// the names: the player's own, then the custom names and the ranking names for the drivers 1 to 15
 	std::vector<std::string> list;
 	for (const auto &raw : custom_names) {
@@ -234,6 +374,8 @@ void race_standings::frame(model1 &machine)
 	const bool race = phase == PHASE_RACE && !machine.read8(LINKED);
 	if (!race) {
 		restore(machine);
+		m_battle.restore(machine);
+		m_battle.reset();
 		m_lines.clear();
 		m_phase = phase;
 		return;
@@ -246,6 +388,7 @@ void race_standings::frame(model1 &machine)
 	make_lines();
 	if (enabled) draw(machine);
 	else restore(machine);
+	m_battle.frame(machine, m_player, m_place, enabled);
 }
 
 }
