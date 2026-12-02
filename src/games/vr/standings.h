@@ -84,7 +84,7 @@ public:
 	// opinions by driver (0 the player, 1 to 15 the other car records in their order, as in championship.h).
 	bool marks = false;
 	std::array<int, 16> opinions{};
-	// A note in the game's white 8 x 8 font on row 44, between SPEED and the level, for 4 seconds.
+	// A note in the game's white 8 x 8 font on row 47, the last row, under SPEED and the level, for 4 seconds.
 	void show_note(const std::string &text);
 	const std::string &note() const { return m_note; }
 	// The name of three letters of a driver (championship.h numbers), "" before the race starts.
@@ -128,8 +128,10 @@ private:
 	std::array<int, 16> m_record_of_driver{};
 	std::string m_note;
 	int m_note_frames = 0;
-	// The note: row 44, columns 13 to 50 (the race screen has SPEED at columns 2 to 11 and the level at 51 to 58)
-	tile_patch m_note_patch{ 44, 13, 38, 1, tile_patch::WHITE };
+	// The note: row 47, columns 13 to 50. The race screen leaves row 47 empty. Row 44 is not free: SPEED is at columns 2 to
+	// 11, the level at 51 to 58, and with the manual gearbox the gear at rows 44 to 46, columns 14 to 17 (a note on row 44
+	// cut the top of the gear, found by the battle-line session on 2026-12-02).
+	tile_patch m_note_patch{ 47, 13, 38, 1, tile_patch::WHITE };
 
 	void start(model1 &machine);
 	void read(model1 &machine);
