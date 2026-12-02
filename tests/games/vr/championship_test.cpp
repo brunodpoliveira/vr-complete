@@ -1,6 +1,7 @@
 // The championship's logic (docs/ROADMAP.md, M8): the cups of a pack, the points, the standings and the settings text.
 // RELODY's logic (M9): the opinions, their settings text, and the pace near the player.
 #include "../../../src/games/vr/championship.h"
+#include "../../../src/games/vr/cup_table.h"
 #include "../../../src/games/vr/relody.h"
 #include <cstdio>
 #include <cstdlib>
@@ -131,6 +132,34 @@ int main()
 	CHECK(relody_pace(-60, 10.0f, 0.0f) > 1.1f && relody_pace(-60, -10.0f, 0.0f) > relody_pace(-60, 10.0f, 0.0f));
 	CHECK(relody_pace(-20, 10.0f, 0.0f) > 1.0f && relody_pace(-20, 10.0f, 0.0f) < relody_pace(-60, 10.0f, 0.0f));
 	CHECK(relody_pace(60, 10.0f, 4.0f) < 1.0f && relody_pace(60, 10.0f, 0.0f) == 1.0f && relody_pace(60, -10.0f, 4.0f) == 1.0f);   // (a friend in the player's way does not lift)
+	// the cup table (report 2.4): two races; the player wins the second race and goes from 5th to 1st
+	{
+		championship cup;
+		cup.start("Arcade Cup");
+		race_result first;
+		first.finished = true;
+		for (int d = 0; d < DRIVERS; d++) first.places[size_t(d)] = d == 0 ? 4 : d <= 4 ? d - 1 : d;   // (driver 1 wins, the player is 5th)
+		cup.add(first);
+		const auto before = cup.standings();
+		race_result second = first;
+		for (int d = 0; d < DRIVERS; d++) second.places[size_t(d)] = d == 0 ? 0 : d <= 4 ? d + 11 : d - 4;   // (the player wins)
+		cup.add(second);
+		std::array<std::string, 16> names;
+		for (int d = 0; d < 16; d++) names[size_t(d)] = d == 0 ? "YOU" : std::string(1, char('A' + d)) + "AA";
+		relody_opinions o;
+		o.value[1] = -40;
+		const cup_lines t = make_cup_lines("Arcade Cup", 2, 3, before, cup.standings(), names, &o.value, true);
+		CHECK(t.lines.size() == 18 && t.lines[0].rfind("ARCADE CUP  RACE 2 OF 3", 0) == 0 && t.lines[0].find("PRESS START") != std::string::npos);
+		CHECK(t.lines[0].size() <= size_t(cup_table::WIDTH));
+		for (const auto &l : t.lines) printf("  %s\n", l.c_str());
+		CHECK(t.player_line == 2 && t.lines[2].find("YOU") != std::string::npos && t.lines[2].find("+25") != std::string::npos &&
+			t.lines[2].find("^4") != std::string::npos);   // (5th to 1st)
+		bool hostile = false;
+		for (const auto &l : t.lines) hostile = hostile || (l.find("BAA") != std::string::npos && l.find("Hostile") != std::string::npos);
+		CHECK(hostile);
+		const cup_lines last = make_cup_lines("Arcade Cup", 3, 3, before, cup.standings(), names, nullptr, false);
+		CHECK(last.lines[0] == "ARCADE CUP  FINAL" && last.lines[1].find("RELODY") == std::string::npos);
+	}
 	if (failures) return 1;
 	printf("the championship's logic and RELODY's logic: all checks passed\n");
 	return 0;

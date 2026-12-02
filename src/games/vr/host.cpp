@@ -908,6 +908,7 @@ private:
 		if (!course) return;
 		const auto c = running_cup();
 		const std::string name = *course;
+		const auto standings_before = cup_state.standings();
 		cup_state.add(*result);
 		const int place = cup_state.player_places.back(), count = int(c->courses.size());
 		const bool complete = cup_state.race >= count;
@@ -919,6 +920,16 @@ private:
 		fprintf(stderr, "championship: %s%s%s\n", text.c_str(), result->finished ? "" : " (the time ended before the finish)",
 			cup_state.rain(cup_state.race - 1) ? " (a race in the rain)" : " (a race on a dry road)");
 		if (ctx->toast) ctx->toast(text);
+		// (report 2.4: the cup table on the RESULT screen of the game, which stays until Start; a test with the program's
+		// own driver does not wait)
+		if (auto state = std::dynamic_pointer_cast<gameplay_state>(ctx->machine.game_state())) {
+			const bool hold = getenv("VR_TEST_AUTOPILOT") == nullptr;
+			const auto table = make_cup_lines(c->name, cup_state.race, count, standings_before, cup_state.standings(),
+				short_driver_names(ctx->machine, driver_names), relody_on ? &opinions.value : nullptr, hold);
+			for (const auto &line : table.lines) fprintf(stderr, "cup table: %s\n", line.c_str());
+			state->cup.hold = hold;
+			state->cup.show(table.lines, table.player_line);
+		}
 		apply_course_choice();
 		ctx->settings_changed();
 		// (report 2: the next race of the cup starts by itself, when the game shows its demo again)

@@ -223,6 +223,17 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		// VR_TEST_HOLD_START (report 2.1 of docs/ROADMAP.md): Start is held on the course screen, which is the arcade's way
 		// to choose the manual transmission of 7 gears. A manual car that never shifts stays in its first gear.
 		if (getenv("VR_TEST_HOLD_START") && chooser.current() == game::vr::course_chooser::screen::course) m.m_inputs[0] &= uint8_t(~0x10);
+		// VR_TEST_CUP_TABLE=N (report 2.4, with VR_LOG_PHASES): after the race the cup table gets two test lines, as after a
+		// race of a cup, and the test presses Start N frames after the RESULT screen (phase 1C) starts. The screen must stay
+		// until then (src/games/vr/cup_table.h).
+		if (const char *e = getenv("VR_TEST_CUP_TABLE"); e && racing > 600) {
+			static bool given = false;
+			if (auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(m.game_state()); state && !given && phase != 0x14) {
+				state->cup.show({ "TEST CUP  RACE 1 OF 2", "  1  YOU" }, 1);
+				given = true;
+			}
+			if (phase == 0x1c && frame >= phase_frame + atoi(e) && frame < phase_frame + atoi(e) + 6) m.m_inputs[0] &= uint8_t(~0x10);
+		}
 		if (view >= 0 && racing >= 20 && racing < 26) {   // (gameplay.cpp, camera_cycle: the four VR buttons)
 			constexpr uint8_t system[4] = { 0x40, 0x20, 0, 0x80 };
 			m.m_inputs[0] &= uint8_t(~system[view]);
