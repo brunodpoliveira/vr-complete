@@ -210,10 +210,11 @@ public:
 		if (const auto it = settings.find("relody"); it != settings.end()) relody_on = it->second == "on";
 		if (const auto it = settings.find("relody_notes"); it != settings.end()) relody_notes = it->second == "marks" ? 1 : it->second == "off" ? 2 : 0;
 		if (const auto it = settings.find("relody_opinions"); it != settings.end()) opinions = relody_opinions::from_text(it->second);
-		if (const auto it = settings.find("relody_level"); it != settings.end()) relody_level = it->second == "2" ? 2 : 1;
-		// (the behaviour changes of level 2, docs/STUDY-RELODY2.md step 6: each one "on", else off)
+		if (const auto it = settings.find("relody_level"); it != settings.end()) relody_level = it->second == "1" ? 1 : 2;
+		// (the behaviour changes of level 2, docs/STUDY-RELODY2.md step 6: each one "off", else on. Level 2 and its four
+		// changes are the default since 2026-12-03, the project owner's word: "make relody v2 the standard mode for relody")
 		for (auto &[key, value] : relody2_switches())
-			if (const auto it = settings.find(key); it != settings.end()) *value = it->second == "on";
+			if (const auto it = settings.find(key); it != settings.end()) *value = it->second != "off";
 		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
 			if (it->second == "on" || it->second == "off") lod = it->second == "on";
@@ -296,10 +297,10 @@ public:
 		if (relody_on) fprintf(f, "relody = on\n");
 		if (relody_notes) fprintf(f, "relody_notes = %s\n", relody_notes == 1 ? "marks" : "off");
 		if (opinions.text() != relody_opinions{}.text()) fprintf(f, "relody_opinions = %s\n", opinions.text().c_str());
-		if (relody_level == 2) fprintf(f, "relody_level = 2\n");
+		if (relody_level == 1) fprintf(f, "relody_level = 1\n");
 		for (const auto &[key, value] : std::array<std::pair<const char *, bool>, 4>{ { { "relody_mistakes", relody_mistakes },
 				{ "relody_defend", relody_defend }, { "relody_attack", relody_attack }, { "relody_give_room", relody_give_room } } })
-			if (value) fprintf(f, "%s = on\n", key);
+			if (!value) fprintf(f, "%s = off\n", key);
 	}
 
 	void start(host_context &context) override
@@ -1132,9 +1133,11 @@ private:
 	// RELODY (docs/ROADMAP.md, M9; relody.h has the rules): in the player's own race the drivers' pace follows their opinions,
 	// and what happens in the race changes the opinions. The opinions stay in the settings.
 	bool relody_on = false;
-	int relody_level = 1;   // 2: the C++ opponent driver (settings.ini: relody_level = 2; docs/STUDY-RELODY2.md)
+	int relody_level = 2;   // 2: the C++ opponent driver, 1: the arcade code (settings.ini: relody_level = 1; docs/STUDY-RELODY2.md)
 	// The behaviour changes of level 2 (opponent_behaviour; settings.ini, each "on"; no menu row yet). All off by default.
-	bool relody_mistakes = false, relody_defend = false, relody_attack = false, relody_give_room = false;
+	bool relody_mistakes = true, relody_defend = true, relody_attack = true, relody_give_room = true;
+	bool relody2_race = false;           // a race with level 2 runs (for its log line at the end)
+	opponent_counts relody2_from{};      // the counts at the start of that race
 	std::array<std::pair<const char *, bool *>, 4> relody2_switches()
 	{
 		return { { { "relody_mistakes", &relody_mistakes }, { "relody_defend", &relody_defend }, { "relody_attack", &relody_attack },
@@ -1182,6 +1185,19 @@ private:
 			b.opinions = opinions.value;
 			b.frame = relody_frames;
 			set_opponent_behaviour(b);
+			// At the end of a race with level 2: the count of each change in that race, in the log
+			if (on && !relody2_race) {
+				relody2_race = true;
+				relody2_from = opponent_routine_counts();
+			} else if (!on && relody2_race) {
+				relody2_race = false;
+				const auto c = opponent_routine_counts();
+				fprintf(stderr, "RELODY level 2: the race ended: %llu calls in C++, %llu late brakes, %llu wide, %llu defends, "
+					"%llu no-lift, %llu room\n", (unsigned long long)(c.cpp - relody2_from.cpp),
+					(unsigned long long)(c.late_brakes - relody2_from.late_brakes), (unsigned long long)(c.wide - relody2_from.wide),
+					(unsigned long long)(c.defends - relody2_from.defends), (unsigned long long)(c.no_lift - relody2_from.no_lift),
+					(unsigned long long)(c.room - relody2_from.room));
+			}
 		}
 		if (race) {
 			// The notes to the player (report 3 of the project owner, docs/ROADMAP.md): what a driver thinks now, at each
@@ -1238,6 +1254,30 @@ private:
 				relody_notes = ((relody_notes + d) % 3 + 3) % 3;
 				ctx->settings_changed();
 			} });
+		page.items.push_back({ "Level", "2: the other drivers act on their opinion of you, with the four changes below. "
+			"1: only their pace and their line change, as in the first version of RELODY.",
+			[this] { return std::to_string(relody_level); },
+			[this, again](int) {
+				relody_level = relody_level == 2 ? 1 : 2;
+				ctx->settings_changed();
+				again(2);
+			} });
+		if (relody_level == 2) {
+			const std::array<std::pair<const char *, const char *>, 4> help{ {
+				{ "Mistakes", "A cold or hostile driver near you brakes late and goes wide in some turns." },
+				{ "Defend", "A cold or hostile driver in front of you moves into your lane." },
+				{ "Attack", "A cold or hostile driver behind you does not lift when it tries to pass." },
+				{ "Give room", "A friendly driver in front of you moves to its side of the road." } } };
+			const auto switches = relody2_switches();
+			for (size_t i = 0; i < switches.size(); i++) {
+				bool *value = switches[i].second;
+				page.items.push_back({ help[i].first, help[i].second, [value] { return std::string(*value ? "On" : "Off"); },
+					[this, value](int) {
+						*value = !*value;
+						ctx->settings_changed();
+					} });
+			}
+		}
 		menu_item heading{ "What the drivers think of you", "", {}, {} };
 		heading.info = true;
 		heading.heading = true;

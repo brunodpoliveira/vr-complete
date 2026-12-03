@@ -318,10 +318,10 @@ The same tests as step 5, on the pack mc-d, with the binaries of step 6 and all 
 
 ### What the project owner can try
 
-Each key goes into settings.ini. The keys need RELODY and level 2:
+Since 2026-12-03, level 2 and the four changes are the default (the project owner's word: "make relody v2 the standard mode for relody"). The RELODY page of the menu has a Level row and an On/Off row for each change. In settings.ini, `relody_level = 1` gives the first version, and `relody_mistakes = off` (and the same for the other three keys) turns one change off. The program writes a key only when it is not the default.
 
-1. Set `relody = on` and `relody_level = 2`.
-2. Set one or more of `relody_mistakes = on`, `relody_defend = on`, `relody_attack = on` and `relody_give_room = on`.
+1. Turn RELODY on (Menu > Game > RELODY).
+2. Keep the four changes on, or turn off the ones that you do not want to see.
 3. To see a change at once, set strong opinions, for example `relody_opinions = -60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60` (all hostile) for defend and attack, or all at 40 for give room. Else the opinions come from the races.
 4. Race a single race. Watch the cars near you: a hostile car in front moves into your lane, a hostile car behind stays close, a cold car brakes late and runs wide in some turns, a friendly car in front moves to the side.
 
