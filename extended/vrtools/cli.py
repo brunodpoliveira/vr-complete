@@ -412,7 +412,7 @@ def _paths(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple[P
     roms = args.roms or config.rom_dir()
     saturn = args.saturn or config.saturn_cue()
     out = args.out or config._env_path("VR_OUT") or Path.cwd() / "out"
-    ps2 = getattr(args, "pack", "saturn") in ("ps2", "deluxe-test", "custom")   # these sets read no Saturn disc
+    ps2 = getattr(args, "pack", "saturn") in ("ps2", "deluxe-test", "custom", "arcade32x")   # these sets read no Saturn disc
     missing = [n for n, v in (("--roms (VR_ROMDIR)", roms),) + ((("--saturn (VR_SATURN_CUE)", saturn),) if not ps2 else ())
                if v is None]
     if missing:
@@ -437,15 +437,16 @@ def _parser() -> argparse.ArgumentParser:
                                                    ".bin beside it (default: $VR_SATURN_CUE)")
         s.add_argument("--custom", type=Path, help="the custom pack only (--pack custom): the folder with the custom tracks, a "
                                                    "folder for each track (docs/CUSTOM-TRACKS.md)")
-        s.add_argument("--pack", choices=("saturn", "ps2", "mixed", "unified", "deluxe-test", "custom"), default="saturn",
+        s.add_argument("--pack", choices=("saturn", "ps2", "mixed", "unified", "deluxe-test", "custom", "arcade32x"), default="saturn",
                        help="which set: saturn (the Saturn courses' set, the default) or ps2 (the PS2 courses' set: Island, "
                             "Mountain and Beltway with the arcade's three; needs --ps2, not --saturn)")
         s.add_argument("--ps2", type=Path, help="the PS2 courses' set only: the PS2 disc 'Sega Ages 2500 Series Vol. 8: Virtua "
                                                 "Racing FlatOut' (Japan): its .cue (the .bin beside it), the .bin, or a "
                                                 "plain .iso (default: $VR_PS2_DISC)")
         s.add_argument("--out", type=Path, help="output directory for the built set (default: $VR_OUT or ./out)")
-        s.add_argument("--deluxe", type=Path, help="the unified pack only: the 32X ROM 'Virtua Racing Deluxe (Japan).32x', for its "
-                       "Stock car (default: $VR_DELUXE_ROM; without it the pack has no Stock car)")
+        s.add_argument("--deluxe", type=Path, help="the unified, custom and arcade32x packs: the 32X ROM 'Virtua Racing Deluxe "
+                       "(Japan).32x' (or USA), for its Stock car and its Prototype, and for Highland and Sand Park in the unified and "
+                       "arcade32x packs (default: $VR_DELUXE_ROM; the arcade32x pack needs it)")
         if name == "build":
             s.add_argument("--tune", action="append", default=[], metavar="COURSE:KEY=VALUE,...",
                            help='per-course knobs, e.g. "AMAZON FALLS:pace=0.9,laps=4" (keys: laps 1..7, time_factor, pace)')
@@ -485,6 +486,8 @@ def main(argv: list[str] | None = None) -> int:
         except packs.PackError as e:
             print(f"build failed: {e}")                         # (as each other reason of a build that cannot start)
             return 2
+    if getattr(args, "pack", "saturn") == "arcade32x" and not os.environ.get("VR_DELUXE_ROM"):   # vr-complete (issue 3)
+        parser.error("--pack arcade32x needs the 32X ROM (--deluxe FILE or $VR_DELUXE_ROM)")
     roms, saturn, out = _paths(args, parser)
     if args.command == "check" and args.pack != "saturn":
         from vrtools.arcade import pack as packs

@@ -195,6 +195,7 @@ MIXED = check(Pack("mixed", (*COURSES[:4], replace(ISLAND_TOP, bank=4, tgp_slot=
 # vr-complete (docs/ROADMAP.md, M13 step 5): the two courses of the 32X ROM that no other version has, through the PS2 course
 # path. Sand Park's ground is 1640 by 1603 units and Highland's 846 by 1350: each has its own place on the map
 # (`deluxe32x.course_source`).
+NEW_COURSES_32X = 7                                                                  # (tencourse.NEW_COURSES: a set has 7 new entries)
 DELUXE_TIERS = ((100.0, None, False), (60.0, None, False), (30.0, None, False))     # (the 32X ground is one set: each tier has it)
 SAND_PARK = DeluxePlan(0, "SAND PARK", 1, 4, 0, 0, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID, source="SAND PARK",
                        tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000)
@@ -217,7 +218,16 @@ UNIFIED = check(Pack("unified", (*UNIFIED_COURSES, Hidden(9), Hidden(9)),
 UNIFIED_DELUXE = check(Pack("unified", (*UNIFIED_COURSES, replace(HIGHLAND, bank=5, tgp_slot=13), replace(SAND_PARK, bank=7, tgp_slot=14)),
                             menu=15, magic=UNIFIED_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
                             blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True, more_cars=True))
-PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST}
+# vr-complete (GitHub issue 3, 2026-12-03): the arcade courses and the two courses of the 32X ROM, for a player who has the ROM
+# and no disc. The two courses go in the copies of their hosts' banks and in the first new TGP slots, as the custom pack puts its
+# tracks (Sand Park's host is Bay Bridge, Highland's is Acropolis). The cars come from the 32X ROM only (`cardir.install_cars`).
+ARCADE32X_MAGIC = b"S-RAM CHECK OK DX\x00"
+ARCADE32X = check(Pack("arcade32x", (replace(SAND_PARK, bank=4, tgp_slot=3), replace(HIGHLAND, bank=5, tgp_slot=4),
+                                     *[Hidden(1)] * (NEW_COURSES_32X - 2)),
+                       menu=5, magic=ARCADE32X_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
+                       blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True,
+                       more_cars=True))
+PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST, "arcade32x": ARCADE32X}
 
 
 # vr-complete (docs/ROADMAP.md, M11): the custom pack. It has the three arcade courses and the custom tracks of a folder,
