@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from vrtools.arcade.tgp import SURFACE_GRASS, SURFACE_TARMAC, SURFACE_WALL, Collision, Quad16, xz_area
 from vrtools.convert.geometry import ConvertError, WorldQuad, course_quads, to_arcade
-from vrtools.convert.lap import ROAD_SPACING, centreline
+from vrtools.convert.lap import ROAD_SPACING, centreline, per_road_point, road_points
 from vrtools.saturn.course import SaturnCourse
 
 HeightFn = Callable[[float, float], float]
@@ -1018,7 +1018,7 @@ BARRIER_QUANT = 1.0            # a barrier width is rounded UP to this grid (Pha
                                # line WALL_OVERLAP + VERGE_SCAN_STEP inside the grass a wheel met the wall 2.5-5 units before the
                                # drawn rock — Pascal, rec98 Diablo 134-146 R: "stopped by something invisible")
 BARRIER_EDGE_TOL = 2.0         # a barrier wall's run: measured edges within this (the shore's 0.5 follows the edge finer)
-FACE_GAP = 6                   # Phase 22k: points where the scan found no face between two found ones on the same side, up to this
+FACE_GAP = road_points(6)                   # Phase 22k: points where the scan found no face between two found ones on the same side, up to this
                                # many, take the line between them (the rock's outline; Diablo 313-315 between 39.5 and 17.5 out)
 BARRIER_MAX_TURN = 8.0         # ... through this much heading change (degrees)
 CURB_MARGIN = 1.0              # Phase 22k (3b): a drawn curb narrows the AI lines anywhere only where it stands this far beyond the
@@ -1028,7 +1028,7 @@ PROP_MIN_LATERAL = 6.5         # Phase 22k (3a): a prop's face (group 4: gate po
                                # drawn face from this lateral out (LANE_MIN_WALL: the road is trimmed to it and the AI lines narrow,
                                # as at Amazon's curb); nearer, over the road, it is ignored (Metropolis 126-128 R: a building's
                                # faces 4-6 out). Props take no median (a post is one point) and no gap fill (no line between posts).
-BARRIER_SPREAD = 2             # a point's width is the median over this many points either side (a lone tree or pillar
+BARRIER_SPREAD = road_points(2)             # a point's width is the median over this many points either side (a lone tree or pillar
                                # is not a wall: wall_insets would pull the wall in over 12 points around it)
 
 
@@ -1118,7 +1118,7 @@ MEDIAN_MAX = 6.0               # Phase 22p: a drawn barrier with tarmac beyond i
 MEDIAN_MIN = 2.0               # a median wall is at least this wide (a rail on continuous ground: no gap in the drawn ground)
 MEDIAN_IN = 0.5                # the wall starts this far inside the face (the face is the median over BARRIER_SPREAD points)
 MEDIAN_NEAR = 1.5              # tarmac must lie this far inside the face for the face to stand between two strips
-MEDIAN_MIN_RUN = 3             # a median needs this many consecutive points on a side (isolated finds, 1-2 points 15-50 out
+MEDIAN_MIN_RUN = road_points(3)             # a median needs this many consecutive points on a side (isolated finds, 1-2 points 15-50 out
                                # where some tarmac lies beyond a face, stood on every course: Alpine 188 R, Pacific 201 R)
 
 
@@ -1313,11 +1313,11 @@ TRIM_STEP = 0.5                # the tarmac's trim line is checked every this ma
 
 
 LANE_MIN_SCALE = 0.5           # Phase 22c: the AI lines narrow at most to this share of their offsets (the +8 line at 4)
-LANE_TAPER = 0.05              # ... and widen back by this much per centreline point (10 units) either side
-LANE_REACH = 10                # ... over at most this many points
+LANE_TAPER = per_road_point(0.05)              # ... and widen back by this much per centreline point (10 units) either side
+LANE_REACH = road_points(10)                # ... over at most this many points
 LANE_MIN_WALL = 6.5            # a wall place nearer the centre than this narrows nothing (a face measured over the road, Diablo
                                # 93-97 at 7 of 12; Amazon's curb at 10-11 lies under the slice's tarmac, which runs to 14-15)
-LANE_START_CLEAR = 6           # ... and nothing narrows within this many points of the start line (Alpine's gantry legs, 9 out
+LANE_START_CLEAR = road_points(6)           # ... and nothing narrows within this many points of the start line (Alpine's gantry legs, 9 out
                                # at points 0 and 4, pulled the wall over the grid and the start-line band)
 _LANES: list[tuple[float, float]] | None = None   # the lane scales of the collision being built (saturn_collision sets them)
 
@@ -1347,13 +1347,13 @@ def lane_scales(faces, points=(), always=None) -> list[tuple[float, float]]:
 
 
 LINE_CLEAR = 3.0               # Phase 22n: the outer AI lines keep this far inside the Saturn's own tarmac band (WALL_CLEARANCE)
-SHIFT_TAPER = 1.0              # ... and the lines' sideways shift changes by at most this per centreline point (10 units)
+SHIFT_TAPER = per_road_point(1.0)              # ... and the lines' sideways shift changes by at most this per centreline point (10 units)
 SHIFT_REACH = 60.0             # the band is measured this far either side of the centreline
 SHIFT_GAP = 1.0                # slices this close across the road are one band
-SHIFT_MIN_RUN = 8              # a shift needs its cause over at least this many consecutive points: a shorter notch in the band (a
+SHIFT_MIN_RUN = road_points(8)              # a shift needs its cause over at least this many consecutive points: a shorter notch in the band (a
                                # junction's mouth at Metropolis 186-191, 60 units) stays with the coverage fill, else the lines
                                # swung 11 units across the crossing and back and three cars read the other road's point
-SHIFT_GRID_CLEAR = (20, 25)    # no shift within this many points before / after the start line: the grid's rows stand there at
+SHIFT_GRID_CLEAR = (road_points(20), road_points(25))    # no shift within this many points before / after the start line: the grid's rows stand there at
                                # the game's fixed places (Surfers Road's right column lost its tarmac when the band moved 10 left).
                                # The build passes the template's own zone: Big Forest's grid stands 13 points before the line to 3
                                # after, Bay Bridge's and Acropolis's from the line to 15 after (Metropolis's building, 322-352,
@@ -1365,7 +1365,7 @@ _NAMED: tuple = ()                 # the named lane-point ranges (CoursePlan.lan
 
 
 BAND_DECK = 4.0                # a quad whose corners all lie more than this above or below the road at the point is another deck
-BAND_LAP_WINDOW = 15           # ... and only when its place on the lap (`_front_points`) is within this many points of the point: a road
+BAND_LAP_WINDOW = road_points(15)           # ... and only when its place on the lap (`_front_points`) is within this many points of the point: a road
                                # crossing at grade (Metropolis 206-210: a 38-unit slab the lap crosses again 150 points on) is not the band
 BAND_STEP = 1.0                # ... and a strip joins the band only where its surface continues the band's within this at the join
                                # (a banking rises strip by strip; Metropolis's junction road, 4 units up, met the band in plan)

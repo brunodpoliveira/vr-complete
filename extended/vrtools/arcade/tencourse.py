@@ -39,9 +39,9 @@ from vrtools.convert.collision import saturn_collision
 from vrtools.convert.geometry import OUTSIDE_MAP_MAX, ConvertError, convert_tiles, placed
 from vrtools.convert.silhouette import FarCopy
 from vrtools.convert.preview import course_picture, with_name
-from vrtools.convert.lap import Lap, centreline, order_slices
+from vrtools.convert.lap import Lap, centreline, order_slices, road_points
 from vrtools.convert.place import COURSE_OF_TEMPLATE, GRID_OF_COURSE, choose_placement, grid_pose
-GRID_CLEAR_OF_COURSE = {0: (20, 10), 1: (5, 25), 2: (5, 25)}   # Phase 22n: centreline points before / after the line where the AI lines'
+GRID_CLEAR_OF_COURSE = {k: (road_points(a), road_points(b)) for k, (a, b) in {0: (20, 10), 1: (5, 25), 2: (5, 25)}.items()}   # Phase 22n: centreline points before / after the line where the AI lines'
                                                             # shift stays 0 (the grid: Big Forest's 13 points before the line to 3 after,
                                                             # Bay Bridge's and Acropolis's from the line to 15 after, race dumps)
 from vrtools.convert.profile import _ground_quads, arc_height, banked_height, road_profile
@@ -904,7 +904,7 @@ def install_dirscreen_block(rs: RomSet) -> RomSet:
     return out
 
 
-START_GATE_NEAR = 8            # Phase 22o: a course whose Saturn START gate stands within this many road points of its line gets no
+START_GATE_NEAR = road_points(8)            # Phase 22o: a course whose Saturn START gate stands within this many road points of its line gets no
                                # host start gantry (Pascal, p22play99 Metropolis: "2 start flags" since the 22l flag starts; Amazon
                                # Falls and Metropolis start at the gate, the Oval and Surfers Road 50-60 units after it; Diablo's
                                # gate is 36 points before its line and keeps both)

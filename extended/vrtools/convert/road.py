@@ -14,15 +14,15 @@ from dataclasses import dataclass
 from vrtools.arcade.course import RoadPoint, Segment
 from vrtools.arcade.tgp import Quad16
 from vrtools.convert.geometry import ConvertError
-from vrtools.convert.lap import ROAD_SPACING, Lap, centreline
+from vrtools.convert.lap import ROAD_SPACING, Lap, centreline, road_points
 from vrtools.convert.profile import _arc_profile, centreline_arcs, profile_height
 
 AI_OFFSETS = (-8.0, -3.0, 3.0, 8.0, 5.0, 0.0, -5.0)   # lateral offsets (arcade units, right positive) of the seven AI lines
 LINES = 8                                              # centreline + seven AI lines (five addressed by the pointer block, three follow)
 FLAG_PLAIN = 1
 END_SNAP = 3                   # a first/last segment within this many points of 0 / n-1 is pinned to it
-SEGMENT_WINDOW = 15            # a quad's road point is searched up to this many points past the previous quad's
-SEGMENT_BACK = 8               # ... and this many behind it (Phase 22m: a side strip listed before the road's quads can lie ahead of them)
+SEGMENT_WINDOW = road_points(15)            # a quad's road point is searched up to this many points past the previous quad's
+SEGMENT_BACK = road_points(8)               # ... and this many behind it (Phase 22m: a side strip listed before the road's quads can lie ahead of them)
 SEGMENT_MAX_LEN = 200.0        # a quad longer than this is a degenerate sliver and keeps the previous road point
 SEGMENT_REACH = 60.0           # ... unless no point there is within this distance of the quad's front (side-by-side strips sit up to 60 units out)
 FLAG_PIT = 66                            # the arcade's pit-lane segments (Big Forest quads 30-59, 1085-1088); never emitted here

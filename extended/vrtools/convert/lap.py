@@ -350,6 +350,16 @@ def arc_of(lap: Lap, x: float, z: float) -> float:
 ROAD_SPACING = float(os.environ.get("VR_ROAD_SPACING", "10.0"))
 
 
+def road_points(count: int) -> int:
+    """A count of road points that was set for points 10 units apart, for the points of ROAD_SPACING (the same count at 10)."""
+    return max(1, round(count * 10.0 / ROAD_SPACING)) if count else 0
+
+
+def per_road_point(value: float) -> float:
+    """A change for each road point that was set for points 10 units apart, for the points of ROAD_SPACING."""
+    return value * ROAD_SPACING / 10.0
+
+
 def centreline(lap: Lap, spacing: float = ROAD_SPACING, bin_size: float = 10.0, window: int = 3) -> list[Point2]:
     """A smooth centreline of the lap (arcade x, z) resampled every `spacing` units of arc from the start.
 
