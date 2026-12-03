@@ -88,10 +88,10 @@ int relody_event_value(relody_event::kind what)
 	case kind::hit_from_behind: return -30;
 	case kind::side_contact: return -15;
 	case kind::hit_by_driver: return -2;
-	case kind::clean_pass: return 8;
+	case kind::clean_pass: return 4;   // (8 before 2026-12-03: 35 of his 39 drivers were Friendly or Ally)
 	case kind::rough_pass: return -10;
-	case kind::passed_by_driver: return 2;
-	case kind::wheel_to_wheel: return 6;
+	case kind::passed_by_driver: return 1;
+	case kind::wheel_to_wheel: return 3;
 	}
 	return 0;
 }
@@ -149,7 +149,43 @@ void relody_opinions::add(const relody_event &event)
 {
 	if (event.driver < 1 || event.driver >= RELODY_DRIVERS) return;
 	int &v = value[size_t(event.driver)];
-	v = std::clamp(v + relody_event_value(event.what), -100, 100);
+	int step = relody_event_value(event.what);
+	if (relody_temper(event.driver) <= GRUDGE) step = step > 0 ? step / 2 : step * 3 / 2;
+	v = std::clamp(v + step, -100, 100);
+}
+
+int relody_temper(int driver)
+{
+	// 15 tempers, the same for driver N and N + 15: a mean of -11, 7 of 15 Cold or Hostile, 3 Friendly, 5 with a grudge
+	static constexpr std::array<int, 15> TEMPERS{ { -45, 10, -25, 30, -5, -60, 0, 20, -30, -15, 15, -40, 5, -20, 0 } };
+	return driver < 1 ? 0 : TEMPERS[size_t((driver - 1) % 15)];
+}
+
+void relody_opinions::settle(int drivers)
+{
+	for (int d = 1; d < std::min(drivers, RELODY_DRIVERS); d++) {
+		int &v = value[size_t(d)];
+		v += int(std::lround(float(relody_temper(d) - v) * SETTLE));
+	}
+}
+
+relody_opinions relody_race_opinions(model1 &machine, const relody_opinions &opinions, std::array<bool, RELODY_DRIVERS> *top)
+{
+	constexpr uint32_t CAR_PLACE = 0x123;   // of a car record: its place in the race, 0 the first
+	relody_opinions out = opinions;
+	if (top) top->fill(false);
+	const uint32_t player = player_record(machine);
+	if (!player) return out;
+	int driver = 0;
+	for (int record = 0; record < race_car_count(machine); record++) {
+		const uint32_t car = CARS + CAR_BYTES * uint32_t(record);
+		if (car == player) continue;
+		driver++;
+		if (machine.read8(car + CAR_PLACE) >= TOP_DEFEND) continue;
+		out.value[size_t(driver)] = -100;
+		if (top) (*top)[size_t(driver)] = true;
+	}
+	return out;
 }
 
 const char *relody_opinions::word(int value)

@@ -540,7 +540,8 @@ private:
 			// RELODY (docs/ROADMAP.md, M9), in each course set too.
 			if (modes_open())
 				items.push_back({ "RELODY", "Racers Like Or Dislike You. The other drivers get an opinion of you from how you race them: a clean "
-					"pass and a fair fight make friends, a hit makes enemies. A hostile driver defends and attacks harder. A friendly driver lets you pass.",
+					"pass and a fair fight make friends, a hit makes enemies. A hostile driver defends and attacks harder. A friendly driver lets you pass. "
+					"The top 7 of a race always defend hard. After each race, each driver goes part of the way back to its own temper.",
 					[this] { return std::string(relody_on ? "On" : "Off"); }, {}, [this] { ctx->push_page(relody_page()); } });
 		}
 		if (shared) items.push_back({ "Language", "The game's own text for all players and the Live Monitor: Japanese or English. Changing it restarts the game when the menu closes.",
@@ -1136,6 +1137,8 @@ private:
 	int relody_level = 2;   // 2: the C++ opponent driver, 1: the arcade code (settings.ini: relody_level = 1; docs/STUDY-RELODY2.md)
 	// The behaviour changes of level 2 (opponent_behaviour; settings.ini, each "on"; no menu row yet). All off by default.
 	bool relody_mistakes = true, relody_defend = true, relody_attack = true, relody_give_room = true;
+	relody_opinions relody_race_ops;                // the opinions of this frame of the race (relody_race_opinions)
+	std::array<bool, RELODY_DRIVERS> relody_top{};  // the drivers that the top-of-the-race rule changed in this frame
 	bool relody2_race = false;           // a race with level 2 runs (for its log line at the end)
 	opponent_counts relody2_from{};      // the counts at the start of that race
 	std::array<std::pair<const char *, bool *>, 4> relody2_switches()
@@ -1182,7 +1185,10 @@ private:
 			b.defend = on && relody_defend;
 			b.attack = on && relody_attack;
 			b.give_room = on && relody_give_room;
-			b.opinions = opinions.value;
+			// (the top of the race defends hard, whatever its opinion: relody_race_opinions; the mistakes keep the own opinion)
+			relody_race_ops = race ? relody_race_opinions(ctx->machine, opinions, &relody_top) : opinions;
+			b.opinions = relody_race_ops.value;
+			b.mistake_opinions = opinions.value;
 			b.frame = relody_frames;
 			set_opponent_behaviour(b);
 			// At the end of a race with level 2: the count of each change in that race, in the log
@@ -1205,21 +1211,23 @@ private:
 			// 2 seconds at most, and the same driver's line note one time for each 20 seconds.
 			relody_frames++;
 			std::string note;
-			relody_pace_now.frame(ctx->machine, opinions);
+			relody_pace_now.frame(ctx->machine, relody_race_ops);
 			for (const auto &[driver, way] : relody_pace_now.changed) {
 				if (relody_frames - relody_line_note[size_t(driver)] < 1200) continue;
 				relody_line_note[size_t(driver)] = relody_frames;
-				note = relody_name(driver) + " (" + relody_opinions::word(opinions.value[size_t(driver)]) + ") " +
+				if (relody_top[size_t(driver)] && way > 0) note = relody_name(driver) + " defends its place";
+				else note = relody_name(driver) + " (" + relody_opinions::word(opinions.value[size_t(driver)]) + ") " +
 					(way > 0 ? "blocks you" : "gives you room");
 			}
 			for (const auto &event : relody_watch.frame(ctx->machine)) {
 				const int before = opinions.value[size_t(event.driver)];
 				opinions.add(event);
-				const int now = opinions.value[size_t(event.driver)], step = relody_event_value(event.what);
+				const int now = opinions.value[size_t(event.driver)], step = now - before;
 				fprintf(stderr, "RELODY: driver %d (%s), %s: its opinion is now %d\n", event.driver + 1, roster_name(event.driver).c_str(),
 					relody_event_name(event.what), now);
 				const bool new_word = std::string(relody_opinions::word(before)) != relody_opinions::word(now);
-				if (std::abs(step) >= 6 || new_word)
+				if (std::abs(step) >= 6 || new_word)   // (a step of 0: the opinion was at its end already)
+					if (step != 0)
 					note = relody_name(event.driver) + ": " + relody_event_note(event.what) + ", " + (step > 0 ? "+" : "") + std::to_string(step) +
 						" (" + relody_opinions::word(now) + ", " + std::to_string(now) + ")";
 			}
@@ -1231,7 +1239,12 @@ private:
 				else if (ctx->toast) ctx->toast(note);
 				fprintf(stderr, "RELODY note: %s\n", note.c_str());
 			}
-		} else if (relody_race) ctx->settings_changed();   // (the race's end: the opinions go to the settings)
+		} else if (relody_race) {
+			// The race's end: each opinion goes part of the way back to the driver's temper, and the opinions go to the settings
+			opinions.settle(race_drivers());
+			fprintf(stderr, "RELODY: the race ended, the opinions after the move to each temper: %s\n", opinions.text().c_str());
+			ctx->settings_changed();
+		}
 		relody_race = race;
 	}
 	menu_page relody_page()
@@ -1291,9 +1304,10 @@ private:
 			};
 			page.items.push_back(std::move(row));
 		}
-		page.items.push_back({ "Forget all opinions", "Each driver is neutral again.", {}, {},
+		page.items.push_back({ "Forget all opinions", "Each driver goes back to its own temper.", {}, {},
 			[this, again] {
 				opinions = {};
+				for (int d = 1; d < RELODY_DRIVERS; d++) opinions.value[size_t(d)] = relody_temper(d);
 				ctx->settings_changed();
 				again(0);
 			} });

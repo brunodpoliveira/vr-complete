@@ -61,11 +61,26 @@ private:
 	int m_frame = 0;
 };
 
+// The temper of a driver (the project owner, 2026-12-03: "there should be a bigger spread on opinions; as in i think there
+// are too many friendly drivers"): the opinion that the driver goes back to after each race, -60 to 30. A driver with a
+// temper of GRUDGE or less holds a grudge: it gets half of each good event and 1.5 times each bad event.
+constexpr int GRUDGE = -25;
+int relody_temper(int driver);
+// The share of the way back to the temper after each race
+constexpr float SETTLE = 0.25f;
+
+// The top of the race (his word of 2026-12-03: "the top 7 drivers are always -100, or at least that they defend hard
+// regardless of standing"): in the player's race, a driver in place 1 to TOP_DEFEND races the player as a hostile driver
+// (-100) for the pace, the line, defend, attack and give room. Its own opinion stays, and the mistakes still come from it.
+constexpr int TOP_DEFEND = 7;
+
 // The opinions: -100 (the driver hates the player) to 100 (the driver likes the player), 0 at the start.
 struct relody_opinions
 {
 	std::array<int, RELODY_DRIVERS> value{};
 	void add(const relody_event &event);
+	// After a race: each opinion goes SETTLE of the way to the driver's temper.
+	void settle(int drivers);
 	// One word for the menu: "Hostile", "Cold", "Neutral", "Friendly", "Ally".
 	static const char *word(int value);
 	// A line for the settings file, and back (a text that is not such a line gives no opinions). The line has the drivers
@@ -80,6 +95,10 @@ struct relody_opinions
 // A hostile driver in front defends: it is faster while the player is close behind. A hostile driver behind attacks.
 // A friendly driver in front lets the player pass. Far from the player the factor is 1.
 float relody_pace(int opinion, float ahead, float lateral);
+
+// The opinions for this frame of the player's race: the drivers in place 1 to TOP_DEFEND (not the player) at -100. A driver
+// is a number as in relody_opinions. `top` (if given) gets true for each driver that the rule changed.
+relody_opinions relody_race_opinions(model1 &machine, const relody_opinions &opinions, std::array<bool, RELODY_DRIVERS> *top = nullptr);
 
 // Applies the pace and the line: on each frame of the player's own race, the performance number of each driver is the
 // game's own value times its factor. A driver near and in front of the player also changes its line: the game's drivers

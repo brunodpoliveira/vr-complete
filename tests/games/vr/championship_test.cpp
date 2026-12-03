@@ -110,14 +110,34 @@ int main()
 	// RELODY
 	relody_opinions o;
 	CHECK(o.text() == "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
-	o.add({ relody_event::kind::hit_from_behind, 3, 100 });
+	o.add({ relody_event::kind::hit_from_behind, 3, 100 });   // (driver 3 holds a grudge: 1.5 times -30)
 	o.add({ relody_event::kind::clean_pass, 5, 200 });
 	o.add({ relody_event::kind::clean_pass, 0, 200 });    // (the player has no opinion of the player)
-	o.add({ relody_event::kind::clean_pass, 16, 200 });   // (no such driver)
-	CHECK(o.value[3] == -30 && o.value[5] == 8 && o.value[0] == 0);
-	// (report 10: one hit makes a driver Cold, and two clean passes make a driver Friendly)
-	CHECK(std::string(relody_opinions::word(o.value[3])) == "Cold" && std::string(relody_opinions::word(2 * o.value[5])) == "Friendly");
-	CHECK(relody_pace(o.value[3], 10.0f, 0.0f) > 1.1f && relody_pace(2 * o.value[5], 10.0f, 4.0f) < 0.95f);
+	o.add({ relody_event::kind::clean_pass, 40, 200 });   // (no such driver)
+	CHECK(o.value[3] == -45 && o.value[5] == 4 && o.value[0] == 0);
+	// (2026-12-03: one hit makes a driver Cold, and three clean passes make a driver Friendly; a grudge halves a good step)
+	CHECK(std::string(relody_opinions::word(-30)) == "Cold" && std::string(relody_opinions::word(3 * o.value[5])) == "Friendly");
+	o.add({ relody_event::kind::clean_pass, 1, 200 });    // (driver 1: temper -45, a grudge)
+	CHECK(o.value[1] == 2 && relody_temper(1) <= GRUDGE && relody_temper(16) == relody_temper(1) && relody_temper(2) > GRUDGE);
+	CHECK(relody_pace(o.value[3], 10.0f, 0.0f) > 1.1f && relody_pace(3 * o.value[5], 10.0f, 4.0f) < 1.0f);
+	{
+		// the tempers: a spread, more Cold and Hostile drivers than Friendly ones; settle goes a quarter of the way back
+		int cold = 0, friendly = 0, sum = 0;
+		for (int d = 1; d <= 15; d++) {
+			const int t = relody_temper(d);
+			cold += t <= -12;
+			friendly += t >= 12;
+			sum += t;
+		}
+		CHECK(cold > friendly && sum < 0 && friendly >= 2);
+		relody_opinions s;
+		s.value[2] = 100;      // (temper 10)
+		s.value[6] = 100;      // (temper -60)
+		s.settle(16);
+		CHECK(s.value[2] == 77 && s.value[6] == 60 && s.value[1] == -11 && s.value[16] == 0);   // (16: not in a race of 16 cars)
+		for (int k = 0; k < 30; k++) s.settle(16);
+		CHECK(std::abs(s.value[6] - relody_temper(6)) <= 2 && std::abs(s.value[2] - relody_temper(2)) <= 2);
+	}
 	for (int k = 0; k < 20; k++) o.add({ relody_event::kind::hit_from_behind, 7, k });
 	CHECK(o.value[7] == -100);
 	for (int k = 0; k < 60; k++) o.add({ relody_event::kind::clean_pass, 8, k });

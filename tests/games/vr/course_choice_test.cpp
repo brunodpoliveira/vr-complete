@@ -228,6 +228,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		behaviour.give_room = named.find("give_room") != std::string::npos;
 	}
 	behaviour.opinions = opinions.value;
+	behaviour.mistake_opinions = opinions.value;
 	game::vr::set_opponent_behaviour(behaviour);
 	// The measure of the behaviour changes: race frames with a driver near in front of the player (2 to 30 ahead, 9 to the
 	// side), with one in the lane of the player (3 to the side at most), and with one close behind (2 to 20 behind, 9 to the side)
@@ -651,6 +652,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		}
 		if (relody2 && m.work_ram()[0x1138] == 0x14) {
 			behaviour.opinions = opinions.value;
+			behaviour.mistake_opinions = opinions.value;
 			behaviour.frame = racing;
 			game::vr::set_opponent_behaviour(behaviour);
 			const auto number = [&](uint32_t a) { const uint32_t bits = m.read32(a); float f; std::memcpy(&f, &bits, 4); return f; };

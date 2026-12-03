@@ -61,6 +61,8 @@ struct opponent_behaviour
 	bool attack = false;
 	bool give_room = false;
 	std::array<int, MOST_CARS> opinions{};   // as relody_opinions::value: driver N is the Nth car record that is not the player's
+	                                         // (in the race: the top of the race at -100, relody_race_opinions)
+	std::array<int, MOST_CARS> mistake_opinions{};   // the drivers' own opinions, for the mistakes (late braking, wide)
 	int frame = 0;                           // the race frame (for wide_window)
 	bool any() const { return mistakes || defend || attack || give_room; }
 };

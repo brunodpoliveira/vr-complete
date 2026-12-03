@@ -63,7 +63,7 @@ uint32_t late_brake(model1 &machine, uint32_t car, uint32_t corner, uint32_t own
 	const float yaw = -float(int16_t(machine.read16(player + car_field::YAW))) * (3.14159265f / 32768.0f);
 	const float fx = std::sin(yaw), fz = std::cos(yaw);
 	const float dx = at(car, car_field::X) - at(player, car_field::X), dz = at(car, car_field::Z) - at(player, car_field::Z);
-	const float share = late_brake_share(behaviour.opinions[size_t(driver)], dx * fx + dz * fz, dx * fz - dz * fx);
+	const float share = late_brake_share(behaviour.mistake_opinions[size_t(driver)], dx * fx + dz * fz, dx * fz - dz * fx);
 	if (share <= 0) return corner;
 	counts.late_brakes++;
 	return std::bit_cast<uint32_t>(c + (o - c) * share);
@@ -74,7 +74,7 @@ uint32_t late_brake(model1 &machine, uint32_t car, uint32_t corner, uint32_t own
 struct player_view
 {
 	bool on = false;
-	int record = -1, opinion = 0;
+	int record = -1, opinion = 0, mistake_opinion = 0;
 	float ahead = 0, lateral = 0;
 	float px = 0, pz = 0, fx = 0, fz = 1;   // the player's position and heading (fx, fz)
 };
@@ -97,6 +97,7 @@ player_view view_from_player(model1 &machine, uint32_t car)
 	v.lateral = dx * v.fz - dz * v.fx;
 	v.record = record;
 	v.opinion = behaviour.opinions[size_t(driver)];
+	v.mistake_opinion = behaviour.mistake_opinions[size_t(driver)];
 	v.on = std::fabs(v.lateral) <= 12.0f && v.ahead > -60.0f && v.ahead < 40.0f;
 	return v;
 }
@@ -542,7 +543,7 @@ void part3(part_run &s)
 	}
 	n += 3;   // (mov.h, and.h, be)
 	if (!f.z) { pc = 0xfece18; set_low(R[21], 2); n++; }
-	if (behaviour.mistakes && s.corner && s.view.on && s.view.opinion <= -12 && wide_window(behaviour.frame, s.view.record)) {
+	if (behaviour.mistakes && s.corner && s.view.on && s.view.mistake_opinion <= -12 && wide_window(behaviour.frame, s.view.record)) {
 		// Level 2, mistakes: going wide. Not the arcade's value: the turn of the yaw takes 2 times as many frames.
 		set_low(R[21], uint16_t(R[21]) * 2u);
 		counts.wide++;
