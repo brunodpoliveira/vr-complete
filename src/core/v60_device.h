@@ -5,6 +5,7 @@
 #pragma once
 #include "mame_shim.h"
 #include <array>
+#include <vector>
 
 class v60_device
 {
@@ -44,6 +45,13 @@ public:
 	void set_irq_line(int state);     // CLEAR_LINE / ASSERT_LINE / HOLD_LINE
 	void set_nmi_line(int state);
 	void stall() { m_stall_io = 1; }
+	// Option B (rec::set_override, docs/STUDY-RELODY2.md): the native code can do a part of a routine in C++ as one step,
+	// with no interrupt and no end of the slice in it. For the lockstep test, the interpreter then runs the arcade code of
+	// the same part as one step too, so that the two machines take each interrupt at the same place. A part starts when the
+	// run loop is at `first`. It ends when PC is `next`, or after the instruction at `last` (a return). Empty: no part.
+	struct atomic_part { uint32_t first = 0, next = ~0u, last = ~0u; };
+	void set_atomic_parts(std::vector<atomic_part> parts) { m_parts = std::move(parts); }
+	const std::vector<atomic_part> &atomic_parts() const { return m_parts; }
 	// Wait states (MAME's adjust_icount): charged to whichever loop is running the code.
 	void adjust_icount(int n) { *m_cycles += n; }
 	int *m_cycles = &m_icount;
@@ -98,6 +106,8 @@ protected:
 	int m_irq_cycle() { return irq_vector ? irq_vector() : 0; }
 	void v60_do_irq(int vector);
 	void v60_try_irq();
+	std::vector<atomic_part> m_parts;
+	bool run_atomic_part();
 	typedef uint32_t (v60_device::*am_func)();
 	typedef uint32_t (v60_device::*op6_func)(int reg);
 

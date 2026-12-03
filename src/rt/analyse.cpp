@@ -17,6 +17,7 @@ struct analyser
 	const std::vector<code_range> &ranges;
 	program p;
 	std::set<uint32_t> entries;
+	std::set<uint32_t> splits;
 	std::map<uint32_t, std::set<uint32_t>> dyn;
 
 	uint8_t rd8(uint32_t a) const { return mem[a & 0xffffff]; }
@@ -135,6 +136,8 @@ struct analyser
 			uint32_t a = work.front();
 			work.pop_front();
 			while (!body.count(a)) {
+				if (a != entry && splits.count(a))   // (another function: the code calls it there)
+					break;
 				auto it = p.insns.find(a);
 				if (it == p.insns.end() || it->second.kind == insn_kind::bad)
 					break;
@@ -168,6 +171,7 @@ bool hints::read(const std::string &path)
 		else if (sscanf(line, "edge %x %x", &a, &b) == 2) edges[a].insert(b);
 		else if (sscanf(line, "irq %x %x", &a, &b) == 2) entries.insert(b);
 		else if (sscanf(line, "entry %x", &a) == 1) entries.insert(a);
+		else if (sscanf(line, "split %x", &a) == 1) splits.insert(a);
 		else if (sscanf(line, "ram %x %x", &a, &b) == 2) {
 			if (a >= b || b > 0x1000000) {
 				fprintf(stderr, "rec: invalid RAM code range in %s: %s", path.c_str(), line);
@@ -188,7 +192,10 @@ program analyse(const std::vector<uint8_t> &mem, const hints &h, bool keep_text,
 {
 	analyser an{ mem, keep_text, ranges };
 	an.p.ram = h.ram;
+	an.p.splits = h.splits;
 	an.entries = h.entries;
+	an.entries.insert(h.splits.begin(), h.splits.end());
+	an.splits = h.splits;
 	an.entries.insert(0xfffff0);       // reset
 	an.dyn = h.edges;
 	an.discover(h.covered);
@@ -230,6 +237,7 @@ void write_map(const program &p, const char *path)
 	fprintf(f, "# Model 1 code map for the recompiler: where the functions start\n"
 			   "# and where the indirect jumps and calls lead. Addresses only, nothing from the ROM.\n");
 	for (const function &fn : p.functions) fprintf(f, "entry %06x\n", fn.entry);
+	for (uint32_t a : p.splits) fprintf(f, "split %06x\n", a);
 	for (const auto &r : p.ram) fprintf(f, "ram %06x %06x\n", r.first, r.last);
 	for (auto &[a, ts] : p.edges)
 		for (uint32_t t : ts) fprintf(f, "edge %06x %06x\n", a, t);

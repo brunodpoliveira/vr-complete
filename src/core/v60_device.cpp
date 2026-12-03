@@ -2,6 +2,7 @@
 // MAME's v60.cpp (BSD-3-Clause, copyright-holders: Farfetch'd, R. Belmont); reset, run and the
 // IRQ entry are MAME's too, without the device framework.
 #include "v60_device.h"
+#include <algorithm>
 #include <cstdarg>
 
 void v60_fatal(const char *fmt, ...)
@@ -279,6 +280,11 @@ int v60_device::run(int cycles)
 	if (m_irq_line != CLEAR_LINE)
 		v60_try_irq();
 	while (m_icount > 0) {
+		if (!m_parts.empty() && run_atomic_part()) {
+			if (m_irq_line != CLEAR_LINE)
+				v60_try_irq();
+			continue;
+		}
 		m_PPC = PC;
 		if (on_exec) on_exec(PC);
 		m_icount -= 8;
@@ -288,4 +294,26 @@ int v60_device::run(int cycles)
 			v60_try_irq();
 	}
 	return cycles;
+}
+
+// A part that the native code does in C++ (set_atomic_parts): its arcade instructions one after the other, 8 cycles each,
+// with no interrupt and no end of the slice between them. The C++ code counts the same instructions and then lets the
+// slice end and an interrupt start (rec::tick). False when PC does not start a part.
+bool v60_device::run_atomic_part()
+{
+	const auto part = std::find_if(m_parts.begin(), m_parts.end(), [this](const atomic_part &p) { return p.first == PC; });
+	if (part == m_parts.end()) return false;
+	for (int guard = 0; guard < 4096; guard++) {
+		m_PPC = PC;
+		if (on_exec) on_exec(PC);
+		m_icount -= 8;
+		const uint32_t inc = (this->*s_OpCodeTable[OpRead8(PC)])();
+		PC += inc;
+		if (PC == part->next || m_PPC == part->last) return true;
+		// A read of the TGP that stalls: the instruction runs again. The C++ code lets the slice end and an interrupt start
+		// there (tgp_result in src/games/vr/opponent.cpp). Here the rest of the part then runs as normal code.
+		if (PC == m_PPC) return true;
+	}
+	v60_fatal("v60: the atomic part at %06x did not end in 4096 instructions (PC %06x)", part->first, PC);
+	return true;
 }

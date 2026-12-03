@@ -44,8 +44,11 @@ struct hints
 	std::map<uint32_t, std::set<uint32_t>> edges;   // indirect jump/call at a -> where it went
 	std::set<uint32_t> covered;                     // instructions seen running (optional)
 	std::vector<code_range> ram;                   // mutable executable ranges, exclusive end
+	// A function starts at each split address, and the body of no other function goes on into it: the code that comes to
+	// it calls it (rec::call), so that rec::set_override can take the place of the rest of a routine (option B).
+	std::set<uint32_t> splits;
 
-	// The hint file: "entry A", "edge A B", "irq L A", "pc A N", and "ram A B" (hex); others ignored.
+	// The hint file: "entry A", "edge A B", "irq L A", "pc A N", "ram A B" and "split A" (hex); others ignored.
 	bool read(const std::string &path);
 };
 
@@ -55,6 +58,7 @@ struct program
 	std::vector<function> functions;
 	std::map<uint32_t, std::set<uint32_t>> edges;   // the hints' real indirect jumps and calls
 	std::vector<code_range> ram;
+	std::set<uint32_t> splits;                      // hints::splits
 };
 
 // mem: the main CPU's address space as the recompiler sees it (16 MB: 24-bit addresses).
