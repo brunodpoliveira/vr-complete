@@ -161,7 +161,7 @@ Step 5 uses (b). It is the only choice with no `resume` and no split, and it is 
 | 3 | Part 3 (steer and move) in C++ | The same as step 1 | Done 2026-12-02. The split at FECDD1 and `drive_part3`. On the pack mc-d: the 32 car hashes are the same as with the setting off, with 544,831 calls of each part in C++ and 0 to the arcade code. The strict lockstep test passes with the setting on and off. |
 | 4 | Part 2 (brake and pass) in C++, the two passes as one function with the neighbour as a parameter | The same as step 1 | Done 2026-12-02. The split at FEC7B0 and `drive_part2`, which calls part 3. On the pack mc-d: the 32 car hashes are the same as with the setting off, with 544,831 calls of each part in C++ and 0 to the arcade code. The strict lockstep test passes with the setting on and off. |
 | 5 | The whole routine in C++, with no `resume`. Names for the fields of the car record in one header | The same as step 1, and the strict lockstep test of step 2 | Done 2026-12-02. `drive` does the whole routine, the stub of the rain module included, and `car_record.h` has the names. No split in the map. On the pack mc-d: the 32 car hashes are the same as with the setting off, with 544,831 calls in C++ and 0 to the arcade code, and the factor of rain in C++ in each race in rain. The strict lockstep test passes with the setting on and off. |
-| 6 | Behaviour changes (late braking is the first, done 2026-12-02), each behind its own setting and each driven by the opinion of RELODY level 1: defend (a hostile driver in front takes the lane in front of the player in part 2), attack (a hostile driver behind does not lift in the pass logic), mistakes (a cold driver brakes late in a turn in part 1, and sometimes goes wide), give room (a friendly driver takes the far lane) | For each change: a race with the change on and off gives other car hashes. A measure of the change (for example the frames that a driver is in front of the player, as in M9 step 4). With the change off the hashes are the same as the reference. | |
+| 6 | Behaviour changes (late braking is the first, done 2026-12-02), each behind its own setting and each driven by the opinion of RELODY level 1: defend (a hostile driver in front takes the lane in front of the player in part 2), attack (a hostile driver behind does not lift in the pass logic), mistakes (a cold driver brakes late in a turn in part 1, and sometimes goes wide), give room (a friendly driver takes the far lane) | For each change: a race with the change on and off gives other car hashes. A measure of the change (for example the frames that a driver is in front of the player, as in M9 step 4). With the change off the hashes are the same as the reference. | Done 2026-12-02 (see "Step 6" below). Each change has its own setting, all off by default. With each change on, a race of the test driver gives other car hashes and a measure. With all off: the 32 hashes of the reference, and the strict lockstep test passes. |
 | 7 | A person races with the changes | The project owner feels the difference | |
 
 The order is part 3 before part 2 because part 3 is short (about 40 instructions) and has no branches to the neighbours. Part 2 is the largest part (about 300 instructions) and has the logic that M12 wants to change.
@@ -192,11 +192,11 @@ The order is part 3 before part 2 because part 3 is short (about 40 instructions
 
 In a turn, part 1 gives each driver the same corner pace (2.847 less the turn x 6.7E-5). The performance number is only a cap. So RELODY level 1, which changes the performance number, can make a driver slower in a turn, but never faster.
 
-With `relody_level = 2` and RELODY on, in the race of the player, a cold or hostile driver near the player brakes late. Its pace in a turn is the corner pace plus a share of the difference to its performance number. The share is 0 at an opinion of -11, and 0.6 (`LATE_BRAKE`) from -40. "Near" is the range of the pace of level 1: to 40 in front of the player, to 60 behind it, and 12 to the side at most. The change is only for the other drivers, never for the car of the player. It changes only R0 at the end of part 1. The flags after part 1 are dead (see below), so no other state changes.
+Since step 6, late braking is a part of the change "mistakes" (`relody_mistakes = on`). Before step 6, `relody_level = 2` turned it on. With the setting and RELODY on, in the race of the player, a cold or hostile driver near the player brakes late. Its pace in a turn is the corner pace plus a share of the difference to its performance number. The share is 0 at an opinion of -11, and 0.6 (`LATE_BRAKE`) from -40. "Near" is the range of the pace of level 1: to 40 in front of the player, to 60 behind it, and 12 to the side at most. The change is only for the other drivers, never for the car of the player. It changes only R0 at the end of part 1. The flags after part 1 are dead (see below), so no other state changes.
 
 The flags at FEC7A7 are dead: the arcade code at FEC7A7 has two moves and then a compare. The stub of the rain module starts with a compare.
 
-`late_brake_share` in `src/games/vr/opponent.cpp` has the rule. `VR_TEST_RELODY2=2` turns it on in the drive test, with the opinions of `VR_TEST_RELODY`.
+`late_brake_share` in `src/games/vr/opponent.cpp` has the rule. `VR_TEST_RELODY2=2` turns it on in the drive test, with the opinions of `VR_TEST_RELODY` (since step 6: `VR_TEST_BEHAVIOUR` names the changes, and "mistakes" is the default).
 
 ## Test results
 
@@ -256,9 +256,78 @@ All on 2026-12-02, on the pack mc-d, with the same rules as step 4. Logs `relody
 | Setting off: strict lockstep test | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls. |
 | `VR_TEST_RELODY2=1`: strict lockstep test | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls. The C++ code did 267,091 calls, 0 calls went to the arcade code, and the factor of rain applied 7,200 times. The interpreter ran the arcade code of the routine, the stub and the code in RAM included, as one step. |
 
+## Step 6: the behaviour changes (done)
+
+The four changes are in `drive` (`src/games/vr/opponent.cpp`). Each one has its own switch in `opponent_behaviour` and its own key in settings.ini. The host reads the keys next to `relody_level` (`src/games/vr/host.cpp`). All are off by default, and no menu row has them yet. A change works only when all of these are true:
+
+- `relody_level = 2` and `relody = on`, and the key of the change is `on`.
+- The race of one cabinet: the host tests this, and the C++ code tests it again (501138 is 14 hex, 40DC8C is 0).
+- The car is not the car of the player.
+- The car is near the player: from 60 behind the player to 40 in front of it, and 12 to the side at most. These are the ranges of `relody_pace` and `late_brake_share`. "Ahead" and "to the side" are along and across the heading of the player.
+- The opinion of RELODY level 1 about the player fits the change. Hostile and cold are -12 or less, and friendly is 12 or more. The share of a change is the size of the opinion / 40, at most 1. The driver numbers are the numbers of `relody_pacer`.
+
+With all four off, the C++ code reads nothing more than the arcade code, and the routine stays equal to the arcade code.
+
+| Change | Key | The rule | Where in the routine | Counter |
+| --- | --- | --- | --- | --- |
+| Mistakes | `relody_mistakes` | A driver at -12 or less brakes late in a turn (the rule of late braking, unchanged). In a turn, it also goes wide in some windows of 60 race frames: in a window, the yaw turns to the target point in 2 times as many frames. `wide_window` chooses 1 window in 4 for each car, from the race frame and the car record, with no random source. So a test gives the same result each time. | Part 1 (the pace), part 3 (the count of frames of the turn, R21) | `late_brakes`, `wide` |
+| Defend | `relody_defend` | A driver at -12 or less, 0 to 40 in front of the player, moves its target point across to the lane of the player: by the side of the target point from the player x the share, at most 6 (`DEFEND_SHIFT`). | After part 2 (the target point R10, R11) | `defends` |
+| Attack | `relody_attack` | A driver at -12 or less, 0 to 60 behind the player, does not lift in the pass logic: when the second pass of part 2 makes the pace +48 lower, the pace stays. | Part 2, the second pass (FECC69) | `no_lift` |
+| Give room | `relody_give_room` | A driver at 12 or more, 0 to 25 in front of the player (the range of `relody_pace` for a friendly driver), moves its target point away from the lane of the player, to its own side: 4 (`ROOM_SHIFT`) x the share. | After part 2 (the target point) | `room` |
+
+The test switch `VR_TEST_RELODY2=2` turns on the changes that `VR_TEST_BEHAVIOUR` names (for example `defend,attack`). The opinions come from `VR_TEST_RELODY`. The test prints the counters, and three counts of race frames: a driver near in front of the player (2 to 30 ahead, 9 to the side), a driver in the lane in front (3 to the side at most), and a driver close behind (2 to 20 behind). The test driver of the program (`--autopilot`) gives the lap of the player.
+
+Before step 6, `relody_level = 2` turned late braking on by itself. Now it is a part of "mistakes", so `relody_level = 2` alone keeps the arcade behaviour.
+
+### Step 6: test results
+
+All on 2026-12-02, on the pack mc-d, with the test driver of the program (`--autopilot`), 3,600 race frames, normal direction, dry. Each pair is the same race with the change off (`VR_TEST_RELODY2=1`) and on (`VR_TEST_RELODY2=2`), with the same opinions for each of the 15 drivers. RELODY level 1 (the pace and the lines) is on in both. Logs `relody2p6-*` in `/home/pc/vr-sets/logs/`.
+
+| Change, opinions, course | Car hashes off / on | Counters (on) | Measure off / on |
+| --- | --- | --- | --- |
+| Mistakes, -25, Bay Bridge | eb98cd77 / 168979ed | 7 late brakes, 112 wide | Lap of the player 3,386 / 3,378 frames. Near in front 1,634 / 1,730 frames. |
+| Mistakes, -25, Amazon Falls | 98803a1e / 1099a48e | 22 late brakes, 126 wide | Lap 2,772 / 2,774 frames. Near in front 1,424 / 1,437 frames. |
+| Defend, -60, Bay Bridge | 4c4a120d / 3563f44e | 1,191 defend | Lap 3,290 frames / no lap in 3,600 frames. Near in front 1,694 / 849 frames. |
+| Defend, -60, Amazon Falls | e2f9ed6f / 79f0ddb6 | 3,739 defend | Lap 2,772 / 2,950 frames. Near in front 2,404 / 3,140 frames. |
+| Attack, -60, Bay Bridge | 4c4a120d / 1477d666 | 86 no lift | Close behind 738 / 990 frames. Lap 3,290 / 3,262 frames. |
+| Attack, -60, Amazon Falls | e2f9ed6f / ecb07949 | 255 no lift | Close behind 764 / 1,078 frames. Lap 2,772 / 2,974 frames. |
+| Give room, 40, Bay Bridge | 10144a30 / f09af55b | 369 room | Lap 3,184 / 3,134 frames. In the lane in front 396 / 582 frames. |
+| Give room, 40, Amazon Falls | 6b439d0f / 97502068 | 480 room | Lap 2,982 / 2,782 frames. In the lane in front 308 / 182 frames. |
+
+What the measures show:
+
+- Each change gives other car hashes, and its counter shows how often it acted.
+- Defend makes the race of the player slower: 178 frames more on the lap of Amazon Falls. On Bay Bridge the player did not finish the lap in 3,600 frames (3,290 with the change off). On Amazon Falls the hostile drivers stayed near in front of the player for 31 % more frames. On Bay Bridge the player fell back, so fewer drivers were near.
+- Attack keeps the hostile drivers close behind the player: 34 % and 41 % more frames.
+- Give room makes the lap of the player faster: 50 and 200 frames. The count of frames with a driver in the lane in front goes down on Amazon Falls, but up on Bay Bridge. That count is not a clean measure for this change: a friendly driver that gives room is also a car that the player reaches sooner.
+- Mistakes are small changes: 7 to 22 late brakes and 112 to 126 calls with a wide turn in 3,600 race frames. The lap of the player changes by 2 to 8 frames.
+
+The test driver is not a person. These numbers show that each change acts and in which direction, not how a race feels. Step 7 is the drive of the project owner.
+
+### Step 6: equality with all changes off
+
+The same tests as step 5, on the pack mc-d, with the binaries of step 6 and all four changes off.
+
+| Test | Result |
+| --- | --- |
+| Build, `vr_gameplay_test` (with checks of `wide_window`: the same answer in each frame of a window, about 1 window in 4) | Passed |
+| Setting off: drive test, 32 races of 1,200 race frames | Passed. The 32 car hashes are the same as `mc-drive-d.log`. |
+| `VR_TEST_RELODY2=1`: drive test, 32 races | Passed. The same 32 hashes, with 544,831 calls in C++ and 0 to the arcade code. |
+| Setting off: strict lockstep test | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls. |
+| `VR_TEST_RELODY2=1`: strict lockstep test | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls, and 267,091 calls in C++. |
+
+### What the project owner can try
+
+Each key goes into settings.ini. The keys need RELODY and level 2:
+
+1. Set `relody = on` and `relody_level = 2`.
+2. Set one or more of `relody_mistakes = on`, `relody_defend = on`, `relody_attack = on` and `relody_give_room = on`.
+3. To see a change at once, set strong opinions, for example `relody_opinions = -60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60,-60` (all hostile) for defend and attack, or all at 40 for give room. Else the opinions come from the races.
+4. Race a single race. Watch the cars near you: a hostile car in front moves into your lane, a hostile car behind stays close, a cold car brakes late and runs wide in some turns, a friendly car in front moves to the side.
+
 ## What comes next
 
-- Step 6, the behaviour changes. Each change goes into the C++ code of the routine, behind its own setting.
+- Step 7: the project owner races with the changes.
 - The limits of part 2 against a linked player (FEC924 to FEC938) did not run in a test. A linked race with `relody_level = 2` must test them.
 - Other files can move to the names of `car_record.h`.
 - The `split` line of the map stays in the recompiler (`rec::hints::splits`) for a later routine that needs it. No map uses it now.

@@ -217,8 +217,21 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	const char *relody = getenv("VR_TEST_RELODY");
 	const bool relody_acts = relody && strchr(relody, ',');
 	if (relody_acts) opinions = game::vr::relody_opinions::from_text(relody);
-	// VR_TEST_RELODY2=2: also the first behaviour of level 2, late braking, with the opinions of VR_TEST_RELODY
-	game::vr::set_opponent_behaviour({ relody2 && atoi(getenv("VR_TEST_RELODY2")) == 2, opinions.value });
+	// VR_TEST_RELODY2=2: also the behaviour changes of level 2 (step 6 of the study) that VR_TEST_BEHAVIOUR names (a list of
+	// mistakes, defend, attack, give_room; the default: mistakes), with the opinions of VR_TEST_RELODY
+	game::vr::opponent_behaviour behaviour;
+	if (relody2 && atoi(getenv("VR_TEST_RELODY2")) == 2) {
+		const std::string named = getenv("VR_TEST_BEHAVIOUR") ? getenv("VR_TEST_BEHAVIOUR") : "mistakes";
+		behaviour.mistakes = named.find("mistakes") != std::string::npos;
+		behaviour.defend = named.find("defend") != std::string::npos;
+		behaviour.attack = named.find("attack") != std::string::npos;
+		behaviour.give_room = named.find("give_room") != std::string::npos;
+	}
+	behaviour.opinions = opinions.value;
+	game::vr::set_opponent_behaviour(behaviour);
+	// The measure of the behaviour changes: race frames with a driver near in front of the player (2 to 30 ahead, 9 to the
+	// side), with one in the lane of the player (3 to the side at most), and with one close behind (2 to 20 behind, 9 to the side)
+	int near_front_frames = 0, lane_front_frames = 0, near_behind_frames = 0;
 	int relody_counts[7] = {};
 	double near_side = 0;   // the sum of how far to the side the nearest driver in front of the player is, and its frames
 	int near_frames = 0;
@@ -635,6 +648,27 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				fprintf(stderr, "line of car %u at %06x, %d points: to the side of the player's line by %.2f (mean), %.2f to %.2f\n", k, base, n, n ? sum / n : 0, least, most);
 			}
 		}
+		if (relody2 && m.work_ram()[0x1138] == 0x14) {
+			behaviour.opinions = opinions.value;
+			behaviour.frame = racing;
+			game::vr::set_opponent_behaviour(behaviour);
+			const auto number = [&](uint32_t a) { const uint32_t bits = m.read32(a); float f; std::memcpy(&f, &bits, 4); return f; };
+			const uint32_t own = m.read32(0x501320);
+			const float yaw = -float(int16_t(m.read8(own + 0x36) | m.read8(own + 0x37) << 8)) * (3.14159265f / 32768.0f);
+			bool front = false, lane = false, behind = false;
+			for (int k = 0; k < game::vr::race_car_count(m); k++) {
+				const uint32_t record = game::vr::car_record(k);
+				if (record == own) continue;
+				const float dx = number(record + 0x1e) - number(own + 0x1e), dz = number(record + 0x26) - number(own + 0x26);
+				const float ahead = dx * std::sin(yaw) + dz * std::cos(yaw), side = dx * std::cos(yaw) - dz * std::sin(yaw);
+				front |= ahead > 2 && ahead < 30 && std::fabs(side) < 9;
+				lane |= ahead > 2 && ahead < 30 && std::fabs(side) < 3;
+				behind |= ahead < -2 && ahead > -20 && std::fabs(side) < 9;
+			}
+			near_front_frames += front;
+			lane_front_frames += lane;
+			near_behind_frames += behind;
+		}
 		if (relody && m.work_ram()[0x1138] == 0x14) {
 			if (relody_acts) relody_pace.frame(m, opinions);
 			if (relody_acts && reference) relody_pace_reference.frame(*reference, opinions);   // (the same writes on the interpreter's machine)
@@ -724,6 +758,15 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		printf("%-14s %-7s %-4s: opponent driver: %llu calls in C++, %llu to the arcade code, %llu late brakes, %llu with the factor of rain\n",
 			names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", (unsigned long long)counts.cpp,
 			(unsigned long long)counts.declined, (unsigned long long)counts.late_brakes, (unsigned long long)counts.rain);
+		if (behaviour.any())
+			printf("%-14s %-7s %-4s: behaviour: %llu wide, %llu defend, %llu no lift, %llu room; race frames with a driver near in front %d, in the lane in front %d, close behind %d\n",
+				names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", (unsigned long long)counts.wide,
+				(unsigned long long)counts.defends, (unsigned long long)counts.no_lift, (unsigned long long)counts.room, near_front_frames,
+				lane_front_frames, near_behind_frames);
+		else
+			printf("%-14s %-7s %-4s: no behaviour change; race frames with a driver near in front %d, in the lane in front %d, close behind %d\n",
+				names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", near_front_frames, lane_front_frames,
+				near_behind_frames);
 		if (!counts.cpp || counts.declined) { fprintf(stderr, "the C++ opponent driver did not do all calls\n"); ok = false; }
 		// (a race in rain with the module: the factor of the module must apply in the C++ code)
 		if (rain && !counts.rain) { fprintf(stderr, "the C++ opponent driver did not use the factor of rain\n"); ok = false; }

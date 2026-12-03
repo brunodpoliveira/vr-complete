@@ -69,6 +69,38 @@ uint32_t late_brake(model1 &machine, uint32_t car, uint32_t corner, uint32_t own
 	return std::bit_cast<uint32_t>(c + (o - c) * share);
 }
 
+// Where a car is for the player, for the behaviour changes (opponent_behaviour). `on` false: the player's car, another
+// machine state (no race, a linked race), or a car that is not one of the records of the race.
+struct player_view
+{
+	bool on = false;
+	int record = -1, opinion = 0;
+	float ahead = 0, lateral = 0;
+	float px = 0, pz = 0, fx = 0, fz = 1;   // the player's position and heading (fx, fz)
+};
+player_view view_from_player(model1 &machine, uint32_t car)
+{
+	player_view v;
+	if (machine.read8(GAME_MODE) != 0x14 || machine.read8(LINKED_RACE) != 0) return v;
+	const uint32_t player = machine.read32(PLAYER_RECORD);
+	const int record = car_record_index(car), own_record = car_record_index(player);
+	if (record < 0 || own_record < 0 || record == own_record || record >= race_car_count(machine)) return v;
+	const int driver = record < own_record ? record + 1 : record;   // (the numbers of relody_pacer and the championship)
+	const auto at = [&](uint32_t r, uint32_t offset) { return std::bit_cast<float>(machine.read32(r + offset)); };
+	const float yaw = -float(int16_t(machine.read16(player + car_field::YAW))) * (3.14159265f / 32768.0f);
+	v.fx = std::sin(yaw);
+	v.fz = std::cos(yaw);
+	v.px = at(player, car_field::X);
+	v.pz = at(player, car_field::Z);
+	const float dx = at(car, car_field::X) - v.px, dz = at(car, car_field::Z) - v.pz;
+	v.ahead = dx * v.fx + dz * v.fz;
+	v.lateral = dx * v.fz - dz * v.fx;
+	v.record = record;
+	v.opinion = behaviour.opinions[size_t(driver)];
+	v.on = std::fabs(v.lateral) <= 12.0f && v.ahead > -60.0f && v.ahead < 40.0f;
+	return v;
+}
+
 // The condition flags of the V60, with the arithmetic of MAME's V60 core (src/core/v60_macros.h, third_party/mame/v60).
 // The C++ code keeps the same flags as the arcade code, so the caller and an interrupt see the same machine state.
 struct flags { uint8_t cy, ov, s, z; };
@@ -165,6 +197,8 @@ struct part_run
 	flags f;
 	int n = 0;   // the arcade instructions that this call stands for (8 cycles each)
 	const uint32_t car;
+	player_view view;      // (only with a behaviour change on)
+	bool corner = false;   // part 1 took the corner pace (a turn)
 
 	explicit part_run(v60_device &c)
 		: cpu(c), R(c.reg_ptr()), pc(c.pc_ref()), psw(c.flags_ptr()), f{ psw[0], psw[1], psw[2], psw[3] }, car(R[25]) {}
@@ -399,6 +433,7 @@ void part1(part_run &s)
 				n++;
 			} else {
 				pc = 0xfec76b;
+				s.corner = true;
 				{
 					const float turn = float(int32_t(R[1]));
 					R[1] = std::bit_cast<uint32_t>(turn);
@@ -430,7 +465,7 @@ void part1(part_run &s)
 				if (!ge(f)) {   // (the corner pace is above the car's own number)
 					pc = 0xfec7a3; R[0] = cpu.data_read32(car + car_field::PERFORMANCE);
 					n++;
-				} else if (behaviour.late_braking) {
+				} else if (behaviour.mistakes) {
 					// Level 2, late braking: not the arcade's value. Only R0 changes (the flags after part 1 are not read).
 					R[0] = late_brake(*active_machine, car, R[0], active_machine->read32(car + car_field::PERFORMANCE));
 				}
@@ -507,6 +542,11 @@ void part3(part_run &s)
 	}
 	n += 3;   // (mov.h, and.h, be)
 	if (!f.z) { pc = 0xfece18; set_low(R[21], 2); n++; }
+	if (behaviour.mistakes && s.corner && s.view.on && s.view.opinion <= -12 && wide_window(behaviour.frame, s.view.record)) {
+		// Level 2, mistakes: going wide. Not the arcade's value: the turn of the yaw takes 2 times as many frames.
+		set_low(R[21], uint16_t(R[21]) * 2u);
+		counts.wide++;
+	}
 
 	// 2. The heading to the target point, and the turn of the yaw, the pitch and the roll
 	pc = 0xfece1b; cpu.data_write32(R[24], 0x07800000);
@@ -974,9 +1014,16 @@ bool pass(part_run &s, bool second)
 			f.z = R[0] == 0;
 		}
 		s.feed(0xfecc5d, 0);
-		s.feed_from(0xfecc61, s.car + car_field::PACE);
+		s.at(0xfecc61);
+		const uint32_t before = s.read32(s.car + car_field::PACE);
+		s.cpu.data_write32(R[24], before);
 		s.feed(0xfecc66, R[0]);
-		const uint32_t pace = s.tgp(0xfecc69);
+		uint32_t pace = s.tgp(0xfecc69);
+		if (behaviour.attack && s.view.on && s.view.opinion <= -12 && s.view.ahead <= 0 &&
+			std::bit_cast<float>(pace) < std::bit_cast<float>(before)) {
+			pace = before;   // (level 2, attack: not the arcade's value; the pace stays)
+			counts.no_lift++;
+		}
 		s.cpu.data_write32(s.car + car_field::PACE, pace);
 	}
 	s.at(0xfecc6e); R[18] = R[15];
@@ -1113,6 +1160,29 @@ void link_part(part_run &s, const wet_routine &wet)
 	if (rain_stub) s.at(moves + 9);   // jmp PART2
 }
 
+// Level 2, defend and give room (opponent_behaviour), after part 2: the target point (R10, R11, floats) moves across the
+// heading of the player. Defend: toward the lane of the player. Give room: away from it, to the side of the car.
+void move_target(part_run &s)
+{
+	const player_view &v = s.view;
+	if (!v.on) return;
+	const float strength = std::clamp(float(std::abs(v.opinion)) / 40.0f, 0.0f, 1.0f);
+	const float tx = std::bit_cast<float>(s.R[10]), tz = std::bit_cast<float>(s.R[11]);
+	const float side = (tx - v.px) * v.fz - (tz - v.pz) * v.fx;   // (the side of the target point from the player)
+	float move = 0;
+	if (behaviour.defend && v.opinion <= -12 && v.ahead > 0) {
+		move = std::clamp(-side * strength, -DEFEND_SHIFT, DEFEND_SHIFT);
+		if (move != 0) counts.defends++;
+	} else if (behaviour.give_room && v.opinion >= 12 && v.ahead > 0 && v.ahead < 25.0f) {
+		const float away = v.lateral < 0 ? -1.0f : 1.0f;
+		move = away * ROOM_SHIFT * strength;
+		if (move != 0) counts.room++;
+	}
+	if (move == 0) return;
+	s.R[10] = std::bit_cast<uint32_t>(tx + move * v.fz);   // (the lateral axis is (fz, -fx))
+	s.R[11] = std::bit_cast<uint32_t>(tz - move * v.fx);
+}
+
 // The opponent driver FEC69D, the whole routine (rec::call runs it in place of the recompiled code). The instructions of the
 // routine run as one step: the count of the instructions goes to rec::tick after the return, so the slice can end and an
 // interrupt can start only in the caller (or at a read of the TGP that stalls).
@@ -1125,9 +1195,11 @@ bool drive(v60_device &cpu)
 	}
 	counts.cpp++;
 	part_run s(cpu);
+	if (behaviour.any()) s.view = view_from_player(*active_machine, s.car);
 	part1(s);
 	link_part(s, wet);
 	if (pass(s, false)) pass(s, true);
+	if (behaviour.defend || behaviour.give_room) move_target(s);
 	part3(s);
 	s.store_flags();
 	rec::runtime_for_overrides.tick(s.n);
@@ -1199,6 +1271,14 @@ void set_opponent_reference(model1 &machine, bool on)
 }
 
 void set_opponent_behaviour(const opponent_behaviour &value) { behaviour = value; }
+
+bool wide_window(int frame, int record)
+{
+	uint32_t hash = 0x811c9dc5;   // (FNV-1a of the window number and the record number)
+	for (const uint32_t v : { uint32_t(frame / WIDE_FRAMES), uint32_t(record) })
+		for (int k = 0; k < 4; k++) hash = (hash ^ ((v >> (8 * k)) & 0xff)) * 0x01000193;
+	return hash % WIDE_ONE_IN == 0;
+}
 
 float late_brake_share(int opinion, float ahead, float lateral)
 {

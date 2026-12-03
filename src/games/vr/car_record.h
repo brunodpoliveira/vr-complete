@@ -62,6 +62,7 @@ inline constexpr uint32_t PLAYER_STAND_IN = 0x40c900;   // 32 bits: the record t
 inline constexpr uint32_t ROAD_POINT_TABLE = 0x501950;  // 32 bits: the address of the table of road points
 inline constexpr uint32_t GAME_MODE = 0x501138;         // byte: 14 hex in the race
 inline constexpr uint32_t LINK_MODE = 0x40d826;         // byte: 2 or more in linked play
+inline constexpr uint32_t LINKED_RACE = 0x40dc8c;       // byte: not 0 in a linked race
 inline constexpr uint32_t CABINET = 0x40d827;           // byte: the number of this cabinet in linked play
 inline constexpr uint32_t LINK_BOARD = 0xb00000;        // the link board (+2: the cabinet that the board serves now)
 

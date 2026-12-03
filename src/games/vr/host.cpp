@@ -211,6 +211,9 @@ public:
 		if (const auto it = settings.find("relody_notes"); it != settings.end()) relody_notes = it->second == "marks" ? 1 : it->second == "off" ? 2 : 0;
 		if (const auto it = settings.find("relody_opinions"); it != settings.end()) opinions = relody_opinions::from_text(it->second);
 		if (const auto it = settings.find("relody_level"); it != settings.end()) relody_level = it->second == "2" ? 2 : 1;
+		// (the behaviour changes of level 2, docs/STUDY-RELODY2.md step 6: each one "on", else off)
+		for (auto &[key, value] : relody2_switches())
+			if (const auto it = settings.find(key); it != settings.end()) *value = it->second == "on";
 		apply_course_choice();
 		if (const auto it = settings.find("lod"); it != settings.end()) {
 			if (it->second == "on" || it->second == "off") lod = it->second == "on";
@@ -294,6 +297,9 @@ public:
 		if (relody_notes) fprintf(f, "relody_notes = %s\n", relody_notes == 1 ? "marks" : "off");
 		if (opinions.text() != relody_opinions{}.text()) fprintf(f, "relody_opinions = %s\n", opinions.text().c_str());
 		if (relody_level == 2) fprintf(f, "relody_level = 2\n");
+		for (const auto &[key, value] : std::array<std::pair<const char *, bool>, 4>{ { { "relody_mistakes", relody_mistakes },
+				{ "relody_defend", relody_defend }, { "relody_attack", relody_attack }, { "relody_give_room", relody_give_room } } })
+			if (value) fprintf(f, "%s = on\n", key);
 	}
 
 	void start(host_context &context) override
@@ -1127,6 +1133,13 @@ private:
 	// and what happens in the race changes the opinions. The opinions stay in the settings.
 	bool relody_on = false;
 	int relody_level = 1;   // 2: the C++ opponent driver (settings.ini: relody_level = 2; docs/STUDY-RELODY2.md)
+	// The behaviour changes of level 2 (opponent_behaviour; settings.ini, each "on"; no menu row yet). All off by default.
+	bool relody_mistakes = false, relody_defend = false, relody_attack = false, relody_give_room = false;
+	std::array<std::pair<const char *, bool *>, 4> relody2_switches()
+	{
+		return { { { "relody_mistakes", &relody_mistakes }, { "relody_defend", &relody_defend }, { "relody_attack", &relody_attack },
+			{ "relody_give_room", &relody_give_room } } };
+	}
 	int relody_notes = 0;   // report 3: 0 notes and marks in the game screen, 1 marks only, 2 off
 	relody_opinions opinions;
 	relody_observer relody_watch;
@@ -1158,8 +1171,18 @@ private:
 			rival_share_told = true;
 		}
 		if (phase == 0x12) rival_share_told = false;
-		// RELODY level 2 (docs/STUDY-RELODY2.md): in a race with RELODY, a cold or hostile driver near the player brakes late
-		set_opponent_behaviour({ race && relody_level == 2, opinions.value });
+		// RELODY level 2 (docs/STUDY-RELODY2.md, step 6): in a race with RELODY, the behaviour changes that the settings turn on
+		{
+			opponent_behaviour b;
+			const bool on = race && relody_level == 2;
+			b.mistakes = on && relody_mistakes;
+			b.defend = on && relody_defend;
+			b.attack = on && relody_attack;
+			b.give_room = on && relody_give_room;
+			b.opinions = opinions.value;
+			b.frame = relody_frames;
+			set_opponent_behaviour(b);
+		}
 		if (race) {
 			// The notes to the player (report 3 of the project owner, docs/ROADMAP.md): what a driver thinks now, at each
 			// event that changes its opinion much, and when a driver blocks the player or gives room. One note for each

@@ -60,7 +60,19 @@ static void opponent_routine_switch()
 	assert(!game::vr::opponent_routine_on(machine));
 	game::vr::reset_opponent_routine_counts();
 	assert(game::vr::opponent_routine_counts().cpp == 0 && game::vr::opponent_routine_counts().declined == 0);
-	assert(game::vr::opponent_routine_counts().rain == 0);
+	assert(game::vr::opponent_routine_counts().rain == 0 && game::vr::opponent_routine_counts().wide == 0);
+	// Going wide (step 6): a deterministic choice of windows, the same window for each frame of it, about 1 in WIDE_ONE_IN
+	{
+		int wide = 0;
+		for (int record = 1; record < 16; record++)
+			for (int window = 0; window < 100; window++) {
+				const bool w = game::vr::wide_window(window * game::vr::WIDE_FRAMES, record);
+				assert(w == game::vr::wide_window(window * game::vr::WIDE_FRAMES + game::vr::WIDE_FRAMES - 1, record));
+				wide += w;
+			}
+		assert(wide > 1500 / game::vr::WIDE_ONE_IN / 2 && wide < 1500 * 2 / game::vr::WIDE_ONE_IN);
+	}
+	assert(!game::vr::opponent_behaviour{}.any());
 	// The interpreter of a lockstep reference: no part as one step when the program has other bytes
 	game::vr::set_opponent_reference(machine, true);
 	assert(machine.cpu().atomic_parts().empty());
