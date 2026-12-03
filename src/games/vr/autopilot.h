@@ -18,9 +18,9 @@ public:
 		float gain = 1.0f;       // the wheel's answer to the heading error
 		int ahead = 4;           // the point of the line to steer at, counted from the nearest one
 		float yaw_sign = -1.0f;  // the heading word of a car record (+36) turns against atan2(x, z)
-		float caution = 0.7f;    // more is slower in the corners
+		float caution = 0.5f;    // more is slower in the corners (0.7 until 2026-12-03: a lap 7% to 17% longer, docs/ROADMAP.md)
 		float pass = 3.5f;       // how far to the side of the line the car passes another car
-		float brake = 5.0f;      // the speed that the car can lose for each point of road before a bend
+		float brake = 8.0f;      // the speed that the car can lose for each point of road before a bend (5 until 2026-12-03)
 		float side = 0.0f;       // drive this far to the right of the line (negative: to the left), to test the road beside it
 		// Points (x, z) that the car drives through in their order, one time, after `via_lap` laps: for a test of a pit stop
 		// (docs/ROADMAP.md, report 12). The car goes to the first point when it is nearer than `via_reach` to it, and at

@@ -44,6 +44,8 @@ constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
 // less the F-1's (y and z, two floats), at CAR_COCKPIT of its entry: 0 and 0 for a car that keeps the arcade's dashboard. The
 // pack's code reads the cockpit view's table, the dashboard's four places and the three damaged cockpit records from cells.
 constexpr uint32_t CAR_COCKPIT = 80;
+constexpr uint32_t CAR_NEEDLE = 88;            // in an entry of 96 bytes or more: the needle's pivot on the car's dial (y, z; 0 and 0:
+                                               // the arcade's place moved by D)
 constexpr uint32_t CAR_VIEW_CELLS = 0x411e00;      // 4 rows of 12 bytes: the height and distance offsets (floats), the mode
 constexpr uint32_t CAR_INTERIOR_CELLS = 0x411e30;  // y and z of the backing, the panel, the needle and the steering wheel
 constexpr uint32_t CAR_DAMAGED_CELLS = 0x411e50;   // the three records drawn in place of the cockpit object after a crash
@@ -375,8 +377,17 @@ static void set_cockpit_cells(model1 &machine, const gameplay_state &state)
 		if (own && i == 4) value = bits(real(value) + float(std::sin(COCKPIT_PITCH) * dy - std::cos(COCKPIT_PITCH) * dz));
 		put(CAR_VIEW_CELLS + 4 * i, value);
 	}
-	for (uint32_t i = 0; i < 8; i++)
-		put(CAR_INTERIOR_CELLS + 4 * i, own ? bits(real(ARCADE_INTERIOR[i]) + (i % 2 ? dz : dy)) : ARCADE_INTERIOR[i]);
+	uint32_t needle_y = 0, needle_z = 0;
+	if (own && state.car_entry_bytes >= int(CAR_NEEDLE) + 8) {
+		const uint32_t entry = CAR_DIRECTORY + 16 + uint32_t(state.car_entry_bytes) * uint32_t(state.car - 1);
+		needle_y = machine.read32(entry + CAR_NEEDLE);
+		needle_z = machine.read32(entry + CAR_NEEDLE + 4);
+	}
+	for (uint32_t i = 0; i < 8; i++) {
+		uint32_t value = own ? bits(real(ARCADE_INTERIOR[i]) + (i % 2 ? dz : dy)) : ARCADE_INTERIOR[i];
+		if (i / 2 == 2 && (needle_y || needle_z)) value = i % 2 ? needle_z : needle_y;   // (the needle: the third place)
+		put(CAR_INTERIOR_CELLS + 4 * i, value);
+	}
 	const uint32_t row = own ? machine.read32(machine.read32(0x501320) + 0xa2) : 0;
 	for (uint32_t i = 0; i < 3; i++) put(CAR_DAMAGED_CELLS + 4 * i, own ? row : ARCADE_DAMAGED_COCKPITS[i]);
 }

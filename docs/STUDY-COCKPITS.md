@@ -63,6 +63,28 @@ After a crash, the game draws a damaged F-1 cockpit body in place of the cockpit
 
 His report of 2026-12-03, after the first pictures: the F-1 70'S showed no wheels. The program hid the wheel objects in the cockpit view of each car of the directory (report 16). A car with its own cockpit now shows its wheels: the F-1 70'S shows its front wheels, and the body of each closed car covers its wheels.
 
+His second report of 2026-12-03, with a picture of each car: the Prototype and the Coupe showed no roof, the needle went over the dial, and the dials had no yellow and red marks. Then: "Yes, mirror them", and "also paint the interior of the roof black, the grey looks out of place". The corrections:
+
+| Fault | Cause | Correction (`cardir.py`) |
+| --- | --- | --- |
+| No roof | The `_Dr` model of a closed car has no roof, and the arcade eye is lower than the roof line of the car. | `CAMERA_MOVE` moves the eye of the Prototype (0.08 up, 0.30 back), the Coupe (0.25 back) and the Classic (0.20 back). The cockpit object also gets the body faces above the eye, in black (`ROOF_RGB`). The glass faces stay out (`GLASS_MAX`). |
+| No dial marks | The marks are flat faces on the dial face. The game sorts by the nearest corner, so the dial face often drew last and covered them. | `lift_decals` moves each mark a little toward the eye, on the line of sight. Then the marks are always nearer. |
+| Needle over the dial | The pivot of the arcade needle was at the arcade place moved by D, not at the dial centre of the car. | The car entry has the needle pivot at +88 (y and z, on the line from the eye to the dial centre). The program uses it in place of the arcade place. The entry is now 96 bytes. |
+| Red line on the left | The PS2 model has its left side at +x, and the arcade car at -x. The builder kept the PS2 x, so each PS2 car was a mirror image. | `ps2_car_quads` and `ps2_wheel_places` turn x over (and y and z, from the PS2 frame), and the corners of each face go in the opposite order, so that the outer side stays outside. Each body has the same share of faces that look out as before. |
+
+The chase view shows the mirrored body too, so the Coupe and the Classic now have the driver on the correct side.
+
+His third report of 2026-12-03: "prototype cockpit roof needs pillars and to be slightly larger to fully cover the top". The sky showed in a strip above the Prototype's roof. The top of its canopy is dark (0, 0, 0) like its glass, and the roof rule left out each face of a glass colour. The canopy has no frame faces between the windshield and the side windows, so the model has no pillars. A test with the camera lower did not work: the canopy is so low that the roof then leaves the picture. The corrections (`cardir.py`):
+
+| Fault | Correction |
+| --- | --- |
+| Sky above the roof | The roof takes each body face above the eye line, dark or not (all closed cars). |
+| No pillars | `a_pillars`: a black strip of 0.06 on each edge that a side window shares with the windshield, in front of the eye and up to the roof (`PILLAR_CARS`: the Prototype only). The two A-pillars of the model run from the roof's front corners (x ±0.32, at the eye's height) to the cowl (x ±0.34, y 0.56), so they show as two slanted bands at the sides. |
+
+His answer to the preview: "Keep model pillars" (no upright pillars that the model does not have).
+
+The preview renderer in `/home/pc/vr-sets/tools/cockpit` now uses the game's view, measured in a picture of the Prototype: a focal length of 280 pixels and the view centre at row 222.
+
 ## Part 2: the Saturn and the 32X cars (2026-12-03)
 
 His answer for these cars: "check the cockpit from game data option first, if that's not feasible then cockpit from body". The study read the Saturn disc and the 32X ROM first.

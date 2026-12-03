@@ -852,26 +852,39 @@ inline constexpr const char *UNIFIED = "unified";
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
-inline constexpr int UNIFIED_VERSION = 15;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
+inline constexpr int UNIFIED_VERSION = 19;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
                                             // 8: the lanes of the 32X courses join the ground as verges, report D6. 9: the sign
                                             // of Bay Bridge's pit, report 26. 10: the line and the brackets of that pit. 11: the
                                             // faces of the cars draw from one side and sort at their nearest corner, report 4.
                                             // 12: the backdrop pictures beside the set, report 20. 13: room for 40 cars,
                                             // docs/STUDY-MORE-CARS.md. 14: one START banner on Alpine, Diablo Canyon and Pacific
                                             // Coast, and Alpine starts on its grid, report 15. 15: a cockpit of its own for
-                                            // each PS2 car, docs/STUDY-COCKPITS.md)
+                                            // each PS2 car, docs/STUDY-COCKPITS.md. 16: kept for the cockpits of the Saturn
+                                            // and 32X cars, not used. 17: the time of a kit course follows its length, not its
+                                            // count of road points, docs/ROADMAP.md. 18: the PS2 cars are no longer mirrored,
+                                            // and their cockpits get a roof and the dial marks. 19: a cockpit of its
+                                            // own for each Saturn and 32X car, docs/STUDY-COCKPITS.md part 2)
 // The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack).
 // 3: Bay Bridge's pit stop, and the pit lane of a track (report 12). 4: the sign of Bay Bridge's pit (report 26). 5: the
 // line and the brackets of that pit. 6: the fork of a track, and the lap credits of its road (report 24). 7: the faces of
 // the cars draw from one side and sort at their nearest corner (report 4). 8: the backdrop pictures beside the set (report 20).
 // 9: room for 40 cars (docs/STUDY-MORE-CARS.md). 10: a cockpit of its own for each PS2 car (docs/STUDY-COCKPITS.md).
-inline constexpr int CUSTOM_VERSION = 10;
+// 11: kept for the cockpits of the Saturn and 32X cars, not used. 12: the time of a track follows its length (docs/ROADMAP.md).
+// 13: the PS2 cars are no longer mirrored, and their cockpits get a roof and the dial marks.
+// 14: a cockpit of its own for each Saturn and 32X car (docs/STUDY-COCKPITS.md, part 2).
+inline constexpr int CUSTOM_VERSION = 14;
 inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // the packs there are, in the order the game tries them
 // The custom pack (docs/ROADMAP.md, M11): the arcade courses and the player's own tracks, built from the folders in
 // <data folder>/tracks (docs/CUSTOM-TRACKS.md).
 inline constexpr const char *CUSTOM = "custom";
-inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", CUSTOM };
+// The arcade and 32X pack (GitHub issue 3, 2026-12-03): the arcade courses with Highland and Sand Park, and the two cars of the
+// 32X ROM, for a player who has that ROM and no disc. The program builds it by itself when it finds the ROM in the ROM folder.
+// Its version file: 1, the first. 2: the time of Highland and Sand Park follows their length (docs/ROADMAP.md).
+// 3: a cockpit of its own for the two 32X cars (docs/STUDY-COCKPITS.md, part 2).
+inline constexpr const char *ARCADE32X = "arcade32x";
+inline constexpr int ARCADE32X_VERSION = 3;
+inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", ARCADE32X, CUSTOM };
 
 std::vector<std::string> built(const std::string &data)
 {
@@ -1068,6 +1081,18 @@ bool unified_wanted(const std::string &data, const std::string &roms = "")
 	return fs::last_write_time(saturn, ec) > made || fs::last_write_time(ps2, ec) > made;
 }
 
+// The arcade and 32X pack is built when the ROM folder has the 32X ROM and the pack is not there or is from an older version.
+bool arcade32x_wanted(const std::string &data, const std::string &roms)
+{
+	if (deluxe_rom(roms).empty()) return false;
+	std::error_code ec;
+	const std::filesystem::path pack = std::filesystem::path(data) / "packs" / ARCADE32X;
+	if (!std::filesystem::is_regular_file(pack / "vr.zip", ec)) return true;
+	std::ifstream in(pack / VERSION_FILE);
+	int version = 0;
+	return !(in >> version) || version < ARCADE32X_VERSION;
+}
+
 // Where the builder is: VR_BUILDER_PATH, else the source tree's extended/ (a development build),
 // else a vrtools folder beside the program (a download). Empty: not found.
 std::string builder_path()
@@ -1201,7 +1226,11 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	std::error_code ec;
 	const bool ps2 = name == "ps2", unified = name == UNIFIED;   // (the unified pack: `disc` is the Saturn disc)
 	const bool custom = name == CUSTOM;                           // (the custom pack: `disc` is the folder of the tracks)
-	if (!unified && !custom && !find_pack(name)) { error = "No such course pack: " + name + " (saturn, ps2, unified or custom)."; return false; }
+	const bool arcade32x = name == ARCADE32X;                     // (the arcade and 32X pack: `disc` is the 32X ROM)
+	if (!unified && !custom && !arcade32x && !find_pack(name)) {
+		error = "No such course pack: " + name + " (saturn, ps2, unified, arcade32x or custom).";
+		return false;
+	}
 	if (custom && !fs::is_directory(disc, ec)) { error = "No such folder of tracks: " + disc; return false; }
 	if (!custom && !fs::is_regular_file(disc, ec)) { error = "No such disc image: " + disc; return false; }
 	const std::string ps2_disc = unified ? disc_of(data, "ps2") : std::string();
@@ -1238,6 +1267,10 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 		if (j.deluxe) SDL_setenv_unsafe("VR_DELUXE_ROM", deluxe.c_str(), 1);
 		else SDL_unsetenv_unsafe("VR_DELUXE_ROM");
 		words.insert(words.end(), { "--pack", UNIFIED, "--saturn", disc, "--ps2", ps2_disc });
+	}
+	else if (arcade32x) {
+		SDL_setenv_unsafe("VR_DELUXE_ROM", disc.c_str(), 1);
+		words.insert(words.end(), { "--pack", ARCADE32X, "--deluxe", disc });
 	}
 	else if (custom) {
 		words.insert(words.end(), { "--pack", CUSTOM, "--custom", disc });
@@ -1341,6 +1374,10 @@ int poll(job &j, bool wait, std::string &error)
 	if (j.name == CUSTOM) {
 		std::ofstream out(j.pack / VERSION_FILE);
 		out << CUSTOM_VERSION << (j.cars ? " cars" : "") << "\n";
+	}
+	if (j.name == ARCADE32X) {
+		std::ofstream out(j.pack / VERSION_FILE);
+		out << ARCADE32X_VERSION << "\n";
 	}
 	fprintf(stderr, "course pack %s: built in %s (%d minutes)\n", j.name.c_str(), j.pack.string().c_str(), j.minutes());
 	return 0;
@@ -2572,6 +2609,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	auto pack_title = [&](const std::string &name) -> std::string {
 		if (name == course_packs::UNIFIED)
 			return course_packs::unified_has_deluxe(data_dir) ? "Arcade, Saturn, PS2 and 32X (15 courses)" : "Arcade, Saturn and PS2 (13 courses)";
+		if (name == course_packs::ARCADE32X) return "Arcade and 32X (5 courses)";
 		return name == course_packs::CUSTOM ? "Arcade and custom tracks" :
 			name == "saturn" ? "Arcade and Saturn (10 courses)" : name == "ps2" ? "Arcade and PS2 (6 courses)" : "Arcade (3 courses)";
 	};
@@ -2627,7 +2665,18 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		pack_queue.push_back({ course_packs::UNIFIED, course_packs::disc_of(data_dir, "saturn") });
 		start_next_pack();
 	};
+	// The arcade and 32X pack follows the 32X ROM with no question (GitHub issue 3). A build that failed is not tried again
+	// in this run: Enter on its row in Menu > Courses tries it.
+	bool arcade32x_tried = false;
+	auto queue_arcade32x = [&] {
+		if (!has_course_packs || arcade32x_tried || pack_job.running() || !pack_queue.empty() ||
+			!course_packs::arcade32x_wanted(data_dir, course_packs::session.roms)) return;
+		arcade32x_tried = true;
+		pack_queue.push_back({ course_packs::ARCADE32X, course_packs::deluxe_rom(course_packs::session.roms) });
+		start_next_pack();
+	};
 	queue_unified();
+	queue_arcade32x();
 	queue_custom();
 	std::array<uint64_t, 5> next_picture{};
 	lan_picture_grace lan_picture_wait;
@@ -3491,6 +3540,42 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			};
 			page.items.push_back(std::move(row));
 		}
+		// The arcade and 32X pack (GitHub issue 3): built by the program itself from the 32X ROM, with no disc.
+		{
+			const std::string name = course_packs::ARCADE32X;
+			menu_item row{"Arcade and 32X in one set",
+				"With the 32X ROM, the program joins Highland and Sand Park with the arcade courses in one set of 5, with the "
+				"Stock car and the Prototype of the 32X version. This set needs no disc. It builds this set by itself, while you "
+				"play. Press Enter two times to build it again.",
+				[&, name]() -> std::string {
+					if (pack_job.running() && pack_job.name == name) return "Building: " + std::to_string(pack_job.minutes()) + " min";
+					for (const auto &waiting : pack_queue) if (waiting.first == name) return "Waiting";
+					if (course_packs::deluxe_rom(course_packs::session.roms).empty()) return "Needs the 32X ROM";
+					const auto built = course_packs::built(data_dir);
+					const bool have = std::find(built.begin(), built.end(), name) != built.end();
+					return have && !course_packs::arcade32x_wanted(data_dir, course_packs::session.roms) ? "Added" : "Not built";
+				},
+				{},
+				[&, name] {
+					if (pack_job.running() || !pack_queue.empty()) { join_overlay.toast("A build is running."); return; }
+					const std::string rom = course_packs::deluxe_rom(course_packs::session.roms);
+					if (rom.empty()) { join_overlay.toast("Add the 32X ROM first: the row 32X ROM below."); return; }
+					const auto built = course_packs::built(data_dir);
+					if (std::find(built.begin(), built.end(), name) != built.end() &&
+						!course_packs::arcade32x_wanted(data_dir, course_packs::session.roms) && !rebuild_confirmed(name)) return;
+					arcade32x_tried = true;
+					pack_queue.push_back({ name, rom });
+					start_next_pack();
+					join_overlay.refresh();
+				}};
+			row.below = [&, name]() -> std::string {
+				if (pack_job.running() && pack_job.name == name) return course_packs::last_progress(pack_job.log);
+				if (const std::string ask = rebuild_question(name); !ask.empty()) return ask;
+				const auto why = pack_errors.find(name);
+				return why == pack_errors.end() ? "" : why->second;
+			};
+			page.items.push_back(std::move(row));
+		}
 		// The custom pack (docs/ROADMAP.md, M11): built by the program itself from the folders in the tracks folder.
 		{
 			const std::string name = course_packs::CUSTOM;
@@ -3571,9 +3656,11 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				deluxe_error = error;   // (shown under the row at once: a notice waits until the menu closes)
 				join_overlay.refresh();
 				if (!error.empty()) return;
-				join_overlay.toast("The 32X ROM is in your ROM folder. The set of Arcade, Saturn, PS2 and 32X courses is built "
-					"again when the Saturn and PS2 courses are there.", 12);
+				join_overlay.toast("The 32X ROM is in your ROM folder. The Arcade and 32X set is built now. The set of Arcade, "
+					"Saturn, PS2 and 32X courses is built again when the Saturn and PS2 courses are there.", 12);
 				queue_unified();
+				arcade32x_tried = false;
+				queue_arcade32x();
 			}};
 		deluxe.below = [&] { return deluxe_error; };
 		page.items.push_back(std::move(deluxe));
@@ -5161,7 +5248,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					build_check = SDL_GetTicks() + 1000;
 					const std::string step = course_packs::last_progress(pack_job.log);
 					const std::string &n = pack_job.name;
-					const std::string what = n == course_packs::UNIFIED ? "the Arcade, Saturn, PS2 and 32X set" : n == course_packs::CUSTOM ?
+					const std::string what = n == course_packs::UNIFIED ? "the Arcade, Saturn, PS2 and 32X set" : n == course_packs::ARCADE32X ?
+						"the Arcade and 32X set" : n == course_packs::CUSTOM ?
 						"your custom tracks" : n == "saturn" ? "the Saturn courses" : n == "ps2" ? "the PS2 courses" : "the courses";
 					build_notice = "Building " + what + (step.empty() ? std::string("...") : ": " + step);
 				}
@@ -5288,6 +5376,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (state == 0) tell_variants();   // (the Game page's course list has the new courses at once)
 			const bool unified = name == course_packs::UNIFIED;
 			const std::string title = unified ? "courses in one list" : name == course_packs::CUSTOM ? "custom tracks" :
+				name == course_packs::ARCADE32X ? "Arcade and 32X courses" :
 				course_packs::find_pack(name)->title;
 			if (state == 0 && unified && cabinets[0]->config.course_pack != "arcade") {
 				cabinets[0]->config.course_pack = course_packs::UNIFIED;   // (the next start has them, unless the player chose the arcade set)
@@ -5301,6 +5390,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			if (state >= 0) start_next_pack();
 			if (state == 0 && !unified) queue_unified();
+			if (!pack_job.running()) queue_arcade32x();
 			if (!pack_job.running()) queue_custom();
 			if (join_overlay.ready() && join_overlay.is_open() && (state >= 0 || now >= pack_refresh)) {
 				join_overlay.refresh();

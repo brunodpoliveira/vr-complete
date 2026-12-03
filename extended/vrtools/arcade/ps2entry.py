@@ -265,6 +265,25 @@ def reverse_pit_of(conv):
     return reverse_pit_in(conv.collision, conv.centreline, conv.pit.line, polys, conv.pit_quad, conv.pit.box, conv.lanes)
 
 
+def distance_factor(rs: RomSet, template: int, cl) -> float:
+    """vr-complete (docs/ROADMAP.md, "The test driver runs out of time on the 32X courses", 2026-12-03): the time records
+    of a course scale each sector by its count of road points against the host course (`convert.race.time_records_for`).
+    The road points of this path are about 10 units apart, and those of Bay Bridge 7.96 and of Acropolis 7.36: by points
+    alone such a course got 72% to 79% of the time for its length. This factor is the course's units for each road point
+    over the host's, so the time follows the length. VR_TIME_BY_POINTS=1 gives 1.0 (the rule before, for comparisons)."""
+    import os
+    if os.environ.get("VR_TIME_BY_POINTS") == "1":
+        return 1.0
+    from vrtools.arcade.course import COURSE_BANK, course_entry_at, road_centreline, road_lines
+
+    def spacing(points) -> float:
+        n = len(points)
+        return sum(math.dist(points[k][:2], points[(k + 1) % n][:2]) for k in range(n)) / n
+
+    host_line = road_centreline(road_lines(rs, course_entry_at(rs, COURSE_BANK[T.COURSE_OF_TEMPLATE[template]])))
+    return spacing([(p[0], p[1]) for p in cl]) / spacing(host_line)
+
+
 def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None,
                        avoid: frozenset[int] = frozenset()) -> tuple[RomSet, T.Converted]:
     """The PS2 course `course` (a `vrtools.ps2.course.Ps2Course`) into slot `k` (tile table, race blob and spawn list k) as the plan
@@ -318,7 +337,8 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
                                 floor=T.map_floor(col.quads))
     o = T.ORIGINALS[host]
     music = next(x.music for x in T.ORIGINALS if x.template == plan.template)
-    normal_blob = T.race_blob_for(rs, plan.template, len(cl), plan.time_factor, plan.pace, plan.laps, checkpoints=cps)
+    time_factor = plan.time_factor * distance_factor(rs, plan.template, cl)    # vr-complete (the time of a kit course by its length)
+    normal_blob = T.race_blob_for(rs, plan.template, len(cl), time_factor, plan.pace, plan.laps, checkpoints=cps)
     T.write_program_blob(out, race_blob, T.encode_race_blob(normal_blob, race_blob))
     rev = rpit = None
     if plan.reverse:
@@ -330,7 +350,7 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
             rpit = None
         rcps = T.reverse_checkpoints(cps, len(cl))
         totals = {key: lap_total(r, cps) for key, r in normal_blob.times.items()}
-        rev = T.Reversed(rtables, T.race_blob_for(rs, plan.template, len(cl), plan.time_factor, plan.pace, plan.laps, checkpoints=rcps,
+        rev = T.Reversed(rtables, T.race_blob_for(rs, plan.template, len(cl), time_factor, plan.pace, plan.laps, checkpoints=rcps,
                                                   lap_totals=totals, start_points=plan.reverse_grid),
                          T.interior_on_the_left(reverse_points(cl)), tuple(plan.reverse_pairs),
                          pit_quad=rpit.quad if rpit else None, pit_box=rpit.box if rpit else None)
@@ -338,6 +358,7 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     report = {**conv.report, "source": "ps2", "ps2_index": plan.index, "cells": len(objs),
               "polygon_bytes": sum(len(v[0]) for v in objs.values()), "records": sum(v[1].record_count for v in objs.values()),
               "colour_entries": len(words), "capped_cells": len(capped), "outside": len(outside), "checkpoints": cps,
+              "time_factor": round(time_factor, 3),
               "gates": conv.gates, "tunnels": conv.tunnels, "cover": conv.tunnels, "tunnel_quads": sorted(tunnel), "backdrop": brep,
               "map_outline": map_obj, "map_shift": left, "pit_quad": conv.pit_quad, "pit_box": conv.pit.box if conv.pit else None,
               "pit_line": conv.pit.line if conv.pit else None, "fork_lines": conv.fork.lines if conv.fork else [], "start_gantry": True, "start_gantry_list": gantry_list,

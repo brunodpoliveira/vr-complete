@@ -46,12 +46,13 @@ from vrtools.convert.geometry import WorldQuad, assign_colours
 CAR_DIRECTORY = 0x322000            # in the program ROM's second megabyte, after the storm's lists (carrier.LISTS_MORE)
 CAR_DIRECTORY_BYTES = 0x1000
 MAGIC = b"VRXCARS1"
-ENTRY_BYTES = 88                    # name[16], five model pointers for the player, the row's address, the wheel table's address,
+ENTRY_BYTES = 96                    # name[16], five model pointers for the player, the row's address, the wheel table's address,
                                     # five model pointers for another driver's car (0: none), the handling tables' address,
                                     # the grip (16 bits with a sign), the clock's share (16 bits); from +72: the engine
                                     # pitch's factor in 1/64 (16 bits) and its shift (16 bits with a sign), the brake
                                     # force (a float); from +80: the cockpit's move D (y and z, two floats: 0 and 0 for
-                                    # a car with no cockpit of its own, which keeps the arcade's dashboard)
+                                    # a car with no cockpit of its own, which keeps the arcade's dashboard); from +88: the
+                                    # needle's pivot (y and z, two floats: 0 and 0 for the arcade's place moved by D)
 OLD_ENTRY_BYTES = 72                # (a directory whose header has 0 for the entry size: a pack from before 2026-11-30)
 
 # The handling (M7 step 5). The arcade program keeps the drive train of the player's car in six tables of its boot ROM, which
@@ -169,22 +170,144 @@ INTERIOR_SITES = ((0xFF0E62, "2d80f49643cb3e78"), (0xFF0E6A, "2d80f4ec51783f78")
 DAMAGED_SITES = ((0xFF0CEC, "2d20f470122e00"), (0xFF0CCE, "2d20f480122e00"), (0xFF0CDD, "2d20f490122e00"))
 # `mov.w #800, R12`: the camera's pitch (2048 of a turn of 65536). The runtime turns D into the view table's offsets with it.
 PITCH_SITE, PITCH_SITE_BYTES = 0xFF13DC, bytes.fromhex("2d2cf400080000")
+ARCADE_VIEW_TABLE = 0xFF15C6        # the game's view table (VIEW_SITE): its row 1 is the cockpit view's
 
 
 def ps2_steering_wheel(disc, car: int) -> tuple[float, float, float]:
     """The steering wheel's place of PS2 car `car` (0: the F-1) in the arcade car's frame (ps2.car.EYE)."""
     from vrtools.ps2 import car as ps2car
     p = ps2car.program_floats(disc.read(ps2car.EXECUTABLE), ps2car.EYE, ps2car.CARS * 4).reshape(ps2car.CARS, 4)[car]
-    return (-float(p[0]), float(p[1]), float(p[2]))    # (the program's x is mirrored, as the models' frame: ps2.car)
+    return (float(p[0]), float(p[1]), float(p[2]))     # (the program's frame is the arcade car's: ps2.car)
 
 
-def ps2_cockpit(disc, car: int) -> tuple[list[WorldQuad], float, float]:
-    """The cockpit of PS2 car `car`: its driver's view model, moved along x so that its steering wheel is on the centre line,
-    and D (y, z): its steering wheel's place less the F-1's."""
+# The camera of a closed car (his report of 2026-12-03: the Prototype and the Coupe looked like open cars). The F-1's camera is
+# 0.22 above and 0.28 behind its steering wheel. In a closed car that place is just under the top of the windshield, and the
+# roof is not in the picture. CAMERA_MOVE[name] (up, back) moves the camera of such a car from there, and the arcade's steering
+# wheel with it. CLOSED_CARS get a roof: the body's faces above the eye line, seen from inside in ROOF_RGB. His third report
+# of that day: the sky showed above the Prototype's roof, and the roof had no pillars. The top of its canopy is dark like its
+# glass, so the roof takes the dark faces too. The canopy has no frame between the windshield and the side windows: for
+# PILLAR_CARS, a strip of PILLAR_WIDTH runs along each edge where the two meet and that reaches the eye line (the A-pillars).
+CAMERA_MOVE = {"PROTOTYPE": (0.08, 0.30), "COUPE": (0.0, 0.25), "CLASSIC": (0.0, 0.20)}
+CLOSED_CARS = ("PROTOTYPE", "COUPE", "CLASSIC")
+ROOF_RGB = (0, 0, 0)                # (black: his word of 2026-12-03, the first grey looked out of place)
+GLASS_MAX = 25                      # a body face whose colour channels are all at most this is glass (the windows are black)
+PILLAR_CARS = ("PROTOTYPE",)
+PILLAR_WIDTH = 0.06
+SIDE_GLASS = 0.6                    # a glass face whose normal has an x part above this is a side window
+# The dial (his report of 2026-12-03): the marks of a dial (the scale, the yellow and red arcs, the lights) are small faces in
+# the plane of a larger face. The game sorts each face by its nearest corner, and the larger face covered them. Each such face
+# moves toward the camera along the line of sight (the picture from the camera stays the same) until it sorts in front of the
+# faces under it (DECAL_MARGIN). The needle's pivot goes on the line of sight to the dial's middle, NEEDLE_FRONT nearer.
+DECAL_MARGIN = 0.002
+NEEDLE_FRONT = 0.025
+
+
+def a_pillars(body: list[WorldQuad], eye: np.ndarray) -> list[WorldQuad]:
+    """A strip of PILLAR_WIDTH in ROOF_RGB on the side window along each edge that a side window shares with the windshield,
+    for the edges in front of `eye` that reach its eye line (the line of the roof)."""
+    def normal(q):
+        p = np.array(q.p)
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        return n / max(float(np.linalg.norm(n)), 1e-12)
+
+    def corners(q):
+        return list(dict.fromkeys(tuple(round(float(v), 4) for v in p) for p in q.p))
+
+    def edges(pts):
+        return {frozenset((pts[i], pts[(i + 1) % len(pts)])) for i in range(len(pts))}
+
+    glass = [q for q in body if max(q.rgb) <= GLASS_MAX]
+    front = set().union(*(edges(corners(q)) for q in glass if abs(normal(q)[0]) <= SIDE_GLASS))
+    out = []
+    for q in glass:
+        if abs(normal(q)[0]) <= SIDE_GLASS:
+            continue
+        pts = corners(q)
+        middle = np.mean(np.array(pts), axis=0)
+        for edge in sorted(edges(pts) & front, key=sorted):
+            a, b = (np.array(p) for p in sorted(edge))
+            if min(a[2], b[2]) < eye[2] or max(a[1], b[1]) < eye[1] - 0.05:
+                continue
+            d = b - a
+            inward = (middle - a) - d * float((middle - a) @ d) / float(d @ d)
+            inward *= PILLAR_WIDTH / float(np.linalg.norm(inward))
+            out.append(WorldQuad(tuple(tuple(float(v) for v in p) for p in (a, b, b + inward, a + inward)), ROOF_RGB))
+    return out
+
+
+def cockpit_eye(rs: RomSet, move: tuple[float, float]) -> np.ndarray:
+    """The camera of the cockpit view in the car's frame for a cockpit moved by `move` (y, z), and the view's direction."""
+    from vrtools.arcade.cars.install import _camera, eye_of_row
+    height, distance = struct.unpack_from("<2f", rs.boot, ARCADE_VIEW_TABLE - V60_BOOT + 12)
+    eye = np.array(eye_of_row(rs, height, distance)) + [0.0, move[0], move[1]]
+    _, _, c, s = _camera(rs)
+    return eye, np.array([0.0, -s, c])
+
+
+def lift_decals(quads: list[WorldQuad], eye: np.ndarray, view: np.ndarray) -> tuple[list[WorldQuad], int]:
+    """`quads` with each face that lies on a larger face of another colour moved toward `eye` along the lines of sight, so that
+    its nearest corner is nearer than those of the faces under it. Returns the faces and the count of moved faces."""
+    pts = [np.array(q.p, dtype=float) for q in quads]
+    def plane(p):
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        size = np.linalg.norm(n)
+        return (n / size, size / 2) if size > 1e-12 else (None, 0.0)
+    planes = [plane(p) for p in pts]
+    def inside(x, p, n):
+        for i in range(3):
+            if np.dot(np.cross(p[(i + 1) % 3] - p[i], x - p[i]), n) < -1e-9:
+                return False
+        return True
+    key = lambda p: float(((p - eye) @ view).min())
+    out = list(pts)
+    moved = set()
+    for _ in range(3):                                              # (a mark on a mark: a few rounds)
+        for a, pa in enumerate(out):
+            na, area = planes[a]
+            if na is None:
+                continue
+            under = []
+            for b, pb in enumerate(pts):
+                nb, area_b = planes[b]
+                if b == a or nb is None or area_b <= area or quads[b].rgb == quads[a].rgb or abs(np.dot(na, nb)) < 0.995:
+                    continue
+                if np.abs((pts[a] - pb[0]) @ nb).max() > 0.002:
+                    continue
+                if any(inside(x, pb, nb) for x in list(pts[a]) + [pts[a].mean(axis=0)]):
+                    under.append(b)
+            if not under:
+                continue
+            want = min(key(out[b]) for b in under) - DECAL_MARGIN
+            now = key(pa)
+            if now > want > 0:
+                out[a] = eye + (pa - eye) * (want / now)
+                moved.add(a)
+    faces = [WorldQuad(tuple(tuple(float(v) for v in p) for p in out[k]), q.rgb, q.one_sided, q.palette) for k, q in enumerate(quads)]
+    return faces, len(moved)
+
+
+def ps2_cockpit(disc, car: int, rs: RomSet, name: str = "") -> tuple[list[WorldQuad], float, float, float, float]:
+    """The cockpit of PS2 car `car` (its name `name`): its driver's view model, moved along x so that its steering wheel is on
+    the centre line, with the dial's marks lifted (lift_decals) and, for a closed
+    car, the roof; the move of the camera and the arcade's steering wheel (y, z: the car's steering wheel place less the F-1's,
+    and CAMERA_MOVE); the needle's pivot (y, z)."""
+    from vrtools.ps2 import car as ps2car
     wheel, f1 = ps2_steering_wheel(disc, car), ps2_steering_wheel(disc, 0)
-    quads = [WorldQuad(tuple((p[0] - wheel[0], p[1], p[2]) for p in q.p), q.rgb)
-             for q in ps2_car_quads(disc, car, f"car{car:02d}_Dr.bin")]
-    return quads, wheel[1] - f1[1], wheel[2] - f1[2]
+    up, back = CAMERA_MOVE.get(name, (0.0, 0.0))
+    move = (wheel[1] - f1[1] + up, wheel[2] - f1[2] - back)
+    eye, view = cockpit_eye(rs, move)
+    side = lambda q, rgb=None: WorldQuad(tuple((p[0] - wheel[0], p[1], p[2]) for p in q.p), rgb or q.rgb)
+    quads = [side(q) for q in ps2_car_quads(disc, car, f"car{car:02d}_Dr.bin")]
+    quads, _ = lift_decals(quads, eye, view)
+    if name in CLOSED_CARS:
+        body = ps2_car_quads(disc, car)
+        quads += [side(q, ROOF_RGB) for q in body if min(p[1] for p in q.p) >= eye[1] - 0.05]
+        if name in PILLAR_CARS:
+            quads += [side(q) for q in a_pillars(body, eye)]
+    look = ps2car.program_floats(disc.read(ps2car.EXECUTABLE), ps2car.LOOK, ps2car.CARS * 4).reshape(ps2car.CARS, 4)[car]
+    middle = np.array([0.0, wheel[1], float(look[2])])             # the dial's middle: the steering wheel's y, LOOK's z
+    pivot = eye + (middle - eye) * (1 - NEEDLE_FRONT / float((middle - eye) @ view))
+    return quads, move[0], move[1], float(pivot[1]), float(pivot[2])
 
 
 def clock_skip(name: str) -> int:
@@ -285,7 +408,7 @@ def ps2_wheel_places(disc, car: int) -> tuple[tuple[float, float, float], ...]:
     """The four wheel places of PS2 car `car` in the arcade car's frame and the arcade table's order: where the full model
     touches the ground on each side, front and rear (the inner end of that line, at the height of the wheel's radius)."""
     from vrtools.ps2 import model
-    pts = np.concatenate([m.positions for m in model.meshes(_car_files(disc, car)[f"lodb{car:02d}.bin"])]) * [1.0, -1.0, -1.0]
+    pts = np.concatenate([m.positions for m in model.meshes(_car_files(disc, car)[f"lodb{car:02d}.bin"])]) * [-1.0, -1.0, -1.0]
     low = pts[pts[:, 1] < 0.02]
     out = []
     sizes = ps2_wheel_sizes(disc, car)
@@ -301,7 +424,9 @@ def ps2_wheel_places(disc, car: int) -> tuple[tuple[float, float, float], ...]:
 
 def ps2_car_quads(disc, car: int, name: str | None = None) -> list[WorldQuad]:
     """The body model of PS2 car `car` (0 to 4; `name`: another model of its archives) as coloured faces in the arcade car's
-    frame: x as on the PS2, y up, z to the front (the PS2 has y down and z to the rear; the units are the same)."""
+    frame: x, y and z mirrored (the models have their left at +x, y down and the front at -z; the arcade car has its left at
+    -x, y up and the front at +z; the units are the same). Before 2026-12-03 x was kept, and each PS2 car was a mirror image of
+    itself: his report of that day, the red line of the cockpit's dial was on the wrong side."""
     from vrtools.ps2 import course as ps2course, model, picture
     files = _car_files(disc, car)
     data = files[name or f"car{car:02d}.bin"]
@@ -322,9 +447,9 @@ def ps2_car_quads(disc, car: int, name: str | None = None) -> list[WorldQuad]:
             rgb = ps2course.swatch_colours(m, atlas, shade=True)
         else:
             rgb = np.clip(m.colours[:, :3].reshape(-1, 3, 3).mean(axis=1) * 2, 0, 255).astype(np.uint8)
-        for t, c in zip(tri, rgb):
-            a, b, cc = [(float(p[0]), float(-p[1]), float(-p[2])) for p in t]
-            quads.append(WorldQuad((a, b, cc, cc), tuple(int(v) for v in c)))
+        for t, c in zip(tri, rgb):                            # (x mirrored as well, so the corners go the other way round)
+            a, b, cc = [(float(-p[0]), float(-p[1]), float(-p[2])) for p in t]
+            quads.append(WorldQuad((a, cc, b, b), tuple(int(v) for v in c)))
     if not quads:
         raise PatchError(f"PS2 car {car}: its model {name or f'car{car:02d}.bin'} has no faces")
     return quads
@@ -482,7 +607,6 @@ SATURN_CAMERA_BACK = {"SATURN COUPE": 0.30, "GTP": 0.25}    # the closed Saturn 
 # line of sky beside the eye. The GTP's strip starts at the back of its roof, along the edge of the roof and the side
 # glass (the roof rail): one strip from the roof to the hood has no gap at the top of the pillar (his reports of
 # 2026-12-03: sky between the roof and the pillar).
-PILLAR_WIDTH = 0.06
 PILLAR_SNAP = 0.03                  # a pillar point is at most this far from its corner of the body
 SATURN_PILLARS = {"SATURN COUPE": (((0.44, 1.23, -0.01), (0.58, 0.86, 0.56)), (PILLAR_WIDTH, 0.0, 0.0)),
                   "GTP": (((0.14, 0.94, 0.03), (0.14, 0.98, 0.50), (0.14, 0.86, 0.90), (0.25, 0.51, 1.23)),
@@ -498,7 +622,6 @@ SATURN_WHEEL_MODELS = {"GO KART": (76, 77)}     # the models at the left (x < 0)
 SATURN_ON_CENTRE = ("GTP",)
 ROOF_LINE = 0.05                    # a roof face has each corner above the eye less this (the PS2 roofs' rule)
 GLASS = 100                         # a body face whose largest colour channel is below this is glass (the cars' windows)
-ROOF_RGB = (0, 0, 0)
 DASHBOARD_RGB = (26, 26, 30)
 # The 32X cars: the eye (y, z), the foot of the windscreen at the middle (y, z), and the dashboard's half width, in the arcade
 # car's frame after deluxe_car's shift. From the body (the study): the Stock car's roof is 1.03 high from z -0.8 to 0.1, its
@@ -616,7 +739,7 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
         sources += [(name, f"PS2 car {car}", (lambda car=car: ps2_car_quads(ps2_disc, car)),
                      (lambda car=car: (ps2_wheel_places(ps2_disc, car), ps2_wheel_sizes(ps2_disc, car))),
                      (lambda car=car: (ps2_car_quads(ps2_disc, car, f"lodc{car:02d}.bin"), None)),
-                     (lambda car=car: ps2_cockpit(ps2_disc, car))) for car, name in PS2_CARS]
+                     (lambda car=car, name=name: ps2_cockpit(ps2_disc, car, rs, name))) for car, name in PS2_CARS]
     if saturn_disc is not None:
         sources += [(name, f"Saturn {file}", (lambda file=file, row=row: saturn_car_quads(saturn_disc, file, row)),
                      (lambda file=file, row=row: (saturn_wheel_places(saturn_disc, file, row), saturn_wheel_sizes(saturn_disc, file))),
@@ -671,9 +794,10 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
         quads = faces_of()
         body, size, colour_count = write_object(quads)
         word, tex = body[0], body[1]
-        move = (0.0, 0.0)                                                # D: none, the arcade's dashboard
+        move, needle = (0.0, 0.0), (0.0, 0.0)                            # D: none, the arcade's dashboard
         if cockpit_of is not None:                                       # its own cockpit: the driver's view model, drawn
-            front, *move = cockpit_of()                                  # from both sides (the camera is inside it)
+            front, *values = cockpit_of()                                # from both sides (the camera is inside it); D, and
+            move, needle = tuple(values[:2]), tuple(values[2:4]) or (0.0, 0.0)   # the needle's pivot (0, 0: the arcade's + D)
             seat, seat_size, _ = write_object(front, one_sided=False)
         else:
             for top in (COCKPIT_TOP, COCKPIT_TOP + 0.15, COCKPIT_TOP + 0.3, COCKPIT_TOP + 0.45):   # (a car with few faces: a
@@ -714,7 +838,7 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
             handling += handling_tables(rs, *HANDLING[name])
         block += (name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table)
                   + struct.pack("<5I", *rival) + struct.pack("<IhH", drive, GRIP.get(name, 0), clock_skip(name))
-                  + struct.pack("<Hhf", *ENGINE.get(name, (0, 0)), BRAKE_FORCE * min(1.0, BRAKE.get(name, 1.0))) + struct.pack("<2f", *move))
+                  + struct.pack("<Hhf", *ENGINE.get(name, (0, 0)), BRAKE_FORCE * min(1.0, BRAKE.get(name, 1.0))) + struct.pack("<4f", *move, *needle))
         lines.append(f"car {k + 1} {name} ({origin}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
                      f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
                      f"({seat_size} bytes{', its own cockpit moved by ' + ', '.join(f'{v:+.2f}' for v in move) if cockpit_of else ''})"

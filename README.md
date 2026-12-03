@@ -37,7 +37,7 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 | Packages for Windows and Linux | Works | In the [releases](https://github.com/brunodpoliveira/vr-complete/releases), with a START HERE guide. The Windows package is tested under Wine only. |
 | Builder package for the Mac | Not done | No Mac was available. |
 
-The championship and RELODY work in each course set, also with the arcade courses only. The cars come from the discs, so they need the Saturn disc and the PS2 disc.
+The championship and RELODY work in each course set, also with the arcade courses only. The cars of the Saturn and PS2 versions come from the discs, so they need the Saturn disc and the PS2 disc. With the 32X ROM and no disc, the set **Arcade and 32X** has 5 courses (the arcade courses, Highland and Sand Park) and the two 32X cars.
 
 Known faults: the car shows below the road in some parts of Beltway. At a scale of 1x in the 4:3 shape, the backgrounds of the Saturn and PS2 courses still have blotches. [docs/ROADMAP.md](docs/ROADMAP.md) has the full list.
 
@@ -146,7 +146,7 @@ The map data is © OpenStreetMap contributors, under the [Open Database License]
 | `vr.zip` and `model1io.zip`, the arcade set of MAME 0.289, in one folder | Yes | The game and its 3 courses |
 | The Saturn disc *Virtua Racing* (Europe), as a `.cue` file | No | 7 courses and 4 cars |
 | The PS2 disc *Sega Ages 2500 Vol. 8: Virtua Racing FlatOut* (Japan, SLPM-62443) | No | 3 courses and 4 cars |
-| The 32X ROM *Virtua Racing Deluxe* (Japan or USA), a `.32x` file in your ROM folder. The two versions have small differences on the courses. With the two ROMs in the folder, the program uses the Japan ROM. | No | 2 courses and 2 cars |
+| The 32X ROM *Virtua Racing Deluxe* (Japan or USA), a `.32x` file in your ROM folder. The two versions have small differences on the courses. With the two ROMs in the folder, the program uses the Japan ROM. | No | 2 courses and 2 cars, also with no disc (the set Arcade and 32X) |
 
 Leave the two arcade archives zipped.
 
@@ -176,13 +176,14 @@ The other way: build the program from this repository.
 7. Race on the arcade courses at once. The builds run in the background, and a bar at the bottom of the window shows them.
 8. Open the menu with **Esc**. **Courses** shows each build and the 32X ROM, and **Game** has the course and the car.
 
-A pack build takes 10 to 30 minutes on a slow computer. The pack with all courses comes after the two disc packs, with no question.
+A pack build takes 10 to 30 minutes on a slow computer. The pack with all courses comes after the two disc packs, with no question. The Arcade and 32X pack comes when the program finds the 32X ROM, with no question.
 
 The same builds are available on the command line:
 
 ```sh
 build/bin/vr-native --build-pack saturn "Virtua Racing (Europe).cue"
 build/bin/vr-native --build-pack ps2 "Virtua Racing FlatOut (Japan).cue"
+build/bin/vr-native --build-pack arcade32x "Virtua Racing Deluxe (Japan).32x"
 build/bin/vr-native --pack arcade     # the original set only
 ```
 

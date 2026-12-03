@@ -1218,7 +1218,7 @@ def report_lines(before: int, after: int, converted: list[Converted], plans: lis
             far = c.report.get("far_copies")
             lines.append(f"entry {3 + k} {e.name} (PS2 course {c.report['ps2_index']}): bank {e.bank}, header {e.header_base:#x}, "
                          f"TGP slot {e.tgp_slot}, tile table {e.tile_table:#x}, lap {c.lap.length:.0f} units, {c.report['road_points']} road "
-                         f"points, scenery {c.report['records']} records in {c.report['cells']} cells ({c.report['polygon_bytes']} bytes; "
+                         f"points, time factor {c.report.get('time_factor', 1.0)}, scenery {c.report['records']} records in {c.report['cells']} cells ({c.report['polygon_bytes']} bytes; "
                          f"roadside kept to {plan.upright_keep} units, merged {plan.merge}, "
                          + (f"tiers (one-player mesh within, far cut, windows folded) {list(plan.tiers)} then the split-screen "
                             f"mesh with far cut {plan.far_cut} and windows folded {plan.windows}" if plan.tiers else
