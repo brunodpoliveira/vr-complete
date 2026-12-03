@@ -40,6 +40,19 @@ constexpr uint32_t ARCADE_BRAKE = 0x44e38000;  // 1820.0, the arcade's brake for
 constexpr uint32_t CAR_BRAKE_LIMIT_CELL = 0x411fbc;   // the same force with a minus sign: the limit of the net force
 constexpr uint32_t CAR_WHEEL_CELL = 0x411ff0;  // the wheel table's address for the game's wheel code (cars.py, WHEEL_CELL)
 constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
+// The cockpits (docs/STUDY-COCKPITS.md; cardir.py, COCKPIT_CELLS). A car with its own cockpit has D, its steering wheel's place
+// less the F-1's (y and z, two floats), at CAR_COCKPIT of its entry: 0 and 0 for a car that keeps the arcade's dashboard. The
+// pack's code reads the cockpit view's table, the dashboard's four places and the three damaged cockpit records from cells.
+constexpr uint32_t CAR_COCKPIT = 80;
+constexpr uint32_t CAR_VIEW_CELLS = 0x411e00;      // 4 rows of 12 bytes: the height and distance offsets (floats), the mode
+constexpr uint32_t CAR_INTERIOR_CELLS = 0x411e30;  // y and z of the backing, the panel, the needle and the steering wheel
+constexpr uint32_t CAR_DAMAGED_CELLS = 0x411e50;   // the three records drawn in place of the cockpit object after a crash
+constexpr uint32_t ARCADE_VIEW_TABLE = 0xff15c6;   // OPTION-B: the game's view table (FF150F reads it)
+constexpr std::array<uint32_t, 8> ARCADE_INTERIOR{ 0x3ecb4396, 0x3f7851ec, 0x3ecdd2f2, 0x3f75c28f,   // OPTION-B: the floats of
+	0x3ecccccd, 0x3f733333, 0x3ec7ae14, 0x3f666666 };                                             // FF0E62 to FF0F51
+constexpr std::array<uint32_t, 3> ARCADE_DAMAGED_COCKPITS{ 0x2e1270, 0x2e1280, 0x2e1290 };   // OPTION-B: FF0CEC, FF0CCE, FF0CDD
+constexpr std::array<uint32_t, 2> ARCADE_DASHBOARD{ 0x2e0780, 0x2e0790 };   // OPTION-B: the records of the backing and the panel
+constexpr double COCKPIT_PITCH = 2048.0 / 65536.0 * 2.0 * 3.14159265358979323846;   // OPTION-B: FF13DC, the camera's pitch
 // The polygon palette in the program ROM (1024 words): the boot code copies it to the palette RAM for each course
 // (extended/vrtools/arcade/colours.py, PALETTE_ROM). The converted courses and the cars of a pack use the same palette.
 constexpr uint32_t POLYGON_PALETTE = 0x2ec980;
@@ -332,6 +345,42 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 }
 }
 
+// D of the player's car when it draws its own cockpit (cardir.py, ps2_cockpit), else nothing: the arcade's dashboard.
+static bool own_cockpit(model1 &machine, const gameplay_state &state, float &dy, float &dz)
+{
+	if (!state.cars || state.car <= 0 || state.car_entry_bytes < int(CAR_COCKPIT) + 8) return false;
+	const uint32_t entry = CAR_DIRECTORY + 16 + uint32_t(state.car_entry_bytes) * uint32_t(state.car - 1);
+	const uint32_t y = machine.read32(entry + CAR_COCKPIT), z = machine.read32(entry + CAR_COCKPIT + 4);
+	if (!y && !z) return false;
+	const uint32_t player = machine.read32(0x501320);   // (the car that the game draws: its cockpit pointer is the car's)
+	if (car_record_index(player) < 0 || machine.read32(player + 0xa2) != machine.read32(entry + 16 + 8)) return false;
+	memcpy(&dy, &y, sizeof dy);
+	memcpy(&dz, &z, sizeof dz);
+	return true;
+}
+
+// The cockpit cells: the arcade's values, or the player's car's (its cockpit moved by D). The cells must hold values at each
+// moment: this runs at the reset and on each frame.
+static void set_cockpit_cells(model1 &machine, const gameplay_state &state)
+{
+	float dy = 0, dz = 0;
+	const bool own = own_cockpit(machine, state, dy, dz);
+	const auto put = [&machine](uint32_t at, uint32_t value) { if (machine.read32(at) != value) machine.write32(at, value); };
+	const auto bits = [](float v) { uint32_t u; memcpy(&u, &v, sizeof u); return u; };
+	const auto real = [](uint32_t u) { float v; memcpy(&v, &u, sizeof v); return v; };
+	for (uint32_t i = 0; i < 12; i++) {
+		uint32_t value = machine.read32(ARCADE_VIEW_TABLE + 4 * i);
+		// The cockpit row (1): the camera's offsets that move its eye by D in the car's frame (cars/install.py, row_of_eye).
+		if (own && i == 3) value = bits(real(value) - float(std::cos(COCKPIT_PITCH) * dy + std::sin(COCKPIT_PITCH) * dz));
+		if (own && i == 4) value = bits(real(value) + float(std::sin(COCKPIT_PITCH) * dy - std::cos(COCKPIT_PITCH) * dz));
+		put(CAR_VIEW_CELLS + 4 * i, value);
+	}
+	for (uint32_t i = 0; i < 8; i++)
+		put(CAR_INTERIOR_CELLS + 4 * i, own ? bits(real(ARCADE_INTERIOR[i]) + (i % 2 ? dz : dy)) : ARCADE_INTERIOR[i]);
+	const uint32_t row = own ? machine.read32(machine.read32(0x501320) + 0xa2) : 0;
+	for (uint32_t i = 0; i < 3; i++) put(CAR_DAMAGED_CELLS + 4 * i, own ? row : ARCADE_DAMAGED_COCKPITS[i]);
+}
+
 gameplay_callbacks create_gameplay(model1 &machine)
 {
 	gameplay_callbacks callbacks;
@@ -351,6 +400,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			machine.write32(CAR_ENGINE_CELL, 0);
 			machine.write32(CAR_BRAKE_CELL, ARCADE_BRAKE);
 			machine.write32(CAR_BRAKE_LIMIT_CELL, ARCADE_BRAKE | 0x80000000u);
+			set_cockpit_cells(machine, gameplay_state{});
 		}
 		machine.set_rear_view(false);
 		state->scenery_pending = false;
@@ -513,6 +563,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			if (!brake) brake = ARCADE_BRAKE;
 			if (machine.read32(CAR_BRAKE_CELL) != brake) machine.write32(CAR_BRAKE_CELL, brake);
 			if (machine.read32(CAR_BRAKE_LIMIT_CELL) != (brake | 0x80000000u)) machine.write32(CAR_BRAKE_LIMIT_CELL, brake | 0x80000000u);
+			set_cockpit_cells(machine, *state);
 		}
 		if (!own_race) return;
 		// The other drivers' cars (M7 step 4): each one takes, by its record's number, the next
@@ -698,19 +749,30 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			if (!machine.read32(entry + 40))
 				for (const uint32_t wheel : { 0x128794u, 0x128975u, 0x128b56u, 0x128d37u, 0x12a822u })
 					if (polygon == wheel) effect.hidden = true;
-			// The cockpit view (camera 1; report 16 of docs/ROADMAP.md): its camera stands where the arcade F-1 has it. With a
-			// car of the directory, the arcade's wheel objects (at the car's own wheel places) and the cockpit object that
+			// The cockpit view (camera 1; report 16 of docs/ROADMAP.md): for a car with no cockpit of its own, its camera
+			// stands where the arcade F-1 has it. With such a car of the directory, the arcade's wheel objects (at the car's own wheel places) and the cockpit object that
 			// the builder makes from the car's body stood large and dark in front of the driver. Both are not drawn there:
 			// the view shows the road and the arcade's dashboard. VR_COCKPIT_HIDE (a study) gives other parts to hide: 1 the
 			// wheel objects, 2 the body, 4 the cockpit object, 8 the damaged F-1 parts, 0 none (the view of before).
 			static const int cockpit_hide = getenv("VR_COCKPIT_HIDE") ? atoi(getenv("VR_COCKPIT_HIDE")) : 13;
+			// A car with its own cockpit (docs/STUDY-COCKPITS.md): its cockpit object is the driver's view model of the disc,
+			// and the camera and the arcade's steering wheel stand at the car's places (set_cockpit_cells). The project
+			// owner's answer of 2026-12-03: the arcade's steering wheel and hands stay. The arcade's backing and panel go:
+			// the car's model has its own dashboard. The needle stays on the car's dial.
+			float dy, dz;
+			const bool own = own_cockpit(machine, *state, dy, dz);
 			if (cockpit_hide && (machine.read8(0x501d02) & 3) == 1) {
-				if (cockpit_hide & 1)
+				if (own)
+					for (const uint32_t record : ARCADE_DASHBOARD)
+						if (polygon == machine.read32(record)) effect.hidden = true;
+				// (The wheel objects of a car with its own cockpit stay: the F-1 70'S shows its front wheels, as on the PS2, and
+				// the body of a closed car covers its wheels. His report of 2026-12-03.)
+				if ((cockpit_hide & 1) && !own)
 					for (const uint32_t wheel : { 0x128794u, 0x128975u, 0x128b56u, 0x128d37u, 0x12a822u })
 						if (polygon == wheel) effect.hidden = true;
 				if ((cockpit_hide & 2) && polygon == machine.read32(machine.read32(entry + 16)))
 					effect.hidden = true;
-				if ((cockpit_hide & 4) && polygon == machine.read32(machine.read32(entry + 16 + 8)))
+				if ((cockpit_hide & 4) && !own && polygon == machine.read32(machine.read32(entry + 16 + 8)))
 					effect.hidden = true;
 				// The damaged F-1 parts (his report of 2026-12-02: after a crash, a bent F-1 wing showed in the cockpit of
 				// another car). In the cockpit view the game draws the F-1 body by the damage bits (+1AB): the list at

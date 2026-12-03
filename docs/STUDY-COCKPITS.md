@@ -35,3 +35,30 @@ Effort: about 2 to 3 days. Step 1 is the base for steps 2 and 3. The PS2 cars (s
 1. In a car with its own cockpit, keep the arcade steering wheel and hands, or hide them?
 2. For the Saturn and 32X cars, is a cockpit made from the body (a hood and a simple dashboard) good enough, or only a cockpit from the game data?
 3. Start with the 4 PS2 cars (step 1 and step 2), and do the 6 other cars after your drive?
+
+## His answers (2026-12-03) and the first part
+
+1. Keep the arcade steering wheel and hands.
+2. For the Saturn and 32X cars, look for a cockpit in the game data first. Make a cockpit from the body only if the data has none.
+3. Yes: start with the 4 PS2 cars, and do the 6 other cars after his drive.
+
+What the work found:
+
+- The PS2 table EYE is not the eye of the driver. It is the place of the steering wheel.
+- The EYE value of the F-1 (0.39 high, 0.90 to the front) is the place of the arcade steering wheel. The LOOK value is the place of the arcade dashboard panel. Upstream found the same in cars stage 2b (`cockpit_move` in `arcade/cars/install.py`).
+- So the cockpit of a PS2 car is the F-1 cockpit, moved by D. D is the steering wheel place of the car less that of the F-1 (y and z).
+- The camera, the steering wheel with the hands and the needle move by D.
+- The Coupe and the Classic have the driver to one side (0.30 and 0.26 from the centre line). The camera of the game has no side offset.
+- So the builder moves the driver view model of these two cars to the side, by the x of the steering wheel. Then the camera on the centre line is at the seat. Only the cockpit view shows this model.
+
+What the pack and the program do (COCKPIT_CELLS in `extended/vrtools/arcade/cardir.py`, `set_cockpit_cells` in `src/games/vr/gameplay.cpp`):
+
+| Part | Change |
+| --- | --- |
+| Builder | The cockpit object of a PS2 car is `carNN_Dr.bin`, drawn from both sides. The car entry has D at +80 (two floats). The Saturn and 32X cars have 0 and 0 there and keep the arcade dashboard. |
+| Game code (13 places, each at its length) | These now come from cells at 0x411E00 in the battery RAM of the program: the address of the view table, the switch of the cockpit object, the 8 places of the dashboard parts, the 3 damaged cockpit records. |
+| Program | It fills the cells at the reset and on each frame, with the arcade values or with the car values moved by D. In the cockpit view of a car with its own cockpit, it hides the arcade backing and panel. It shows the cockpit object and the wheels of the car. |
+
+After a crash, the game draws a damaged F-1 cockpit body in place of the cockpit object. For a car with its own cockpit, the three cells hold the cockpit row of the car. So its cockpit stays.
+
+His report of 2026-12-03, after the first pictures: the F-1 70'S showed no wheels. The program hid the wheel objects in the cockpit view of each car of the directory (report 16). A car with its own cockpit now shows its wheels: the F-1 70'S shows its front wheels, and the body of each closed car covers its wheels.

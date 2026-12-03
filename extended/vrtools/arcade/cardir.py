@@ -11,8 +11,9 @@ This module writes, for each PS2 car after the first (the first one is the arcad
   car's swatch texture and vertex colours, as the PS2 courses' faces get theirs;
 - a second object for the cockpit camera: the front part of the body below the eye line (COCKPIT_FRONT, COCKPIT_TOP), as the
   arcade's own nose object is (0.07 to 0.46 high, from 0.2 behind the middle to the front), and a second row of records for
-  it, as the row that each arcade car has in the third model pointer (COCKPIT_ROW). The disc's driver view model `carNN_Dr.bin`
-  is not used: the arcade camera is where the F-1's driver sits, and in a closed car that model's cabin covers the picture;
+  it, as the row that each arcade car has in the third model pointer (COCKPIT_ROW). A PS2 car has the disc's driver's view
+  model `carNN_Dr.bin` as this object instead, and the pack moves the cockpit camera and the arcade's steering wheel to the
+  car's own places (COCKPIT_CELLS, docs/STUDY-COCKPITS.md);
 - a table of the car's four wheel places, as the arcade's own at 0xfd3856 (left front, right front, left rear, right rear: x, y,
   z), from the places where the car's full model `lodbNN.bin` touches the ground;
 - a row of six object records as the player's own, with the new object in each body place;
@@ -49,7 +50,8 @@ ENTRY_BYTES = 88                    # name[16], five model pointers for the play
                                     # five model pointers for another driver's car (0: none), the handling tables' address,
                                     # the grip (16 bits with a sign), the clock's share (16 bits); from +72: the engine
                                     # pitch's factor in 1/64 (16 bits) and its shift (16 bits with a sign), the brake
-                                    # force (a float), 8 zero bytes
+                                    # force (a float); from +80: the cockpit's move D (y and z, two floats: 0 and 0 for
+                                    # a car with no cockpit of its own, which keeps the arcade's dashboard)
 OLD_ENTRY_BYTES = 72                # (a directory whose header has 0 for the entry size: a pack from before 2026-11-30)
 
 # The handling (M7 step 5). The arcade program keeps the drive train of the player's car in six tables of its boot ROM, which
@@ -140,6 +142,49 @@ BRAKE_LIMIT_TEST = bytes.fromhex("5ca0f40080e3c46b")
 BRAKE_LIMIT_SITE = 0xFED183
 BRAKE_LIMIT_SITE_BYTES = bytes.fromhex("2d2bf40080e3c4")
 BRAKE_LIMIT_CELL = 0x411FBC
+
+
+# The cockpits (docs/STUDY-COCKPITS.md, steps 1 and 2, the project owner's answers of 2026-12-03). The game puts the camera
+# of the cockpit view, the arcade's dashboard and the steering wheel at fixed places for the F-1. A PS2 car has its own
+# driver's view model (`carNN_Dr.bin`), and the PS2 program has the place of each car's steering wheel (ps2.car.EYE: the F-1's
+# is at the arcade's steering wheel, 0.39 high and 0.90 to the front). So the cockpit of a PS2 car is the F-1's moved by D, its
+# steering wheel's place less the F-1's (y and z). The driver of the Coupe and of the Classic sits to one side: the builder
+# moves that car's driver's view model by the steering wheel's x, so that the camera on the centre line is at the seat.
+# The pack changes the game's code so that it reads these places from cells of the runtime's battery RAM (each instruction
+# keeps its length: an immediate becomes an absolute address). The runtime fills the cells on each frame with the arcade's
+# values, or with those of the chosen car moved by D (src/games/vr/gameplay.cpp). The cells:
+COCKPIT_CELLS = 0x411E00            # the view table (4 rows: height and distance offsets, f32, and the camera mode: 48 bytes),
+VIEW_CELLS = COCKPIT_CELLS          # then the four places of the dashboard (y and z, f32: 32 bytes), then the three
+INTERIOR_CELLS = COCKPIT_CELLS + 48  # damaged cockpit records (12 bytes). (The rankings' battery RAM ends at 0x410d48.)
+DAMAGED_CELLS = COCKPIT_CELLS + 80
+# `add.w #FF15C6, R0`: the view table's address (the cells' address is the new immediate: the mode stays)
+VIEW_SITE, VIEW_SITE_BYTES = 0xFF150F, bytes.fromhex("8420f4c615ff00")
+# `mov.w #-4.89, R11`: the cockpit row's distance, which the game compares with the camera's to draw the cockpit object
+SWITCH_SITE, SWITCH_SITE_BYTES = 0xFF0C74, bytes.fromhex("2d2bf4e17a9cc0")
+# `mov.w #f32, [R24]`: the y and the z of the dashboard's backing, its panel, its needle and the steering wheel with the hands
+INTERIOR_SITES = ((0xFF0E62, "2d80f49643cb3e78"), (0xFF0E6A, "2d80f4ec51783f78"), (0xFF0EA9, "2d80f4f2d2cd3e78"),
+                  (0xFF0EB1, "2d80f48fc2753f78"), (0xFF0EFC, "2d80f4cdcccc3e78"), (0xFF0F04, "2d80f43333733f78"),
+                  (0xFF0F49, "2d80f414aec73e78"), (0xFF0F51, "2d80f46666663f78"))
+# `mov.w #record, R0`: the damaged F-1 cockpit bodies, which the game draws in place of the cockpit object after a crash
+DAMAGED_SITES = ((0xFF0CEC, "2d20f470122e00"), (0xFF0CCE, "2d20f480122e00"), (0xFF0CDD, "2d20f490122e00"))
+# `mov.w #800, R12`: the camera's pitch (2048 of a turn of 65536). The runtime turns D into the view table's offsets with it.
+PITCH_SITE, PITCH_SITE_BYTES = 0xFF13DC, bytes.fromhex("2d2cf400080000")
+
+
+def ps2_steering_wheel(disc, car: int) -> tuple[float, float, float]:
+    """The steering wheel's place of PS2 car `car` (0: the F-1) in the arcade car's frame (ps2.car.EYE)."""
+    from vrtools.ps2 import car as ps2car
+    p = ps2car.program_floats(disc.read(ps2car.EXECUTABLE), ps2car.EYE, ps2car.CARS * 4).reshape(ps2car.CARS, 4)[car]
+    return (-float(p[0]), float(p[1]), float(p[2]))    # (the program's x is mirrored, as the models' frame: ps2.car)
+
+
+def ps2_cockpit(disc, car: int) -> tuple[list[WorldQuad], float, float]:
+    """The cockpit of PS2 car `car`: its driver's view model, moved along x so that its steering wheel is on the centre line,
+    and D (y, z): its steering wheel's place less the F-1's."""
+    wheel, f1 = ps2_steering_wheel(disc, car), ps2_steering_wheel(disc, 0)
+    quads = [WorldQuad(tuple((p[0] - wheel[0], p[1], p[2]) for p in q.p), q.rgb)
+             for q in ps2_car_quads(disc, car, f"car{car:02d}_Dr.bin")]
+    return quads, wheel[1] - f1[1], wheel[2] - f1[2]
 
 
 def clock_skip(name: str) -> int:
@@ -408,25 +453,27 @@ def deluxe_car(deluxe: bytes, key: str, name: str, origin: str):
     moved = lambda quads: [WorldQuad(tuple((p[0], p[1], p[2] + shift) for p in q.p), q.rgb) for q in quads]
     places = tuple((-w.inner if w.left else w.inner, w.radius, w.z + shift) for w in stock.wheels)
     sizes = ((front.radius, front.width), (rear.radius, rear.width))
-    return (name, origin, (lambda: moved(stock.body)), (lambda: (places, sizes)), (lambda: (moved(stock.whole), None)))
+    return (name, origin, (lambda: moved(stock.body)), (lambda: (places, sizes)), (lambda: (moved(stock.whole), None)), None)
 
 
 def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | None = None) -> tuple[RomSet, list[str]]:
     """The four other PS2 cars (from `ps2_disc`, a `ps2.disc.Ps2Disc`), the Saturn's cars (from `saturn_disc`, a
     `saturn.iso.Iso2352`) and the two cars of the 32X version (from `deluxe`, the ROM's bytes) into `rs` (a set with the
     program ROM's second megabyte), and the car directory. Returns the set and one report line for each car."""
-    # (name, where from, its faces, its wheel places, for another driver's car: the faces at the middle distance and far away)
+    # (name, where from, its faces, its wheel places, for another driver's car: the faces at the middle distance and far away,
+    # its own cockpit: the faces and D, or None for the arcade's dashboard)
     sources = []
     if ps2_disc is not None:
         # (for another driver: the disc's lightest model with wheels, `lodcNN.bin`, 189 triangles, at each distance)
         sources += [(name, f"PS2 car {car}", (lambda car=car: ps2_car_quads(ps2_disc, car)),
                      (lambda car=car: (ps2_wheel_places(ps2_disc, car), ps2_wheel_sizes(ps2_disc, car))),
-                     (lambda car=car: (ps2_car_quads(ps2_disc, car, f"lodc{car:02d}.bin"), None))) for car, name in PS2_CARS]
+                     (lambda car=car: (ps2_car_quads(ps2_disc, car, f"lodc{car:02d}.bin"), None)),
+                     (lambda car=car: ps2_cockpit(ps2_disc, car))) for car, name in PS2_CARS]
     if saturn_disc is not None:
         sources += [(name, f"Saturn {file}", (lambda file=file, row=row: saturn_car_quads(saturn_disc, file, row)),
                      (lambda file=file, row=row: (saturn_wheel_places(saturn_disc, file, row), saturn_wheel_sizes(saturn_disc, file))),
-                     (lambda file=file, row=row: (saturn_rival_quads(saturn_disc, file, row, 2), saturn_rival_quads(saturn_disc, file, row, 3))))
-                    for file, row, name in SATURN_CARS]
+                     (lambda file=file, row=row: (saturn_rival_quads(saturn_disc, file, row, 2), saturn_rival_quads(saturn_disc, file, row, 3))),
+                     None) for file, row, name in SATURN_CARS]
     if deluxe is not None:
         sources += [deluxe_car(deluxe, key, name, origin) for key, name, origin in DELUXE_CARS]
     if not sources:
@@ -453,8 +500,8 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
     if rs.boot[WHEEL_SITE - V60_BOOT:WHEEL_SITE - V60_BOOT + len(WHEEL_SITE_BYTES)] != WHEEL_SITE_BYTES:
         raise PatchError(f"the wheel table's site at {WHEEL_SITE:#x} is not the arcade's")
     lines = []
-    for k, (name, origin, faces_of, places_of, rival_of) in enumerate(sources):
-        def write_object(quads):
+    for k, (name, origin, faces_of, places_of, rival_of, cockpit_of) in enumerate(sources):
+        def write_object(quads, one_sided=True):
             """The faces as one object in free polygon ROM, with their colour entries: its record (word, colours, count, 0)."""
             need = len({q.rgb for q in quads}) + 8
             runs = [r for r in C.free_runs(C.colour_table(out), min_entries=need)]
@@ -466,7 +513,7 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
             # Saturn and the 32X cars), so a face on the inner side of the body does not paint over the outer faces.
             # And each face sorts at its nearest corner, as the arcade's cars. Before, the wheels and the inner faces
             # painted over large faces, such as the wheel covers of the Prototype.
-            quads = [dataclasses.replace(q, one_sided=True) for q in quads]
+            quads = [dataclasses.replace(q, one_sided=one_sided) for q in quads]
             coloured, words = assign_colours(quads, pal, tex_start=tex)
             blob, layout = encode_object(coloured, tex_start=tex, no_cull=True, max_records=MAX_RECORDS, z_mode=Z_MODE_NEAR)
             write_colour_entries(out, words)
@@ -476,13 +523,18 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
         quads = faces_of()
         body, size, colour_count = write_object(quads)
         word, tex = body[0], body[1]
-        for top in (COCKPIT_TOP, COCKPIT_TOP + 0.15, COCKPIT_TOP + 0.3, COCKPIT_TOP + 0.45):       # (a car with few faces: a
-            front = [q for q in quads if all(p[2] >= COCKPIT_FRONT and p[1] <= top for p in q.p)]    # higher line, in steps)
-            if len(front) >= 8:
-                break
+        move = (0.0, 0.0)                                                # D: none, the arcade's dashboard
+        if cockpit_of is not None:                                       # its own cockpit: the driver's view model, drawn
+            front, *move = cockpit_of()                                  # from both sides (the camera is inside it)
+            seat, seat_size, _ = write_object(front, one_sided=False)
         else:
-            raise PatchError(f"car {name}: its body has no front part for the cockpit camera ({len(front)} faces)")
-        seat, seat_size, _ = write_object(front)
+            for top in (COCKPIT_TOP, COCKPIT_TOP + 0.15, COCKPIT_TOP + 0.3, COCKPIT_TOP + 0.45):   # (a car with few faces: a
+                front = [q for q in quads if all(p[2] >= COCKPIT_FRONT and p[1] <= top for p in q.p)]  # higher line, in steps)
+                if len(front) >= 8:
+                    break
+            else:
+                raise PatchError(f"car {name}: its body has no front part for the cockpit camera ({len(front)} faces)")
+            seat, seat_size, _ = write_object(front)
         row = rows_at + len(rows)
         for i, rec in enumerate(row0):
             rows += struct.pack("<4I", *(rec if rec[2] <= 8 else body))      # (the records of three large quads stay)
@@ -514,10 +566,11 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
             handling += handling_tables(rs, *HANDLING[name])
         block += (name.encode("ascii").ljust(16, b"\0") + struct.pack("<5I", *pointers) + struct.pack("<2I", row, table)
                   + struct.pack("<5I", *rival) + struct.pack("<IhH", drive, GRIP.get(name, 0), clock_skip(name))
-                  + struct.pack("<Hhf", *ENGINE.get(name, (0, 0)), BRAKE_FORCE * min(1.0, BRAKE.get(name, 1.0))) + bytes(8))
+                  + struct.pack("<Hhf", *ENGINE.get(name, (0, 0)), BRAKE_FORCE * min(1.0, BRAKE.get(name, 1.0))) + struct.pack("<2f", *move))
         lines.append(f"car {k + 1} {name} ({origin}): {len(quads)} faces, object at word {word:#x}, {body[2]} records, "
                      f"{size} bytes, {colour_count} colour entries from {tex:#x}, row at {row:#x}, cockpit object of {seat[2]} records "
-                     f"({seat_size} bytes){rival_note}, wheels at "
+                     f"({seat_size} bytes{', its own cockpit moved by ' + ', '.join(f'{v:+.2f}' for v in move) if cockpit_of else ''})"
+                     f"{rival_note}, wheels at "
                      + ", ".join(f"({p[0]:+.2f}, {p[2]:+.2f})" for p in places[1::2])
                      + ", radius and width " + ", ".join(f"{r:.2f} and {w:.2f}" for r, w in sizes))
     image = bytes(block) + bytes(rows)
@@ -640,4 +693,25 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
     limit = b"\xf3" + struct.pack("<I", BRAKE_LIMIT_CELL)
     patch_span(out, V60_BOOT + tests[0], BRAKE_LIMIT_TEST[:2] + limit + BRAKE_LIMIT_TEST[-1:], 8)
     patch_span(out, BRAKE_LIMIT_SITE, BRAKE_LIMIT_SITE_BYTES[:2] + limit, 7)
+    patch_cockpit_sites(out)
     return out, lines
+
+
+def patch_cockpit_sites(rs: RomSet) -> None:
+    """The game's cockpit code reads the camera's view table, the dashboard's places and the damaged cockpit records from
+    COCKPIT_CELLS (in place, each instruction at its length). PatchError when an instruction is not the arcade's."""
+    def site(at: int, original: bytes, new: bytes, what: str) -> None:
+        if rs.boot[at - V60_BOOT:at - V60_BOOT + len(original)] != original:
+            raise PatchError(f"{what} at {at:#x} is not the arcade's")
+        patch_span(rs, at, new, len(original))
+    if rs.boot[PITCH_SITE - V60_BOOT:PITCH_SITE - V60_BOOT + len(PITCH_SITE_BYTES)] != PITCH_SITE_BYTES:
+        raise PatchError(f"the cockpit camera's pitch at {PITCH_SITE:#x} is not the arcade's (the runtime uses its value)")
+    site(VIEW_SITE, VIEW_SITE_BYTES, VIEW_SITE_BYTES[:3] + struct.pack("<I", VIEW_CELLS), "the view table's address")
+    site(SWITCH_SITE, SWITCH_SITE_BYTES, SWITCH_SITE_BYTES[:2] + b"\xf3" + struct.pack("<I", VIEW_CELLS + 16),
+         "the cockpit object's switch")
+    for k, (at, raw) in enumerate(INTERIOR_SITES):
+        raw = bytes.fromhex(raw)
+        site(at, raw, raw[:2] + b"\xf3" + struct.pack("<I", INTERIOR_CELLS + 4 * k) + raw[-1:], "the dashboard's place")
+    for k, (at, raw) in enumerate(DAMAGED_SITES):
+        raw = bytes.fromhex(raw)
+        site(at, raw, raw[:2] + b"\xf3" + struct.pack("<I", DAMAGED_CELLS + 4 * k), "a damaged cockpit body")
