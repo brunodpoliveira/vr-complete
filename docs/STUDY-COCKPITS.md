@@ -62,3 +62,68 @@ What the pack and the program do (COCKPIT_CELLS in `extended/vrtools/arcade/card
 After a crash, the game draws a damaged F-1 cockpit body in place of the cockpit object. For a car with its own cockpit, the three cells hold the cockpit row of the car. So its cockpit stays.
 
 His report of 2026-12-03, after the first pictures: the F-1 70'S showed no wheels. The program hid the wheel objects in the cockpit view of each car of the directory (report 16). A car with its own cockpit now shows its wheels: the F-1 70'S shows its front wheels, and the body of each closed car covers its wheels.
+
+## Part 2: the Saturn and the 32X cars (2026-12-03)
+
+His answer for these cars: "check the cockpit from game data option first, if that's not feasible then cockpit from body". The study read the Saturn disc and the 32X ROM first.
+
+### What the Saturn disc gives
+
+Each car file of `VRSRCDIR/CARS0000` starts with a table of pointers (76 to 82). The pointers after the pictures point at meshes between the bodies and the wheels. The study decoded them with `saturn.course._decode_mesh`:
+
+| Pointer | Mesh | In the files |
+| --- | --- | --- |
+| 73 | The shadow: flat faces at y 0 | All cars |
+| 74 | The cockpit model: the hood and the dashboard with dials, as the driver sees them | All cars |
+| 75 | The steering wheel with the hands, at the origin (118 points, 65 faces) | All cars |
+| 76, 77 | The two front wheels of the cockpit view | The open cars only (Formula, F-160, Go Kart) |
+
+The cockpit model of a closed car (Coupe, GTP) has no roof and no pillars. The Saturn game shows the sky above the dashboard. The project owner asked for a roof on these two cars (2026-12-03).
+
+The program `VRSRCDIR/VRCODELO` has three tables of 6 rows, in the order of the wheel table at 18EF0 (Formula, F-160, Go Kart, Coupe, GTP, the second Formula). Each row is x, y, z in 16.16 fixed point, in Saturn units (times 11.7 for arcade units):
+
+| Table | Formula | F-160 | Go Kart | Coupe | GTP |
+| --- | --- | --- | --- | --- | --- |
+| 1D454: the eye | 0, 0.0762, -0.0313 | 0, 0.0625, -0.0312 | 0, 0.0703, -0.0234 | 0, 0.0977, -0.0312 | 0, 0.0781, -0.0156 |
+| 1D7D8: the steering wheel (75) | 0, 0.0412, 0.0059 | 0, 0.0285, 0.0089 | 0, 0.0397, 0.0114 | -0.0173, 0.0691, -0.0002 | 0.0108, 0.0442, 0.0244 |
+| 1D820: the left front wheel (76) of the cockpit view, in arcade units | -0.71, 0.28, 0.45 | -0.64, 0.32, 0.73 | -0.55, 0.21, 0.47 | 0, 0, 0 | 0, 0, 0 |
+
+The table 1D820 has a row of zeros for the closed cars, which have no meshes 76 and 77. The mesh 76 has its side face at +x, so it is the left wheel (its side face is toward the driver), and 77 is the right wheel at +x.
+
+How the study found the tables: a search of the program for 6-row tables whose first and last rows are equal, as in the wheel table. Three facts confirm them:
+
+- For all five cars the eye is about 0.033 above and 0.037 behind the steering wheel.
+- The steering wheel of the Coupe is to the left and that of the GTP is to the right. The dials of their cockpit models are on the same side.
+- A picture from each eye shows the cockpit model with the steering wheel and the hands at their place, as in the Saturn game.
+
+### What the 32X ROM gives
+
+The ROM has no cockpit model. A search of the whole ROM for models in the car format found the three cars, the pit crew figures (82 or 94 points, before the cars) and the pieces of the courses. No model near the cars has the size of a dashboard. The public disassembly has a cockpit camera mode (0x80AE in the USA ROM), but its notes are not reliable, and the study did not find an eye place for each car in it. So the 32X cars get a cockpit from the body.
+
+### What the builder does (`extended/vrtools/arcade/cardir.py`)
+
+D has the meaning of part 1: the move of the camera, of the arcade steering wheel with the hands, and of the needle from the F-1 places. For these cars D is the eye of the car less the eye of the arcade F-1 (y 0.61, z 0.62, from the view table: `eye_of_row` in `arcade/cars/install.py`). So the arcade steering wheel and hands keep their F-1 place against the eye of the driver.
+
+- **Saturn cars** (`saturn_cockpit`): the cockpit object is the cockpit model (74). D comes from the eye table 1D454. The builder moves the model by the x of the steering wheel (table 1D7D8), as for the PS2 Coupe. So the camera on the centre line is at the seat, and the arcade steering wheel is at the place of the Saturn steering wheel. The GTP is not moved (SATURN_ON_CENTRE): its canopy is only 0.28 wide at the roof, and at the seat the camera was at the edge of the canopy (his report of 2026-12-03). Its camera stays on the centre line, as in the Saturn game. For the two closed cars (Coupe, GTP) the camera moves back by 0.30 and 0.25 (SATURN_CAMERA_BACK), with the arcade steering wheel, and the roof of the body is added (`roof_from_body`). The Saturn bodies have no pillar faces: the windscreen glass goes on into the side glass. So each side gets a black strip 0.06 wide along the edge between them (SATURN_PILLARS, his request of 2026-12-03). The GTP strip starts at the back of its roof, along the edge of the roof and the side glass (the roof rail). Without the rail, the side glass showed sky between the roof and the top of the pillar (his report of 2026-12-03). The rail and the pillar are one strip, so they have no gap at the top of the pillar. Each point of a strip goes to the nearest corner of the body (`pillar_strips`). A strip with rounded values was 0.004 off the roof, and that showed a line of sky beside the eye. The Go Kart gets the two front wheels of the Saturn cockpit view (meshes 76 and 77 at the place of table 1D820, SATURN_WHEEL_MODELS). Its own wheels are beside the driver, out of the picture. The Saturn draws the two meshes 0.46 farther to the front, where the driver sees them (his question of 2026-12-03). They do not turn or steer. At the Saturn eye the roof is above the picture. The closed PS2 cars do the same (CAMERA_MOVE in the main tree).
+- **32X cars** (`deluxe_cockpit`): the cockpit object has the hood (the body faces in front of the dashboard and below the eye), the roof and the pillars (seen from inside, dark), and a dark dashboard panel. The panel has a back face just in front of the arcade needle and a top face to the foot of the windscreen. The eye is a seat place from the body (DELUXE_SEATS). The Prototype canopy has no pillar faces, so it gets a black strip on each side, as the GTP: along the edge of the roof and then down the edge of the windscreen (DELUXE_PILLARS, his requests of 2026-12-03). The Stock car has its own pillar faces, but it is 1.4 wide at its windscreen. From the centre line its pillars are at the corners of the picture or out of it (his report: no pillar at all). So its seat is 0.30 to the left, as in a stock car (DELUXE_SEAT_X), and the cockpit moves to the right, as the Saturn Coupe does. The left pillar then goes from the roof to the hood in the picture. The ROM gives no seat place: the 0.30 is a choice.
+- `roof_from_body`: the body faces in front of the eye that are not glass, and that are above the eye line less 0.05 (the rule of the PS2 roofs) or cross the eye line (the pillars). They are black, as the project owner said for the PS2 roofs. A body face is glass when its largest colour channel is below 100 (the windows of the 32X and the Saturn cars are dark).
+
+| Car | Cockpit | D (y, z) | Eye (y, z) |
+| --- | --- | --- | --- |
+| GO KART | Saturn model 74 and the wheel models 76, 77 | +0.21, -0.34 | 0.82, 0.28 |
+| F-160 | Saturn model 74 | +0.12, -0.51 | 0.73, 0.11 |
+| SATURN COUPE | Saturn model 74, steering wheel 0.20 to the left, roof and pillars | +0.53, -0.90 | 1.14, -0.28 |
+| GTP | Saturn model 74 on the centre line, roof, roof rails and pillars | +0.30, -0.48 | 0.91, 0.14 |
+| STOCK | From the body, seat 0.30 to the left | +0.35, -1.02 | 0.96, -0.40 |
+| PROTOTYPE 32X | From the body, roof rails and pillars | +0.17, -0.37 | 0.78, 0.25 |
+
+The 32X seats, from the body profile at x 0: the Stock car has its roof 1.03 high from z -0.8 to 0.1, and its windscreen goes down to 0.67 at z 0.74. The Prototype has its canopy 0.86 high from z -0.2 to 0.2, and its windscreen goes down to 0.57 at z 1.10. The first eyes (Stock 0.90, -0.45 and Prototype 0.75, -0.05) showed only a narrow band of road above the hood and the dashboard (his report of 2026-12-03). The hood is the limit, not the panel: below the foot of the windscreen the driver looks into the car. So the Prototype eye moved 0.30 to the front and 0.03 up. The Stock eye moved 0.06 up and 0.05 to the front. Farther to the front, its pillars are out of the picture. The hood and the dashboard are lower in the picture. Higher eyes bring the roof down into the picture. The Stock car gains only about 10 lines of road: its fenders are 0.70 high as far as z 1.5, and they hide the road from each eye under its roof.
+
+The runtime needs no change: a car with D not 0 and 0 has its own cockpit (`own_cockpit` in `src/games/vr/gameplay.cpp`). The open cars (Go Kart, F-160) show their wheels, as the F-1 70'S does.
+
+Limits of part 2:
+
+- The GTP steering wheel is 0.13 to the right of the arcade steering wheel, because the GTP camera stays on the centre line. So its dials are to the right of the arcade steering wheel, as in the Saturn game.
+- The 32X dashboard is a plain dark panel with no dial. The arcade needle stays on it, at the place of the hidden arcade dial.
+- The Saturn steering wheel model (75) is not used: the arcade steering wheel and hands stay. The F-160 shows its own wheels (the arcade wheel objects), at the place of its meshes 76 and 77. The Go Kart shows the meshes 76 and 77, which do not turn.
+- The study did not run the Saturn game (no Saturn emulator on this PC). The Go Kart wheels come from the Saturn data, not from a picture of the game.

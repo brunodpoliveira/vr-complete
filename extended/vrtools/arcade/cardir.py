@@ -456,6 +456,154 @@ def deluxe_car(deluxe: bytes, key: str, name: str, origin: str):
     return (name, origin, (lambda: moved(stock.body)), (lambda: (places, sizes)), (lambda: (moved(stock.whole), None)), None)
 
 
+# The cockpits of the Saturn and the 32X cars (docs/STUDY-COCKPITS.md, part 2). D has the meaning of part 1: the move of the
+# camera, of the arcade's steering wheel with the hands and of the needle from the F-1's places (y and z). Here it is the car's
+# eye less the arcade's, so the arcade's steering wheel and hands keep their F-1 place against the driver's eye.
+# - A Saturn car file has its own cockpit model (pointer SATURN_COCKPIT: the hood and the dashboard with dials, as the driver
+#   sees them), and the Saturn program has the eye (SATURN_EYES) and the steering wheel place (SATURN_STEERING_WHEELS) of
+#   each car, rows as SATURN_WHEELS. The steering wheel of the Coupe and of the GTP is to one side: the builder moves the
+#   model by that x, as for the PS2 Coupe, so that the camera on the centre line is at the seat.
+# - The 32X ROM has no cockpit model. The cockpit of a 32X car comes from its body: the hood, the roof and the pillars, and a
+#   dark dashboard panel in front of the steering wheel. The eye is a seat place that the study chose from the body (DELUXE_SEATS).
+# - A closed car gets the roof and the pillars of its body in black, as seen from inside (roof_from_body: black, as the
+#   project owner said for the PS2 roofs). The glass of a body is a dark face: it is not used, so the driver sees through it.
+#   The camera of a closed Saturn car moves back by SATURN_CAMERA_BACK (with the arcade's steering wheel), as for the closed
+#   PS2 cars: at the Saturn's own eye the roof is above the picture. His request of 2026-12-03: a roof for these two cars.
+ARCADE_STEERING_WHEEL = struct.unpack("<2f", bytes.fromhex(INTERIOR_SITES[6][1])[3:7] + bytes.fromhex(INTERIOR_SITES[7][1])[3:7])
+ARCADE_EYE = (0.6106, 0.6210)       # the eye of the arcade's cockpit view (y, z): cars/install.py, eye_of_row, of the view table
+SATURN_COCKPIT = 74                 # the car file's pointer to its cockpit model (75 is its steering wheel with the hands)
+SATURN_EYES = 0x1D454               # VRCODELO: x, y, z (16.16) for each row of SATURN_WHEELS: the eye of the cockpit view
+SATURN_STEERING_WHEELS = 0x1D7D8    # VRCODELO: the same for the steering wheel (75) of the cockpit view
+SATURN_CAMERA_BACK = {"SATURN COUPE": 0.30, "GTP": 0.25}    # the closed Saturn cars
+# The Saturn bodies have no pillar faces: the windscreen glass goes on into the side glass. A pillar is a black strip
+# along the edge between them, on each side. Each car: the points of the strip on the right side (x > 0), from the top
+# down, and the move from its inner edge to its outer edge. The points are corners of the body (saturn_car_quads): the
+# builder takes the nearest corner of the body for each one (pillar_strips), because a strip 0.004 off the roof showed a
+# line of sky beside the eye. The GTP's strip starts at the back of its roof, along the edge of the roof and the side
+# glass (the roof rail): one strip from the roof to the hood has no gap at the top of the pillar (his reports of
+# 2026-12-03: sky between the roof and the pillar).
+PILLAR_WIDTH = 0.06
+PILLAR_SNAP = 0.03                  # a pillar point is at most this far from its corner of the body
+SATURN_PILLARS = {"SATURN COUPE": (((0.44, 1.23, -0.01), (0.58, 0.86, 0.56)), (PILLAR_WIDTH, 0.0, 0.0)),
+                  "GTP": (((0.14, 0.94, 0.03), (0.14, 0.98, 0.50), (0.14, 0.86, 0.90), (0.25, 0.51, 1.23)),
+                          (PILLAR_WIDTH, -0.05, 0.0))}
+# The open Saturn cars that get the front wheels of the Saturn's cockpit view (the models 76 and 77, at the place of the
+# table SATURN_COCKPIT_WHEELS). The Go Kart's own wheels are beside the driver, out of the picture, but the Saturn draws
+# the two models 0.46 farther to the front, where the driver sees them (his question of 2026-12-03). The F-160's models
+# are at its own wheels, which the program shows.
+SATURN_COCKPIT_WHEELS = 0x1D820     # VRCODELO: x, y, z (16.16) of the left front wheel of the cockpit view, for each row
+SATURN_WHEEL_MODELS = {"GO KART": (76, 77)}     # the models at the left (x < 0) and at the right
+# The canopy of the GTP is narrow (0.28 wide at its roof): its camera stays on the centre line, as the Saturn's own, and its
+# model does not move to the side. (At the seat, 0.13 to the right, the camera was at the edge of the canopy: his report.)
+SATURN_ON_CENTRE = ("GTP",)
+ROOF_LINE = 0.05                    # a roof face has each corner above the eye less this (the PS2 roofs' rule)
+GLASS = 100                         # a body face whose largest colour channel is below this is glass (the cars' windows)
+ROOF_RGB = (0, 0, 0)
+DASHBOARD_RGB = (26, 26, 30)
+# The 32X cars: the eye (y, z), the foot of the windscreen at the middle (y, z), and the dashboard's half width, in the arcade
+# car's frame after deluxe_car's shift. From the body (the study): the Stock car's roof is 1.03 high from z -0.8 to 0.1, its
+# windscreen goes down to 0.67 at z 0.74. The Prototype's canopy is 0.86 high from z -0.2 to 0.2, its windscreen goes down
+# to 0.57 at z 1.10. The eyes are high and near the windscreen, so that the hood and the dashboard are low in the picture
+# (his request of 2026-12-03: more road). Each 0.1 to the front or up shows more road. Above these eyes the roof comes
+# down into the picture: the Prototype's canopy is 0.84 high at its eye.
+DASHBOARD_TOP = 0.10               # the top of the 32X dashboard panel above the arcade steering wheel (moved by D)
+# The Prototype's canopy roof has no pillar faces: a strip as the Saturn cars' (SATURN_PILLARS), from the back of the roof
+# along its edge and then down the edge of the windscreen and the front side glass (his requests of 2026-12-03). The
+# Stock car's body has its own pillar faces.
+DELUXE_PILLARS = {"PROTOTYPE 32X": (((0.28, 0.87, -0.14), (0.29, 0.82, 0.61), (0.24, 0.57, 1.10)), (0.05, -0.04, 0.0))}
+DELUXE_SEATS = {"STOCK": ((0.96, -0.40), (0.67, 0.74), 0.95), "PROTOTYPE 32X": ((0.78, 0.25), (0.57, 1.10), 0.45)}
+# The Stock car is 1.4 wide at its windscreen: from the centre line its pillars are at the corners of the picture or out of
+# it (his report of 2026-12-03: no pillar at all). So its seat is at the left, as in a stock car, and its cockpit moves to
+# the right by this (as the Saturn Coupe's by its steering wheel). The left pillar then goes from the roof to the hood in
+# the picture. The ROM gives no seat place: the value is a choice.
+DELUXE_SEAT_X = {"STOCK": -0.30}
+
+
+def roof_from_body(quads: list[WorldQuad], eye_y: float, eye_z: float) -> list[WorldQuad]:
+    """The roof and the pillars of a closed body as the driver at (0, eye_y, eye_z) sees them, in black: the faces in front
+    of the driver that are not glass and are above the eye line or cross it."""
+    return [WorldQuad(q.p, ROOF_RGB) for q in quads
+            if max(p[2] for p in q.p) > eye_z and max(q.rgb) >= GLASS
+            and (min(p[1] for p in q.p) >= eye_y - ROOF_LINE or max(p[1] for p in q.p) > eye_y)]
+
+
+def saturn_cockpit(disc, file: str, row: int) -> tuple[list[WorldQuad], float, float]:
+    """The cockpit of a Saturn car: its cockpit model, and for a closed car the roof of its body and the pillars, moved along
+    x so that its steering wheel is on the centre line (not a car of SATURN_ON_CENTRE), and D (y, z)."""
+    from vrtools.convert.geometry import rgb555
+    from vrtools.saturn.course import _decode_mesh
+    data = disc.read(f"VRSRCDIR/CARS0000/{file}")
+    shift, _ = _saturn_shift(disc, row)
+    program = disc.read("VRSRCDIR/VRCODELO")
+    place = lambda table: [v / 65536 * SATURN_SCALE for v in struct.unpack_from(">3i", program, table + 12 * row)]
+    name = next(n for f, _, n in SATURN_CARS if f == file)
+    wx, (_, ey, ez) = (0.0 if name in SATURN_ON_CENTRE else place(SATURN_STEERING_WHEELS)[0]), place(SATURN_EYES)
+    pointer = struct.unpack_from(">I", data, 4 * SATURN_COCKPIT)[0]
+    if not SATURN_CAR_BASE <= pointer < SATURN_CAR_BASE + len(data):
+        raise PatchError(f"Saturn car {file}: its cockpit pointer {pointer:#x} is not in the file")
+    mesh = _decode_mesh(data, SATURN_COCKPIT, pointer - SATURN_CAR_BASE, len(data))
+    at = lambda v: (v[0] * SATURN_SCALE - wx, v[1] * SATURN_SCALE, v[2] * SATURN_SCALE + shift)
+    quads = [WorldQuad(tuple(at(mesh.vertices[i]) for i in f.vertex_ids), rgb555(f.colour)) for f in mesh.faces]
+    dy, dz = ey - ARCADE_EYE[0], ez + shift - ARCADE_EYE[1] - SATURN_CAMERA_BACK.get(name, 0.0)
+    if name in SATURN_CAMERA_BACK:
+        body = [WorldQuad(tuple((p[0] - wx, p[1], p[2]) for p in q.p), q.rgb) for q in saturn_car_quads(disc, file, row)]
+        quads += roof_from_body(body, ARCADE_EYE[0] + dy, ARCADE_EYE[1] + dz)
+        quads += pillar_strips(SATURN_PILLARS[name], body, wx)
+    if name in SATURN_WHEEL_MODELS:
+        x, y, z = place(SATURN_COCKPIT_WHEELS)
+        for side, model in zip((1.0, -1.0), SATURN_WHEEL_MODELS[name]):
+            wheel = _decode_mesh(data, model, struct.unpack_from(">I", data, 4 * model)[0] - SATURN_CAR_BASE, len(data))
+            quads += [WorldQuad(tuple((v[0] * SATURN_SCALE + side * x - wx, v[1] * SATURN_SCALE + y, v[2] * SATURN_SCALE + z + shift)
+                                      for v in (wheel.vertices[i] for i in f.vertex_ids)), rgb555(f.colour)) for f in wheel.faces]
+    return quads, dy, dz
+
+
+def pillar_strips(strip, body: list[WorldQuad], wx: float = 0.0) -> list[WorldQuad]:
+    """The black pillar strip of `strip` (an entry of SATURN_PILLARS) on the two sides of `body`, whose faces are moved
+    by -wx along x. Each point of the strip goes to the nearest corner of the body."""
+    points, (ox, oy, oz) = strip
+    corners = {p for q in body for p in q.p}
+    quads = []
+    for side in (1.0, -1.0):
+        line = []
+        for x, y, z in points:
+            want = (side * x - wx, y, z)
+            corner = min(corners, key=lambda p: sum((a - b) ** 2 for a, b in zip(p, want)))
+            if sum((a - b) ** 2 for a, b in zip(corner, want)) > PILLAR_SNAP ** 2:
+                raise PatchError(f"pillar point {want}: no corner of the body within {PILLAR_SNAP}")
+            line.append(corner)
+        out = lambda p: (p[0] + side * ox, p[1] + oy, p[2] + oz)
+        quads += [WorldQuad((a, b, out(b), out(a)), ROOF_RGB) for a, b in zip(line, line[1:])]
+    return quads
+
+
+def deluxe_cockpit(body: list[WorldQuad], name: str) -> tuple[list[WorldQuad], float, float]:
+    """The cockpit of a 32X car from its `body` (deluxe_car's faces): the hood in front of the dashboard, the roof and the
+    pillars, and a dark dashboard panel in front of the steering wheel, from its back face to the foot of the windscreen,
+    all moved along x so that the seat of DELUXE_SEAT_X is on the centre line. And D (y, z): the eye of DELUXE_SEATS less
+    the arcade's."""
+    (eye_y, eye_z), (foot_y, foot_z), half = DELUXE_SEATS[name]
+    seat = DELUXE_SEAT_X.get(name, 0.0)
+    body = [WorldQuad(tuple((p[0] - seat, p[1], p[2]) for p in q.p), q.rgb) for q in body]
+    dy, dz = eye_y - ARCADE_EYE[0], eye_z - ARCADE_EYE[1]
+    wheel_y, wheel_z = ARCADE_STEERING_WHEEL[0] + dy, ARCADE_STEERING_WHEEL[1] + dz
+    dash_z, dash_top = wheel_z + 0.09, wheel_y + DASHBOARD_TOP     # (the arcade's needle is 0.05 in front of the steering wheel)
+    hood = [q for q in body if all(p[1] <= eye_y - 0.1 and p[2] >= dash_z for p in q.p)]
+    left, right = -half - seat, half - seat
+    panel = [WorldQuad(((left, dash_top, dash_z), (right, dash_top, dash_z), (right, wheel_y - 0.3, dash_z),
+                        (left, wheel_y - 0.3, dash_z)), DASHBOARD_RGB),
+             WorldQuad(((left, foot_y, foot_z), (right, foot_y, foot_z), (right, dash_top, dash_z), (left, dash_top, dash_z)),
+                       DASHBOARD_RGB)]
+    pillars = pillar_strips(DELUXE_PILLARS[name], body, seat) if name in DELUXE_PILLARS else []
+    return hood + roof_from_body(body, eye_y, eye_z) + pillars + panel, dy, dz
+
+
+def with_deluxe_cockpit(source: tuple) -> tuple:
+    """A source of deluxe_car with its own cockpit (deluxe_cockpit)."""
+    name, origin, faces_of, places_of, rival_of, _ = source
+    return (name, origin, faces_of, places_of, rival_of, (lambda: deluxe_cockpit(faces_of(), name)))
+
+
 def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | None = None) -> tuple[RomSet, list[str]]:
     """The four other PS2 cars (from `ps2_disc`, a `ps2.disc.Ps2Disc`), the Saturn's cars (from `saturn_disc`, a
     `saturn.iso.Iso2352`) and the two cars of the 32X version (from `deluxe`, the ROM's bytes) into `rs` (a set with the
@@ -473,9 +621,9 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
         sources += [(name, f"Saturn {file}", (lambda file=file, row=row: saturn_car_quads(saturn_disc, file, row)),
                      (lambda file=file, row=row: (saturn_wheel_places(saturn_disc, file, row), saturn_wheel_sizes(saturn_disc, file))),
                      (lambda file=file, row=row: (saturn_rival_quads(saturn_disc, file, row, 2), saturn_rival_quads(saturn_disc, file, row, 3))),
-                     None) for file, row, name in SATURN_CARS]
+                     (lambda file=file, row=row: saturn_cockpit(saturn_disc, file, row))) for file, row, name in SATURN_CARS]
     if deluxe is not None:
-        sources += [deluxe_car(deluxe, key, name, origin) for key, name, origin in DELUXE_CARS]
+        sources += [with_deluxe_cockpit(deluxe_car(deluxe, key, name, origin)) for key, name, origin in DELUXE_CARS]
     if not sources:
         return rs, []
     off = CAR_DIRECTORY - V60_PROGRAM
