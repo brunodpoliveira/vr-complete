@@ -127,8 +127,13 @@ RC
 	cp "$W/bin/$PROG.exe" "$P/$EXE.exe" 2>/dev/null || cp "$W/bin/$PROG" "$P/$EXE.exe"
 	$T-strip "$P/$EXE.exe"
 	cp $D/sdl/bin/SDL3.dll "$P/"
+	# VR's course builder with its own Python inside (docs/ROADMAP.md, M4), when it was made
+	# (tools/vr/builder/package.sh on Windows, or with a Windows Python under Wine: build/win/vrtools-builder.exe)
+	[ "$G" != vr ] || [ ! -f $D/vrtools-builder.exe ] || cp $D/vrtools-builder.exe "$P/"
+	[ "$G" != vr ] || [ ! -f $D/vrtools-builder-LICENSES.txt ] || cp $D/vrtools-builder-LICENSES.txt "$P/"
 	release_assets $G "$P/assets"
 	cp $README_WIN "$P/README.txt"
+	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/START HERE.txt"   # (vr-complete: the guide for a new player, batch 7c)
 	cp build/LICENSES.txt "$P/"
 	rm -f "$W/$ZIP"
 	(cd "$W" && zip -qr "$ZIP" "$EXE")
