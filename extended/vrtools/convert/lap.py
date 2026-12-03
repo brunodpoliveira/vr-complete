@@ -9,6 +9,7 @@ its shorter branch). A lap that does not close, or leaves more than 2 % of the s
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 
 from vrtools.convert.geometry import SCALE, ConvertError, to_arcade
@@ -344,7 +345,12 @@ def arc_of(lap: Lap, x: float, z: float) -> float:
     return lap.arc[best]
 
 
-def centreline(lap: Lap, spacing: float = 10.0, bin_size: float = 10.0, window: int = 3) -> list[Point2]:
+# The distance between two road points of a converted course. 10 units by default (the arcade courses have 7.4 to 10.2).
+# VR_ROAD_SPACING gives another value, for a study only: docs/ROADMAP.md, the test driver's pace, the clue of the road points.
+ROAD_SPACING = float(os.environ.get("VR_ROAD_SPACING", "10.0"))
+
+
+def centreline(lap: Lap, spacing: float = ROAD_SPACING, bin_size: float = 10.0, window: int = 3) -> list[Point2]:
     """A smooth centreline of the lap (arcade x, z) resampled every `spacing` units of arc from the start.
 
     The route zigzags through side-by-side strips, so its centres are first averaged per bin of arc length

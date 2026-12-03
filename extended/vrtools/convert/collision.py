@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from vrtools.arcade.tgp import SURFACE_GRASS, SURFACE_TARMAC, SURFACE_WALL, Collision, Quad16, xz_area
 from vrtools.convert.geometry import ConvertError, WorldQuad, course_quads, to_arcade
-from vrtools.convert.lap import centreline
+from vrtools.convert.lap import ROAD_SPACING, centreline
 from vrtools.saturn.course import SaturnCourse
 
 HeightFn = Callable[[float, float], float]
@@ -265,7 +265,7 @@ def direction_attr(dx: float, dz: float) -> int:
 class _RouteDirections:
     """Direction of travel at the smoothed-centreline point nearest to an arcade (x, z)."""
 
-    def __init__(self, lap, spacing: float = 10.0) -> None:
+    def __init__(self, lap, spacing: float = ROAD_SPACING) -> None:
         from vrtools.convert.lap import centreline
         self.pts = centreline(lap, spacing=spacing)
         self.spacing = spacing
@@ -777,7 +777,7 @@ def cell_lists(quads: list[Quad16], last: set[int] | None = None) -> tuple[dict[
     return lists, cells
 
 
-COVERAGE_SPACING = 10.0        # the coverage is sampled on the road tables' centreline (road.road_tables' spacing)
+COVERAGE_SPACING = ROAD_SPACING        # the coverage is sampled on the road tables' centreline (road.road_tables' spacing)
 COVERAGE_HALF_WIDTH = 10.0     # the road's width the tarmac must cover on each side of the centreline (the AI lines run at ±8)
 COVERAGE_STEP = 1.0            # lateral sampling step (units)
 COVERAGE_FILL_SPACING = 5.0    # the build's coverage fill samples every 5 units (Phase 17: holes between the 10-unit points)

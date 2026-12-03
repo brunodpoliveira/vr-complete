@@ -19,7 +19,7 @@ import numpy as np
 from vrtools.arcade.tgp import SURFACE_GRASS, SURFACE_TARMAC, SURFACE_WALL, Collision, Quad16
 from vrtools.convert.collision import cell_lists, direction_attr, merge_straights, order_corners, tgp_height
 from vrtools.convert.geometry import ConvertError, WorldQuad
-from vrtools.convert.lap import Lap, centreline
+from vrtools.convert.lap import ROAD_SPACING, Lap, centreline
 from vrtools.convert.road import PITCH_CLAMP, PITCH_SIGN, ROLL_CLAMP, ROLL_SIGN
 from vrtools.ps2 import vcp
 from vrtools.ps2.course import Ps2Course, swatch_colours
@@ -509,7 +509,7 @@ def height_fn(secs: list[Section]):
     return lambda x, z: float(h[int(np.argmin((c[:, 0] - x) ** 2 + (c[:, 1] - z) ** 2))])
 
 
-def attitude(lap: Lap, secs: list[Section], pts, spacing: float = 10.0) -> list[tuple[int, int]]:
+def attitude(lap: Lap, secs: list[Section], pts, spacing: float = ROAD_SPACING) -> list[tuple[int, int]]:
     """(roll, pitch) per centreline point in 1/65536 turn, the game's signs (road.ROLL_SIGN / PITCH_SIGN): the pitch from the
     sections' heights along the lap, the roll from the tarmac's edge heights across, both averaged over three points, clamped."""
     arc = np.array(lap.arc + [lap.length])

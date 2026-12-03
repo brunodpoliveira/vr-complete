@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from vrtools.arcade.course import course_table, road_lines
 from vrtools.arcade.romset import RomSet
 from vrtools.convert.geometry import TILE_GROUPS, ConvertError, course_quads, to_arcade
-from vrtools.convert.lap import centreline, order_slices
+from vrtools.convert.lap import ROAD_SPACING, centreline, order_slices
 from vrtools.saturn.course import SaturnCourse
 
 GRID_POINT = 13                        # the arcade road point Big Forest's grid is built around (player 37 units to its left)
@@ -60,7 +60,7 @@ def grid_pose(rs: RomSet, template_course: int, point: int | None = None, latera
     return p.x - dz * lateral, p.z + dx * lateral, dx, dz          # left of (dx, dz) is (-dz, dx)
 
 
-def start_turn(cl: list[tuple[float, float]], start: int, units: float = START_STRAIGHT, spacing: float = 10.0) -> float:
+def start_turn(cl: list[tuple[float, float]], start: int, units: float = START_STRAIGHT, spacing: float = ROAD_SPACING) -> float:
     """Degrees the centreline turns (sum of absolute heading changes) over `units` from point `start`."""
     n = len(cl)
     total = 0.0
@@ -160,7 +160,7 @@ def _pit_placement(sat: SaturnCourse, pose, pit: PitLane, base: Placement, cl, l
 
 
 def choose_placement(sat: SaturnCourse, pose: tuple[float, float, float, float], step: int = 3,
-                     limit: float = MAP_LIMIT, grid_point: int = GRID_POINT, spacing: float = 10.0,
+                     limit: float = MAP_LIMIT, grid_point: int = GRID_POINT, spacing: float = ROAD_SPACING,
                      min_coverage: float = 0.98, flag_start: int | None = None) -> Placement:
     """Search the lap (identity placement) for a centreline point whose placement at `pose` keeps the road within
     `limit` and the fewest tiles outside the map; the lap start is put `grid_point` centreline points (of
