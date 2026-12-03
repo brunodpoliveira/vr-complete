@@ -81,6 +81,9 @@ void set_race_rules(model1 &machine, int clock, int laps);
 // The cars of a race of one cabinet (gameplay_state::car_count), 16 to 40 (ARCADE_CARS and MOST_CARS, cars.h). Only a pack
 // with room for 40 cars (extended/vrtools/arcade/morecars.py) reads it: has_room_for_cars says if the running set is one.
 void set_car_count(model1 &machine, int count);
+// For a test only (VR_TEST_CARS of vr_course_choice_test): 1 to 40 cars. 1 is the player's car alone, as a time trial
+// (docs/ROADMAP.md, the test driver's pace). The menu offers 16 to 40.
+void set_test_car_count(model1 &machine, int count);
 bool has_room_for_cars(model1 &machine);
 float lod_distance(bool enabled, uint32_t caller, float distance);
 int language_value(model1 &machine);   // 0 Japanese, 1 English, -1 before EEPROM initialization

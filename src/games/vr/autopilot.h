@@ -18,10 +18,16 @@ public:
 		float gain = 1.0f;       // the wheel's answer to the heading error
 		int ahead = 4;           // the point of the line to steer at, counted from the nearest one
 		float yaw_sign = -1.0f;  // the heading word of a car record (+36) turns against atan2(x, z)
-		float caution = 0.5f;    // more is slower in the corners (0.7 until 2026-12-03: a lap 7% to 17% longer, docs/ROADMAP.md)
+		float caution = 0.35f;   // more is slower in the corners (0.7, then 0.5 on 2026-12-03: docs/ROADMAP.md, the test driver's pace)
 		float pass = 3.5f;       // how far to the side of the line the car passes another car
 		float brake = 8.0f;      // the speed that the car can lose for each point of road before a bend (5 until 2026-12-03)
 		float side = 0.0f;       // drive this far to the right of the line (negative: to the left), to test the road beside it
+		float dead = 0.06f;      // a bend that turns less than this (radians over 24 units) does not slow the car
+		int lift = 0x80;         // the accelerator when the car is faster than its target (0x30 before: the car lost speed)
+		bool by_distance = true; // measure the bends and the braking distance in units, not in road points
+		float look = 0.2f;       // more than 0: steer at a point this many units of road ahead for each unit of speed
+		                         // (0: steer at the point `ahead` points on, the rule before 2026-12-03)
+		float look_min = 24.0f, look_max = 64.0f;
 		// Points (x, z) that the car drives through in their order, one time, after `via_lap` laps: for a test of a pit stop
 		// (docs/ROADMAP.md, report 12). The car goes to the first point when it is nearer than `via_reach` to it, and at
 		// `via_speed` or slower until it passes the last point. Then it drives on the line again.
@@ -31,14 +37,15 @@ public:
 		float via_speed = 140.0f;
 	};
 	tuning tune;
-	bool debug = false;          // print the state to stderr each two seconds
+	bool debug = false;          // print the state to stderr each `debug_period` race frames (VR_PILOT_DEBUG=N, 120 when N is 1)
+	int debug_period = 120;
 
 	// The values from the environment, for a study: VR_PILOT_GAIN, VR_PILOT_AHEAD, VR_PILOT_YAW, VR_PILOT_CAUTION,
-	// VR_PILOT_PASS, VR_PILOT_BRAKE, VR_PILOT_SIDE, and VR_PILOT_DEBUG. VR_PILOT_VIA="x z x z ..." gives the points of
+	// VR_PILOT_PASS, VR_PILOT_BRAKE, VR_PILOT_SIDE, VR_PILOT_DEAD, VR_PILOT_LIFT, VR_PILOT_LOOK, VR_PILOT_LOOK_MIN, VR_PILOT_LOOK_MAX, VR_PILOT_BY_DISTANCE and VR_PILOT_DEBUG. VR_PILOT_VIA="x z x z ..." gives the points of
 	// `via`, VR_PILOT_VIA_LAP, VR_PILOT_VIA_REACH and VR_PILOT_VIA_SPEED its other values.
 	void tune_from_environment();
 	// A new race: forget the line and the laps.
-	void reset() { *this = autopilot{ tune, debug }; }
+	void reset() { *this = autopilot{ tune, debug, debug_period }; }
 	// The wheel (0 to 255, 128 the centre), the accelerator and the brake for race frame `racing`. False, and no value is
 	// changed, when the game has no player's car or no line.
 	bool drive(model1 &m, int racing, int &wheel, int &gas, int &brake);
@@ -46,11 +53,12 @@ public:
 	const std::vector<int> &lap_frames() const { return m_lap_frames; }
 
 	autopilot() = default;
-	autopilot(const tuning &t, bool d) : tune(t), debug(d) {}
+	autopilot(const tuning &t, bool d, int period = 120) : tune(t), debug(d), debug_period(period) {}
 
 private:
 	std::vector<std::pair<float, float>> line;
 	float offset = 0.0f;   // the distance to the side of the line, to pass another car
+	float spacing = 8.0f;  // the mean distance between two points of the line
 	int at = -1, lap_start = 0, m_laps = 0, last_report = 0;
 	int via_next = -1;     // the point of `via` that the car drives to; -1 before the first, via.size() after the last
 	std::vector<int> m_lap_frames;

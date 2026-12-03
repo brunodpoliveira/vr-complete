@@ -25,7 +25,7 @@ inline int car_record_index(uint32_t pointer)
 inline int race_car_count(model1 &machine)
 {
 	const int count = machine.read8(CAR_COUNT);
-	return count >= 2 && count <= MOST_CARS ? count : ARCADE_CARS;
+	return count >= 1 && count <= MOST_CARS ? count : ARCADE_CARS;   // (1: a test with the player's car alone)
 }
 
 }
