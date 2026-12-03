@@ -53,8 +53,6 @@ static void opponent_routine_switch()
 	model1 machine(std::move(regions));
 	assert(!game::vr::opponent_routine_matches(std::vector<uint8_t>(0x1000000, 0)));
 	assert(!game::vr::opponent_routine_matches({}));
-	assert(!game::vr::opponent_part2_matches(std::vector<uint8_t>(0x1000000, 0)) && !game::vr::opponent_part2_matches({}));
-	assert(!game::vr::opponent_part3_matches(std::vector<uint8_t>(0x1000000, 0)) && !game::vr::opponent_part3_matches({}));
 	assert(!game::vr::opponent_routine_on(machine));
 	game::vr::set_opponent_routine(machine, true);
 	assert(game::vr::opponent_routine_on(machine));
@@ -62,8 +60,7 @@ static void opponent_routine_switch()
 	assert(!game::vr::opponent_routine_on(machine));
 	game::vr::reset_opponent_routine_counts();
 	assert(game::vr::opponent_routine_counts().cpp == 0 && game::vr::opponent_routine_counts().declined == 0);
-	assert(game::vr::opponent_routine_counts().part2 == 0 && game::vr::opponent_routine_counts().part2_declined == 0);
-	assert(game::vr::opponent_routine_counts().part3 == 0 && game::vr::opponent_routine_counts().part3_declined == 0);
+	assert(game::vr::opponent_routine_counts().rain == 0);
 	// The interpreter of a lockstep reference: no part as one step when the program has other bytes
 	game::vr::set_opponent_reference(machine, true);
 	assert(machine.cpu().atomic_parts().empty());

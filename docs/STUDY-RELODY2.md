@@ -8,8 +8,9 @@ The addresses come from the arcade program (the boot pair, FC0000 to FFFFFF) and
 
 - The opponent driver is the routine FEC69D. It ends with its return at FECEC4. It has about 490 instructions.
 - The game calls it one time in each frame for each car that the program drives.
-- The three parts are in C++ now (`src/games/vr/opponent.cpp`): part 1 (FEC69D to FEC7A6), part 2 (FEC7B0 to FECDD0) and part 3 (FECDD1 to FECEC4). They give the same reads, writes, registers and flags as the arcade code. Only FEC7A7 to FEC7AF (two moves, or the jump to the stub of the rain module) stay in the recompiled code. The setting `relody_level = 2` (settings.ini) and the test switch `VR_TEST_RELODY2=1` turn the C++ code on. It is off by default.
-- The recompiler runtime has a new hook for this: `rec::set_override` (`src/rt/rec_rt.h`). Two splits in the map (`split fec7b0` and `split fecdd1` in `assets/games/vr/vr_map.txt`) make part 2 and part 3 functions of their own, so the hook can take their place.
+- The whole routine is in C++ now (`src/games/vr/opponent.cpp`, step 5): part 1 (FEC69D to FEC7A6), the link (FEC7A7 to FEC7AF, or the stub of the rain module and its code in RAM), part 2 (FEC7B0 to FECDD0) and part 3 (FECDD1 to the return at FECEC4). It gives the same reads, writes, registers and flags as the arcade code. The recompiled code does no part of the routine. The setting `relody_level = 2` (settings.ini) and the test switch `VR_TEST_RELODY2=1` turn the C++ code on. It is off by default.
+- The recompiler runtime has a new hook for this: `rec::set_override` (`src/rt/rec_rt.h`). Steps 3 and 4 used splits in the map to start a part in the middle of the routine. Step 5 removed them: the map has no split now.
+- `src/games/vr/car_record.h` has names for the fields of the car record and for the cells of the game that the routine reads.
 - The interpreter runs the arcade code of each C++ part as one step, with no interrupt in it (`v60_device::set_atomic_parts`). So the strict lockstep test compares the C++ code with the arcade code, frame by frame.
 
 ## How the game drives a car
@@ -136,6 +137,21 @@ What part 2 does, in the words of the arcade code:
 4. The second pass: when the car behind is near (R14 5 to 23 hex), is not faster, and is at most 3 to the side (R17), and the speed is above 64 hex, the pace +48 changes by the difference of the two paces, smaller with distance. Then a new target point with other limits.
 5. The end of each pass: when the neighbour is very close (R14 6 or less), the yaw turns away by a quarter of the yaw difference (at most 1800 hex).
 
+## The whole routine in C++ (step 5, done)
+
+`drive` in `src/games/vr/opponent.cpp` takes the place of the routine FEC69D. It calls part 1, the link, the two passes of part 2 and part 3, and it does the return (`rsr`). Then it calls `rec::tick` one time with the count of all the instructions on its path. So the routine runs as one step: an interrupt starts after the return, in the caller. The interpreter of the lockstep test runs the arcade code of the routine as one step too (one part, from FEC69D to the return at FECEC4). The C++ code does not use `rec::resume`.
+
+The link is FEC7A7 to FEC7AF. In the arcade program it is two instructions: +48 := R0 (the pace) and R19 := +19C (the car in front). In a pack with the rain module (`extended/vrtools/arcade/weather/handling.py`, the site "opp"), FEC7A7 is a jump to a stub in the boot ROM. The stub goes to the code of the storm in work RAM when the weather byte (502296) is 1 and the switch of the storm (520000) is not 0. That code multiplies the pace by the factor of the module (0.97 in the tune of the builder) in the race (501138 = 14 hex), for each car that is not the player's. Then it does the two instructions and jumps to FEC7B0. Else the stub does the two instructions and jumps to FEC7B0.
+
+The two choices for the link:
+
+- (a) The two instructions in C++ for the arcade bytes, and a call of the stub through the runtime for a rain pack. The stub and its code in RAM do not return: they jump to FEC7B0. The runtime runs recompiled code only to a return (`rec::call`, `rec::resume`). So the rest of the routine must run inside the call of the stub: a split at FEC7B0, and part 2 as an override there. That is the structure of step 4, with `resume`.
+- (b) The work of the stub in C++: the tests of the stub, the multiplication, and the two instructions, at the addresses of the stub and of the code in RAM. The factor comes from the code in RAM (the operand of `mulf.s`). Hashes check the site, the stub and the code in RAM, with the addresses that the layout of a pack sets and the factor as 0.
+
+Step 5 uses (b). It is the only choice with no `resume` and no split, and it is short: 6 to 14 instructions with one multiplication (2 for the arcade bytes). Its cost is a dependence on the bytes of the module. The set of the setting checks the site and the stub (`routine_link`). Each call checks the code in RAM before it changes a register or the memory, when the stub goes to it (`check_wet`). These checks read the work RAM directly, so no hook of the host sees them. On a mismatch the call goes to the arcade code, and the test switch fails the race. The flags of the link are dead: the first instruction of part 2 is a compare.
+
+`car_record.h` (new) has the names of the fields of the car record that `opponent.cpp` reads and writes (`car_field::`), of the line table (`line::`), of the table of road points (`road_point::`), and of the cells of the game (for example `PLAYER_RECORD`). The other files keep their numbers for now. The byte +4 of a car is its id (0 for the player, `docs/STUDY-MORE-CARS.md`). So the test "the byte +4 of the neighbour is the byte +4 of the player" in part 2 is "the neighbour is the player".
+
 ## The plan in steps
 
 | Step | Work | Test | State |
@@ -144,7 +160,7 @@ What part 2 does, in the words of the arcade code:
 | 2 | The hook in the interpreter (`src/core/v60_device.cpp`), so the lockstep test can compare the C++ code with the interpreter | The strict lockstep test passes with the setting on | Done 2026-12-02. The interpreter runs each C++ part as one step. With part 1 in C++: 32 of 32 races the same as the interpreter, 267,091 calls in C++. |
 | 3 | Part 3 (steer and move) in C++ | The same as step 1 | Done 2026-12-02. The split at FECDD1 and `drive_part3`. On the pack mc-d: the 32 car hashes are the same as with the setting off, with 544,831 calls of each part in C++ and 0 to the arcade code. The strict lockstep test passes with the setting on and off. |
 | 4 | Part 2 (brake and pass) in C++, the two passes as one function with the neighbour as a parameter | The same as step 1 | Done 2026-12-02. The split at FEC7B0 and `drive_part2`, which calls part 3. On the pack mc-d: the 32 car hashes are the same as with the setting off, with 544,831 calls of each part in C++ and 0 to the arcade code. The strict lockstep test passes with the setting on and off. |
-| 5 | The whole routine in C++, with no `resume`. Names for the fields of the car record in one header | The same as step 1, and the strict lockstep test of step 2 | |
+| 5 | The whole routine in C++, with no `resume`. Names for the fields of the car record in one header | The same as step 1, and the strict lockstep test of step 2 | Done 2026-12-02. `drive` does the whole routine, the stub of the rain module included, and `car_record.h` has the names. No split in the map. On the pack mc-d: the 32 car hashes are the same as with the setting off, with 544,831 calls in C++ and 0 to the arcade code, and the factor of rain in C++ in each race in rain. The strict lockstep test passes with the setting on and off. |
 | 6 | Behaviour changes (late braking is the first, done 2026-12-02), each behind its own setting and each driven by the opinion of RELODY level 1: defend (a hostile driver in front takes the lane in front of the player in part 2), attack (a hostile driver behind does not lift in the pass logic), mistakes (a cold driver brakes late in a turn in part 1, and sometimes goes wide), give room (a friendly driver takes the far lane) | For each change: a race with the change on and off gives other car hashes. A measure of the change (for example the frames that a driver is in front of the player, as in M9 step 4). With the change off the hashes are the same as the reference. | |
 | 7 | A person races with the changes | The project owner feels the difference | |
 
@@ -154,8 +170,8 @@ The order is part 3 before part 2 because part 3 is short (about 40 instructions
 
 | Risk | What can happen | What the plan does |
 | --- | --- | --- |
-| Interrupt place | An interrupt handler that reads a car record or the TGP during the routine sees another state | The car hashes of 32 races measure it. Since step 2 the interpreter takes each interrupt at the same place, and the lockstep test compares the RAM on each frame. |
-| The rain module | A pack changes FEC7A7 to a jump to a stub, and the stub jumps back to FEC7B0. A C++ part 2 must do the work (the working performance times the rain factor). | Part 1 ends before FEC7A7, and part 2 starts at FEC7B0. FEC7A7 to FEC7AF (or the stub) stay in the recompiled code. The 16 races in rain of the tests use the C++ parts. |
+| Interrupt place | An interrupt handler that reads a car record or the TGP during the routine sees another state | The car hashes of 32 races measure it. Since step 2 the interpreter takes each interrupt at the same place, and the lockstep test compares the RAM on each frame. Since step 5 an interrupt starts only after the return of the routine. |
+| The rain module | A pack changes FEC7A7 to a jump to a stub, and the stub jumps back to FEC7B0. A C++ part 2 must do the work (the working performance times the rain factor). | Step 5 does the stub and its code in RAM in C++, with hashes of the site, the stub and the code in RAM (choice (b) below). Another version of the module makes the C++ code decline, and the test switch then fails the race. |
 | Other patches of a pack | A future pack can change bytes in the routine | Each part has a hash of its bytes. On a mismatch the C++ code declines, and the test switch fails the race. |
 | The car of the player | FE91B4 and FE94F2 drive the car of the player with the same routine | A behaviour change tests R25 against 501320. |
 | Linked play | The routine reads the link board (B00002) and the link mode (40D826) | Part 1 and part 2 keep these reads. Behaviour changes are for a single race only, as RELODY level 1. The tests of step 4 did not run the limits of part 2 against a linked player (FEC924 to FEC938). A linked race with `relody_level = 2` must test them. |
@@ -227,8 +243,22 @@ All on 2026-12-02, on the pack mc-d, with the same binaries and rules as steps 2
 | `VR_TEST_RELODY2=1`: strict lockstep test | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls. The C++ code did 267,091 calls of each part, and 0 calls went to the arcade code. |
 | Coverage of part 2: a temporary build marked each arcade address that the C++ code of part 2 ran, in the drive test with `VR_TEST_RELODY2=1` (not in the branch) | 367 of the 373 instructions ran, the brake of the second pass included. The 32 car hashes were the same. The 6 instructions that did not run are FEC924 to FEC938: the limits against a linked player (40D826 more than 1). Each marked address is the start of an arcade instruction. |
 
-## What step 5 needs
+### Step 5
 
-- Only FEC7A7 to FEC7AF stay in the recompiled code. In a pack with the rain module, these bytes are a jump to the stub, and the stub runs code in RAM. A routine with no `resume` must call that code, or do the work of the stub in C++ (the pace times the rain factor, `extended/vrtools/arcade/weather/handling.py`).
-- `drive_part1` can then call `drive_part2` itself, and the splits can stay for the lockstep test.
-- Names for the fields of the car record in one header.
+All on 2026-12-02, on the pack mc-d, with the same rules as step 4. Logs `relody2p5-*` in `/home/pc/vr-sets/logs/`. The test switch now also fails a race in rain when the factor of the rain module did not apply in the C++ code.
+
+| Test | Result |
+| --- | --- |
+| Build (vr-native, `vr_course_choice_test`, `vr_gameplay_test`) | Passed |
+| `vr_gameplay_test` | Passed |
+| Setting off: drive test, 32 races of 1,200 race frames | Passed. The 32 car hashes are the same as `mc-drive-d.log`. The map has no split again, as before step 3. |
+| `VR_TEST_RELODY2=1`: drive test, 32 races | Passed. The 32 car hashes are the same as with the setting off (and as `mc-drive-d.log`). The C++ code did 544,831 calls of the whole routine, and 0 calls went to the arcade code. In the 16 races in rain, the C++ code multiplied the pace by the factor of the rain module 144,000 times (9,000 in each race). |
+| Setting off: strict lockstep test | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls. |
+| `VR_TEST_RELODY2=1`: strict lockstep test | Passed. 32 of 32 races the same as the interpreter, with 0 interpreter calls. The C++ code did 267,091 calls, 0 calls went to the arcade code, and the factor of rain applied 7,200 times. The interpreter ran the arcade code of the routine, the stub and the code in RAM included, as one step. |
+
+## What comes next
+
+- Step 6, the behaviour changes. Each change goes into the C++ code of the routine, behind its own setting.
+- The limits of part 2 against a linked player (FEC924 to FEC938) did not run in a test. A linked race with `relody_level = 2` must test them.
+- Other files can move to the names of `car_record.h`.
+- The `split` line of the map stays in the recompiler (`rec::hints::splits`) for a later routine that needs it. No map uses it now.

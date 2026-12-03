@@ -268,10 +268,6 @@ entry febdbe
 entry fec003
 entry fec3d7
 entry fec69d
-# Option B (docs/STUDY-RELODY2.md): part 2 (brake and pass) and part 3 (steer and move) of the opponent driver FEC69D are
-# functions of their own, so that rec::set_override can do them in C++. The code before each part calls it.
-split fec7b0
-split fecdd1
 entry fecec5
 entry fecefb
 entry fecf60
