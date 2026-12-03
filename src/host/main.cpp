@@ -37,6 +37,7 @@
 #define fileno _fileno
 #else
 #include <unistd.h>
+#include <sys/resource.h>   // setpriority: the course builder below the game (issue 3 on GitHub)
 #endif
 #if defined(_WIN32) || defined(__ANDROID__)
 #include <SDL3/SDL_main.h>   // platform entry point (and UTF-8 argv on Windows)
@@ -938,6 +939,16 @@ void keep_disc(const std::string &data, const std::string &name, const std::stri
 	out << disc << "\n";
 }
 
+// True when the built unified pack has the two courses of the 32X ROM: its version file says "32x" (written by poll).
+// Issue 3 on GitHub: the name of the set tells the player which versions it has.
+bool unified_has_deluxe(const std::string &data)
+{
+	std::ifstream in(std::filesystem::path(data) / "packs" / "unified" / "pack-version.txt");
+	int version = 0;
+	std::string with;
+	return (in >> version >> with) && with == "32x";
+}
+
 // The 32X ROM of Virtua Racing Deluxe in the player's ROM folder (docs/ROADMAP.md, M13): the builder takes the Stock car
 // from it for the unified pack. Empty: the folder has none.
 constexpr unsigned long DELUXE_ROM_CRC = 0x0908E888;       // Japan
@@ -1244,6 +1255,11 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	else if (ps2) words.insert(words.end(), { "--pack", "ps2", "--no-cars", "--ps2", disc });
 	else words.insert(words.end(), { "--saturn", disc });
 	words.insert(words.end(), { "--roms", roms, "--out", j.work.string() });
+	// Issue 3 on GitHub: on an old computer the game skipped frames and sound while a build ran, because the builder took
+	// every core at the priority of the game. It now leaves one core to the game (VR_BUILD_JOBS, read by
+	// extended/vrtools/arcade/precompute.py), and it runs at a low priority (below).
+	if (const char *e = getenv("VR_BUILD_JOBS"); !e || !*e)
+		SDL_setenv_unsafe("VR_BUILD_JOBS", std::to_string(std::max(1, SDL_GetNumLogicalCPUCores() - 1)).c_str(), 1);
 	std::vector<const char *> args;
 	for (const std::string &w : words) args.push_back(w.c_str());
 	args.push_back(nullptr);
@@ -1265,6 +1281,19 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 #endif
 	j.process = SDL_CreateProcessWithProperties(props);
 	SDL_DestroyProperties(props);
+	if (j.process) {
+		// The low priority, set before the builder starts its worker processes (Python takes a second to start), so they
+		// get it too: on Windows a process below normal gives that class to its children, elsewhere they keep the nice value.
+		const Sint64 pid = SDL_GetNumberProperty(SDL_GetProcessProperties(j.process), SDL_PROP_PROCESS_PID_NUMBER, 0);
+#ifdef _WIN32
+		if (HANDLE h = pid ? OpenProcess(PROCESS_SET_INFORMATION, FALSE, DWORD(pid)) : nullptr) {
+			if (!SetPriorityClass(h, BELOW_NORMAL_PRIORITY_CLASS)) fprintf(stderr, "course pack %s: priority not lowered\n", name.c_str());
+			CloseHandle(h);
+		}
+#else
+		if (pid && setpriority(PRIO_PROCESS, id_t(pid), 15) != 0) fprintf(stderr, "course pack %s: priority not lowered\n", name.c_str());
+#endif
+	}
 	if (report) SDL_CloseIO(report);
 	if (!j.process) {
 		error = std::string("Cannot start the course builder (") + (packed.empty() ? python : packed.c_str()) + "): " + SDL_GetError();
@@ -1376,8 +1405,8 @@ void ask_first_discs()
 	// it there.
 	if (!find_deluxe(session.roms).path.empty()) return;
 	const std::string text = std::string("Do you have the 32X ROM of Virtua Racing Deluxe?\n\n") + DELUXE_PICK.disc_help +
-		"\n\nIt adds the courses Highland and Sand Park and two cars to the list of all courses, which also needs the Saturn and "
-		"PS2 discs. The program copies the file into your ROM folder:\n" + session.roms +
+		"\n\nIt adds the courses Highland and Sand Park and two cars to the set of Arcade, Saturn, PS2 and 32X courses, which "
+		"also needs the Saturn and PS2 discs. The program copies the file into your ROM folder:\n" + session.roms +
 		"\n\nYou can also add it later: Menu > Courses, or put the .32x file in that folder.";
 	const SDL_MessageBoxButtonData buttons[] = {
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
@@ -2537,8 +2566,12 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	std::map<std::string, std::string> pack_errors;      // why a pack's last build failed, for its row
 	uint64_t pack_refresh = 0;
 	if (course_packs::session.asked) cabinets[0]->config.courses_asked = true;
-	auto pack_title = [](const std::string &name) -> std::string {
-		return name == course_packs::UNIFIED ? "All courses" : name == course_packs::CUSTOM ? "Arcade and custom tracks" :
+	// (issue 3 on GitHub: "All courses" made a player think that the set has the custom tracks too; the name lists the
+	// versions of Virtua Racing in the set)
+	auto pack_title = [&](const std::string &name) -> std::string {
+		if (name == course_packs::UNIFIED)
+			return course_packs::unified_has_deluxe(data_dir) ? "Arcade, Saturn, PS2 and 32X (15 courses)" : "Arcade, Saturn and PS2 (13 courses)";
+		return name == course_packs::CUSTOM ? "Arcade and custom tracks" :
 			name == "saturn" ? "Arcade and Saturn (10 courses)" : name == "ps2" ? "Arcade and PS2 (6 courses)" : "Arcade (3 courses)";
 	};
 	auto pack_choices = [&] {
@@ -3353,6 +3386,23 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	};
 	// Menu > Courses (docs/ROADMAP.md, M2): which pack the game starts with, and the discs to add.
 	std::string deluxe_error;   // (issue 2: what was wrong with the 32X ROM that the player chose last)
+	// Issue 3 on GitHub: one Enter on a set that is built started its build again (10 to 30 minutes) with no question.
+	// The first Enter now only asks, under the row (a toast waits until the menu closes). A second Enter on the same row
+	// within 8 seconds starts the build.
+	std::string rebuild_asked;
+	uint64_t rebuild_asked_at = 0;
+	auto rebuild_confirmed = [&](const std::string &name) {
+		const uint64_t now = SDL_GetTicks();
+		if (rebuild_asked == name && now - rebuild_asked_at < 8000) { rebuild_asked.clear(); return true; }
+		rebuild_asked = name;
+		rebuild_asked_at = now;
+		join_overlay.refresh();
+		return false;
+	};
+	auto rebuild_question = [&](const std::string &name) -> std::string {
+		return rebuild_asked == name && SDL_GetTicks() - rebuild_asked_at < 8000 ?
+			"Press Enter again to build this set again (10 to 30 minutes)." : "";
+	};
 	auto courses_page = [&] {
 		menu_page page{"Courses", "Courses from your own Saturn and PS2 discs are built one time and kept.", {}};
 		menu_item set{"Course set",
@@ -3394,6 +3444,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				}};
 			row.below = [&, name]() -> std::string {
 				if (pack_job.running() && pack_job.name == name) return course_packs::last_progress(pack_job.log);
+				if (const std::string ask = rebuild_question(name); !ask.empty()) return ask;
 				const auto why = pack_errors.find(name);
 				return why == pack_errors.end() ? "" : why->second;
 			};
@@ -3402,9 +3453,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		// The unified pack: built by the program itself from the two packs' discs.
 		{
 			const std::string name = course_packs::UNIFIED;
-			menu_item row{"All courses in one list",
-				"When the Saturn and the PS2 courses are added, the program joins them with the arcade courses in one set of 13. "
-				"It builds this set by itself, while you play. Press Enter to build it again.",
+			menu_item row{"Arcade, Saturn, PS2 and 32X in one set",
+				"When the Saturn and the PS2 courses are added, the program joins them with the arcade courses in one set of 13, "
+				"or 15 with the 32X ROM. Custom tracks are not in this set. It builds this set by itself, while you play. "
+				"Press Enter two times to build it again.",
 				[&, name]() -> std::string {
 					if (pack_job.running() && pack_job.name == name) return "Building: " + std::to_string(pack_job.minutes()) + " min";
 					for (const auto &waiting : pack_queue) if (waiting.first == name) return "Waiting";
@@ -3417,6 +3469,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					const auto built = course_packs::built(data_dir);
 					auto has = [&](const char *pack) { return std::find(built.begin(), built.end(), pack) != built.end(); };
 					if (!has("saturn") || !has("ps2")) { join_overlay.toast("Add the Saturn and the PS2 courses first."); return; }
+					if (course_packs::all_built(data_dir) && !course_packs::unified_wanted(data_dir, course_packs::session.roms) &&
+						!rebuild_confirmed(name)) return;
 					// a pack added by an earlier version has no record of its disc: ask one time
 					for (const course_packs::pack_info &pack : course_packs::PACKS) {
 						if (!course_packs::disc_of(data_dir, pack.name).empty()) continue;
@@ -3430,6 +3484,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				}};
 			row.below = [&, name]() -> std::string {
 				if (pack_job.running() && pack_job.name == name) return course_packs::last_progress(pack_job.log);
+				if (const std::string ask = rebuild_question(name); !ask.empty()) return ask;
 				const auto why = pack_errors.find(name);
 				return why == pack_errors.end() ? "" : why->second;
 			};
@@ -3441,7 +3496,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			menu_item row{"Custom tracks",
 				"Your own tracks, with the arcade courses in one set. A track is a folder with a model (track.obj), a line and "
 				"settings: the guide is docs/CUSTOM-TRACKS.md. Put each track folder in " + course_packs::tracks_folder(data_dir) +
-				". The program builds the set by itself, while you play. Press Enter to build it again.",
+				". The program builds the set by itself, while you play. Press Enter two times to build it again.",
 				[&, name]() -> std::string {
 					if (pack_job.running() && pack_job.name == name) return "Building: " + std::to_string(pack_job.minutes()) + " min";
 					for (const auto &waiting : pack_queue) if (waiting.first == name) return "Waiting";
@@ -3461,19 +3516,25 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 						join_overlay.toast("No track yet. Put a folder for each track in " + course_packs::tracks_folder(data_dir) + ".", 12);
 						return;
 					}
+					{
+						const auto built = course_packs::built(data_dir);
+						if (std::find(built.begin(), built.end(), name) != built.end() && !course_packs::custom_wanted(data_dir) &&
+							!rebuild_confirmed(name)) return;
+					}
 					pack_queue.push_back({ name, course_packs::tracks_folder(data_dir) });
 					start_next_pack();
 					join_overlay.refresh();
 				}};
 			row.below = [&, name]() -> std::string {
 				if (pack_job.running() && pack_job.name == name) return course_packs::last_progress(pack_job.log);
+				if (const std::string ask = rebuild_question(name); !ask.empty()) return ask;
 				const auto why = pack_errors.find(name);
 				return why == pack_errors.end() ? "" : why->second;
 			};
 			page.items.push_back(std::move(row));
 		}
 		// (the lock rule ended 2026-12-01: the championship and RELODY are open in each set. The row says what the discs add.)
-		menu_item modes{"Cars and all courses",
+		menu_item modes{"Cars and the courses of each version",
 			"The championship and RELODY are on the Game page in each course set. The Saturn disc and the PS2 disc add their "
 			"courses and their cars, and the program joins every course in one list with the cups of each version.",
 			[&]() -> std::string {
@@ -3492,8 +3553,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		// The 32X ROM (issue 2 on GitHub): what the program found in the ROM folder, and Enter to choose the file
 		menu_item deluxe{"32X ROM",
 			"The 32X ROM Virtua Racing Deluxe (Japan or USA, a .32x file of 3 MB) adds Highland, Sand Park and two cars to the "
-			"list of all courses. The program takes it from your ROM folder: " + course_packs::session.roms +
-			". Enter chooses the file and copies it there. The list of all courses is then built again.",
+			"set of Arcade, Saturn, PS2 and 32X courses. The program takes it from your ROM folder: " + course_packs::session.roms +
+			". Enter chooses the file and copies it there. That set is then built again.",
 			[&]() -> std::string {
 				const auto found = course_packs::find_deluxe(course_packs::session.roms);
 				if (!found.path.empty()) return "Found (" + found.version + ")";
@@ -3509,8 +3570,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				deluxe_error = error;   // (shown under the row at once: a notice waits until the menu closes)
 				join_overlay.refresh();
 				if (!error.empty()) return;
-				join_overlay.toast("The 32X ROM is in your ROM folder. The list of all courses is built again when the Saturn "
-					"and PS2 courses are there.", 12);
+				join_overlay.toast("The 32X ROM is in your ROM folder. The set of Arcade, Saturn, PS2 and 32X courses is built "
+					"again when the Saturn and PS2 courses are there.", 12);
 				queue_unified();
 			}};
 		deluxe.below = [&] { return deluxe_error; };
@@ -5099,7 +5160,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					build_check = SDL_GetTicks() + 1000;
 					const std::string step = course_packs::last_progress(pack_job.log);
 					const std::string &n = pack_job.name;
-					const std::string what = n == course_packs::UNIFIED ? "the list of all courses" : n == course_packs::CUSTOM ?
+					const std::string what = n == course_packs::UNIFIED ? "the Arcade, Saturn, PS2 and 32X set" : n == course_packs::CUSTOM ?
 						"your custom tracks" : n == "saturn" ? "the Saturn courses" : n == "ps2" ? "the PS2 courses" : "the courses";
 					build_notice = "Building " + what + (step.empty() ? std::string("...") : ": " + step);
 				}

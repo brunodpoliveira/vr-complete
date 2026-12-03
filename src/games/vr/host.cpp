@@ -913,7 +913,7 @@ private:
 	}
 	static const char *pack_words(const std::string &pack)
 	{
-		return pack == "unified" ? "all courses" : pack == "saturn" ? "the Saturn courses" : pack == "ps2" ? "the PS2 courses" :
+		return pack == "unified" ? "the Arcade, Saturn, PS2 and 32X set" : pack == "saturn" ? "the Saturn courses" : pack == "ps2" ? "the PS2 courses" :
 			pack == "custom" ? "the custom tracks" : "the arcade courses";
 	}
 	void apply_course_choice()
