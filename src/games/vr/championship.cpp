@@ -106,6 +106,24 @@ std::string championship::text() const
 	return out.str();
 }
 
+std::string cup_save::text() const
+{
+	return used() ? cup.text() + ";" + opinions + ";" + car : std::string();
+}
+
+cup_save cup_save::from_text(const std::string &text)
+{
+	cup_save out;
+	const size_t a = text.find(';'), b = a == std::string::npos ? a : text.find(';', a + 1);
+	if (b == std::string::npos || text.find(';', b + 1) != std::string::npos) return out;
+	out.cup = championship::from_text(text.substr(0, a));
+	if (!out.used()) return out;
+	out.opinions = text.substr(a + 1, b - a - 1);
+	out.car = text.substr(b + 1);
+	if (out.opinions.find_first_not_of("-0123456789,") != std::string::npos) out = cup_save{};
+	return out;
+}
+
 championship championship::from_text(const std::string &text)
 {
 	std::vector<std::string> parts;

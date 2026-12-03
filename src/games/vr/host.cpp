@@ -207,6 +207,9 @@ public:
 			}
 		}
 		if (const auto it = settings.find("championship"); it != settings.end()) cup_state = championship::from_text(it->second);
+		for (int i = 0; i < CUP_SAVES; i++)   // (the saved cups: championship_save_1 to championship_save_5)
+			if (const auto it = settings.find("championship_save_" + std::to_string(i + 1)); it != settings.end())
+				cup_saves[size_t(i)] = cup_save::from_text(it->second);
 		if (const auto it = settings.find("relody"); it != settings.end()) relody_on = it->second == "on";
 		if (const auto it = settings.find("relody_notes"); it != settings.end()) relody_notes = it->second == "marks" ? 1 : it->second == "off" ? 2 : 0;
 		if (const auto it = settings.find("relody_opinions"); it != settings.end()) opinions = relody_opinions::from_text(it->second);
@@ -294,6 +297,8 @@ public:
 			fprintf(f, "driver_names = %s\n", names.c_str());
 		}
 		if (cup_state.running()) fprintf(f, "championship = %s\n", cup_state.text().c_str());
+		for (int i = 0; i < CUP_SAVES; i++)
+			if (cup_saves[size_t(i)].used()) fprintf(f, "championship_save_%d = %s\n", i + 1, cup_saves[size_t(i)].text().c_str());
 		if (relody_on) fprintf(f, "relody = on\n");
 		if (relody_notes) fprintf(f, "relody_notes = %s\n", relody_notes == 1 ? "marks" : "off");
 		if (opinions.text() != relody_opinions{}.text()) fprintf(f, "relody_opinions = %s\n", opinions.text().c_str());
@@ -1032,6 +1037,61 @@ private:
 		// (report 2: the next race of the cup starts by itself, when the game shows its demo again)
 		if (!complete) autostart_pending = true;
 	}
+	// The saved cups on the Championship page when no cup runs: a row for each, to resume it, and a page to delete one.
+	void add_saved_cups(menu_page &page, const std::vector<cup> &list)
+	{
+		if (std::none_of(cup_saves.begin(), cup_saves.end(), [](const cup_save &v) { return v.used(); })) return;
+		menu_item heading{ "Saved cups", "", {}, {} };
+		heading.info = true;
+		heading.heading = true;
+		page.items.push_back(std::move(heading));
+		for (size_t slot = 0; slot < cup_saves.size(); slot++) {
+			const cup_save &save = cup_saves[slot];
+			if (!save.used()) continue;
+			const auto found = std::find_if(list.begin(), list.end(), [&](const cup &c) { return c.name == save.cup.cup; });
+			const int count = found == list.end() ? 0 : int(found->courses.size());
+			const std::string summary = (count ? "race " + std::to_string(std::min(save.cup.race + 1, count)) + " of " + std::to_string(count) :
+				std::string("needs another course set")) + ", you are " + place_words(save.cup.player_rank()) + ", " +
+				(save.car.empty() ? std::string("F-1") : save.car);
+			page.items.push_back({ "Resume: " + save.cup.cup, count ? "The cup continues with its points, the opinions of the drivers "
+				"at its save, and its car. The opinions of now are replaced." : "This cup has courses that this course set does not have. "
+				"Choose its course set on the Courses page first.", [summary] { return summary; }, {},
+				[this, slot, count] {
+					if (!count) return;
+					const cup_save save = cup_saves[slot];
+					cup_saves[slot] = cup_save{};
+					cup_state = save.cup;
+					if (const auto back = relody_opinions::from_text(save.opinions); !save.opinions.empty() && back.text() == save.opinions)
+						opinions = back;
+					car_name = save.car;
+					apply_car(true);
+					cup_start_pending = false;
+					apply_course_choice();
+					ctx->settings_changed();
+					ctx->replace_page(championship_page(), 0);
+				} });
+		}
+		page.items.push_back({ "Delete a saved cup", "Choose the cup to delete. A deleted cup cannot come back.", {}, {},
+			[this] { ctx->push_page(delete_saved_cup_page()); } });
+	}
+	menu_page delete_saved_cup_page()
+	{
+		menu_page page{ "Delete a saved cup", "", {} };
+		for (size_t slot = 0; slot < cup_saves.size(); slot++) {
+			if (!cup_saves[slot].used()) continue;
+			const cup_save &save = cup_saves[slot];
+			page.items.push_back({ "Delete: " + save.cup.cup, "Deletes this saved cup.",
+				[n = save.cup.player_places.size()] { return std::to_string(n) + " races raced"; }, {},
+				[this, slot] {
+					cup_saves[slot] = cup_save{};
+					ctx->settings_changed();
+					ctx->replace_page(delete_saved_cup_page(), 0);
+				} });
+		}
+		page.items.push_back(ctx->back_item());
+		return page;
+	}
+	std::array<cup_save, CUP_SAVES> cup_saves{};
 	menu_page championship_page()
 	{
 		menu_page page{ "Championship", "", {} };
@@ -1072,6 +1132,7 @@ private:
 					ctx->settings_changed();
 					if (ctx->close_menu) ctx->close_menu();
 				} });
+			add_saved_cups(page, list);
 		} else {
 			const int count = int(c->courses.size());
 			const bool complete = cup_state.race >= count;
@@ -1118,8 +1179,30 @@ private:
 				row.value = [points, opinion] { return opinion + std::to_string(points); };
 				page.items.push_back(std::move(row));
 			}
+			if (!complete) {
+				const auto free = std::find_if(cup_saves.begin(), cup_saves.end(), [](const cup_save &v) { return !v.used(); });
+				if (free != cup_saves.end())
+					page.items.push_back({ "Save and stop", "Keeps this cup with its points, the opinions of the drivers and your car. "
+						"Resume it later on this page. Meanwhile you can race freely, or start another cup.", {}, {},
+						[this, again, slot = size_t(free - cup_saves.begin())] {
+							cup_saves[slot] = { cup_state, opinions.text(), car_name };
+							cup_state.stop();
+							cup_start_pending = false;
+							apply_course_choice();
+							ctx->settings_changed();
+							if (ctx->toast) ctx->toast("The cup is saved. Resume it on the Championship page.");
+							again(0);
+						} });
+				else {
+					menu_item full{ "Save and stop", "Each save place has a cup. Delete a saved cup first: stop this cup with no save, "
+						"or resume a saved cup and stop it.", {}, {} };
+					full.info = true;
+					full.value = [] { return std::string("5 cups saved"); };
+					page.items.push_back(std::move(full));
+				}
+			}
 			page.items.push_back({ complete ? "Close the championship" : "Stop the championship",
-				complete ? "Removes this cup's result, so that you can start a new cup." : "Ends this cup and removes its points.", {}, {},
+				complete ? "Removes this cup's result, so that you can start a new cup." : "Ends this cup and removes its points, with no save.", {}, {},
 				[this, again] {
 					cup_state.stop();
 					cup_start_pending = false;
@@ -1135,7 +1218,8 @@ private:
 	// and what happens in the race changes the opinions. The opinions stay in the settings.
 	bool relody_on = false;
 	int relody_level = 2;   // 2: the C++ opponent driver, 1: the arcade code (settings.ini: relody_level = 1; docs/STUDY-RELODY2.md)
-	// The behaviour changes of level 2 (opponent_behaviour; settings.ini, each "on"; no menu row yet). All off by default.
+	// The behaviour changes of level 2 (opponent_behaviour; settings.ini, each "off" to turn it off; the RELODY page has a row
+	// for each). All on by default since 2026-12-03.
 	bool relody_mistakes = true, relody_defend = true, relody_attack = true, relody_give_room = true;
 	relody_opinions relody_race_ops;                // the opinions of this frame of the race (relody_race_opinions)
 	std::array<bool, RELODY_DRIVERS> relody_top{};  // the drivers that the top-of-the-race rule changed in this frame
