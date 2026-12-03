@@ -22,6 +22,9 @@ public:
 		float pass = 3.5f;       // how far to the side of the line the car passes another car
 		float brake = 8.0f;      // the speed that the car can lose for each point of road before a bend (5 until 2026-12-03)
 		float side = 0.0f;       // drive this far to the right of the line (negative: to the left), to test the road beside it
+		float far = 15.0f;       // further than this from the line, the car is far from it: see `join` and `unstick_frames`
+		float join = 5.0f;       // far from the line, steer at a point at least this many times the distance to it on (0: off)
+		int unstick_frames = 45; // blocked by a barrier far from the line: drive parallel to the line this many frames (0: off)
 		// Points (x, z) that the car drives through in their order, one time, after `via_lap` laps: for a test of a pit stop
 		// (docs/ROADMAP.md, report 12). The car goes to the first point when it is nearer than `via_reach` to it, and at
 		// `via_speed` or slower until it passes the last point. Then it drives on the line again.
@@ -34,8 +37,8 @@ public:
 	bool debug = false;          // print the state to stderr each two seconds
 
 	// The values from the environment, for a study: VR_PILOT_GAIN, VR_PILOT_AHEAD, VR_PILOT_YAW, VR_PILOT_CAUTION,
-	// VR_PILOT_PASS, VR_PILOT_BRAKE, VR_PILOT_SIDE, and VR_PILOT_DEBUG. VR_PILOT_VIA="x z x z ..." gives the points of
-	// `via`, VR_PILOT_VIA_LAP, VR_PILOT_VIA_REACH and VR_PILOT_VIA_SPEED its other values.
+	// VR_PILOT_PASS, VR_PILOT_BRAKE, VR_PILOT_SIDE, VR_PILOT_JOIN, VR_PILOT_UNSTICK, and VR_PILOT_DEBUG. VR_PILOT_VIA="x z
+	// x z ..." gives the points of `via`, VR_PILOT_VIA_LAP, VR_PILOT_VIA_REACH and VR_PILOT_VIA_SPEED its other values.
 	void tune_from_environment();
 	// A new race: forget the line and the laps.
 	void reset() { *this = autopilot{ tune, debug }; }
@@ -52,6 +55,9 @@ private:
 	std::vector<std::pair<float, float>> line;
 	float offset = 0.0f;   // the distance to the side of the line, to pass another car
 	int at = -1, lap_start = 0, m_laps = 0, last_report = 0;
+	bool blocked = false;  // a barrier between the car and the line: see `unstick_frames`
+	int blocked_at = 0, mark_frame = 0;  // the frame of `blocked` and of `mark_off`
+	float mark_off = 0.0f, last_yaw = 0.0f;  // the distance to the line at `mark_frame`; the heading in the last frame
 	int via_next = -1;     // the point of `via` that the car drives to; -1 before the first, via.size() after the last
 	std::vector<int> m_lap_frames;
 };

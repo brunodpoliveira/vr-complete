@@ -27,6 +27,8 @@ void autopilot::tune_from_environment()
 	if (const char *e = getenv("VR_PILOT_PASS")) tune.pass = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_BRAKE")) tune.brake = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_SIDE")) tune.side = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_JOIN")) tune.join = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_UNSTICK")) tune.unstick_frames = atoi(e);
 	debug = getenv("VR_PILOT_DEBUG") != nullptr;
 	if (const char *e = getenv("VR_PILOT_VIA")) {
 		tune.via.clear();
@@ -70,7 +72,21 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		m_laps++;
 	}
 	at = best;
-	auto target = line[size_t((best + tune.ahead) % n)];
+	// Far from the line (further than `far`: on the grid, or after a crash), the point to steer at is at least `join` times
+	// that distance on. The car then joins the line at a small angle. On Big Forest a barrier stands between the grid and
+	// the line, and with a near point the car turned into it again and again: a slow car (the GO KART) stopped there.
+	int ahead = tune.ahead;
+	{
+		const auto step = [&](int k) {
+			const auto &a = line[size_t((best + k) % n)], &b = line[size_t((best + k + 1) % n)];
+			return std::hypot(b.first - a.first, b.second - a.second);
+		};
+		float along = 0.0f;
+		for (int k = 0; k < ahead; k++) along += step(k);
+		if (std::sqrt(best_d) > tune.far)
+			while (along < tune.join * std::sqrt(best_d) && ahead < n / 4) along += step(ahead++);
+	}
+	auto target = line[size_t((best + ahead) % n)];
 	// The other cars follow the same line. When a slower car is near ahead, the target moves to the side that is free.
 	{
 		const auto &here = line[size_t(best)], &next = line[size_t((best + 2) % n)];
@@ -108,8 +124,30 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 			on_via = true;
 		}
 	}
-	const float want = std::atan2(target.first - x, target.second - z);
+	float want = std::atan2(target.first - x, target.second - z);
 	const float yaw = tune.yaw_sign * float(int16_t(m.read8(car + 0x36) | m.read8(car + 0x37) << 8)) * (3.14159265f / 32768.0f);
+	// A barrier between the car and the line (on Big Forest, beside the grid). When the car pushes into it, the barrier
+	// holds the car's heading, and the car loses all its speed: a slow car (the GO KART) stopped there. So, far from the
+	// line, the car is `blocked` when the barrier turns it away from the line (a bump), or when it does not get nearer to
+	// the line in 30 frames. Then it drives parallel to the line for `unstick_frames`, and tries again.
+	{
+		const auto wrap = [](float a) {
+			while (a > 3.14159265f) a -= 6.2831853f;
+			while (a < -3.14159265f) a += 6.2831853f;
+			return a;
+		};
+		const auto &a = line[size_t(best)], &b = line[size_t((best + 3) % n)];
+		const float h = std::atan2(b.first - a.first, b.second - a.second);
+		const float toward = wrap(std::atan2(a.first - x, a.second - z) - h) >= 0.0f ? 1.0f : -1.0f;
+		const float off_now = std::sqrt(best_d), turn = wrap(yaw - last_yaw);
+		last_yaw = yaw;
+		const bool far = tune.unstick_frames > 0 && racing > 60 && off_now > tune.far;
+		if (!far) blocked = false;
+		else if (blocked && racing - blocked_at >= tune.unstick_frames) blocked = false, mark_frame = racing, mark_off = off_now;
+		else if (!blocked && (toward * turn < -0.04f || (racing - mark_frame >= 30 && mark_off - off_now < 0.3f))) blocked = true, blocked_at = racing;
+		if (racing - mark_frame >= 30) mark_frame = racing, mark_off = off_now;
+		if (blocked && !on_via) want = h;
+	}
 	float error = want - yaw;
 	while (error > 3.14159265f) error -= 6.2831853f;
 	while (error < -3.14159265f) error += 6.2831853f;
