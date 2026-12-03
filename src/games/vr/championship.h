@@ -74,6 +74,22 @@ private:
 	std::array<int, DRIVERS> last_places{};
 };
 
+// A saved cup (the project owner, 2026-12-03: "champioship saves i can resume"; his stretch goal of 2026-11-30:
+// "points, relody, team etc stays when you choose to resume"). The cup with its points and places, the RELODY opinions of
+// the drivers, and the car of the player, at the moment of the save. The settings keep up to CUP_SAVES of them.
+constexpr int CUP_SAVES = 5;
+struct cup_save
+{
+	championship cup;
+	std::string opinions;   // relody_opinions::text() (this file does not read it)
+	std::string car;        // the Car row: a car's name, empty for the arcade F-1
+	bool used() const { return cup.running(); }
+	// One line for the settings file: the cup, the opinions and the car with ';' between them. A text that is not such a
+	// line gives a save that is not used.
+	std::string text() const;
+	static cup_save from_text(const std::string &text);
+};
+
 // The name of a driver for the menu: "You", or "Driver 2" to "Driver 16".
 std::string driver_name(int driver);
 

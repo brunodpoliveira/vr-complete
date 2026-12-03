@@ -104,6 +104,27 @@ int main()
 			"Arcade Cup|a|0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0|0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0|" })
 		CHECK(!championship::from_text(bad).running());
 	CHECK(driver_name(0) == "You" && driver_name(15) == "Driver 16");
+	// the saved cups (2026-12-03): the cup, the opinions and the car, back from the settings line
+	{
+		cup_save save;
+		CHECK(!save.used() && save.text().empty() && !cup_save::from_text("").used());
+		save.cup.start("Saturn Cup", 77, 24);
+		race_result r;
+		r.finished = true;
+		r.drivers = 24;
+		for (int d = 0; d < 24; d++) r.places[size_t(d)] = (d + 3) % 24;
+		save.cup.add(r);
+		save.opinions = "-45,10,0,0,0,0,0,0,0,0,0,0,0,0,7";
+		save.car = "F-1 70's";
+		const cup_save back = cup_save::from_text(save.text());
+		CHECK(back.used() && back.text() == save.text() && back.car == "F-1 70's" && back.opinions == save.opinions);
+		CHECK(back.cup.cup == "Saturn Cup" && back.cup.race == 1 && back.cup.drivers == 24 && back.cup.weather == 77 &&
+			back.cup.points == save.cup.points && back.cup.player_places == save.cup.player_places);
+		save.car.clear();   // (the arcade F-1)
+		CHECK(cup_save::from_text(save.text()).used() && cup_save::from_text(save.text()).car.empty());
+		for (const std::string bad : { std::string("x;1;F-1"), save.cup.text() + ";1,2", save.cup.text() + ";a,b;F-1", save.cup.text() + ";1;2;3" })
+			CHECK(!cup_save::from_text(bad).used());
+	}
 	int sum = 0;
 	for (int p : POINTS) sum += p;
 	CHECK(sum == 101);
