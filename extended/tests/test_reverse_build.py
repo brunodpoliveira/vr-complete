@@ -964,7 +964,8 @@ def test_a_set_flag_changes_nothing_on_a_course_without_a_variant(tmp_path, roms
 
 
 # --- Phase 26 stage 2 Task 5 (plan D6): the Big Forest template's start in both directions ------------------------------------
-# Mode 0x11 sets the crew-start bit (0xfe41d6) through `startbit`, only with the direction flag 0: Big Forest and normal Alpine
+# Mode 0x11 sets the crew-start bit (0xfe41d6) through `startbit`, only with the direction flag 0 (vr-complete, report 15: and only for
+# the arcade's Big Forest; normal Alpine now starts on its grid). Before report 15: Big Forest and normal Alpine
 # keep the crew ("PIT START") start, reverse Alpine starts on the grid as the six other courses (stage 2 recon §3). Each run:
 # 45 s with the game's own inputs (no autopilot: the wheel centred and the gas floored from the load, so a run is
 # deterministic), start_log.lua's per-frame log from the course load (frames counted from the first mode-0x11 frame) and the
@@ -1035,15 +1036,19 @@ def test_the_flag_leaves_big_forests_pit_start_alone(tmp_path, romset_zip, satur
     _same_stream(runs[True][1], runs[False][1])
 
 
-def test_normal_alpine_keeps_its_crew_start(tmp_path, romset_zip, saturn_cue):
-    """Alpine (entry 3) with the flag 0 takes the crew start, and the same run on the set built without the variants
-    (`reverse=False`: the same boot ROM) gives the same stream."""
+def test_normal_alpine_starts_on_its_grid(tmp_path, romset_zip, saturn_cue):
+    """vr-complete, report 15: Alpine (entry 3) with the flag 0 starts on its grid as the six other courses (no pit state 6,
+    the green at the six courses' frame after the load), because `startbit` keeps the crew start for the arcade's Big Forest
+    only; and the same run on the set built without the variants (`reverse=False`: the same boot ROM) gives the same stream.
+    (Before: Alpine took Big Forest's crew start, with the car at Big Forest's fixed pose on the road and the crew at Alpine's
+    box.)"""
     out, _ = _seven(romset_zip, saturn_cue)
     plain = ten_course_set(*_built(romset_zip, saturn_cue), reverse=False)
     runs = {label: _start_run(tmp_path, romset_zip, rs, 3, False, f"alpine_{label}") for label, rs in (("stage2", out), ("noreverse", plain))}
     for label, (load, player, cars, _) in runs.items():
         _print_start(f"alpine normal {label}", player, cars)
-        assert any(s.pit == PIT_START for s in player), label
+        assert not any(s.pit == PIT_START for s in player), label
+        assert abs(_green(player).frame - STANDING_GREEN) <= START_SLACK, (label, _green(player).frame)
     _same_stream(runs["stage2"][1], runs["noreverse"][1])
 
 

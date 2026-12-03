@@ -475,3 +475,39 @@ def test_a_drawn_cp_gate_is_always_a_checkpoint(saturn_cue, romset_zip):
         hidden[plan.name] = len(sat.placements[GATE_GROUP]) - len(kept.placements[GATE_GROUP])
     assert hidden == {"ALPINE": 0, "AMAZON FALLS": 0, "DIABLO CANYON": 0, "METROPOLIS": 0, "PACIFIC COAST": 1,
                       "SURFERS OVAL": 0, "SURFERS ROAD": 0}
+
+
+def test_a_far_start_gate_shows_the_cp_banner(saturn_cue, romset_zip):
+    """vr-complete, report 15 (the project owner, 2026-11-30: two START banners on Alpine and on Diablo Canyon, and the
+    second one extends the time). Where the lap does not start at the Saturn's START/GOAL gate, that gate is a checkpoint
+    and the host's START gantry stands at the line. `far_start_as_checkpoint` gives the gate a C.P. banner as wide as the
+    START banner, at the same place. The checkpoints do not move, and the other courses do not change."""
+    from vrtools.arcade.tencourse import COURSES, START_GATE_NEAR, load_saturn_course
+    from vrtools.convert.gates import GATE_GROUP, far_start_as_checkpoint, lettered_quads, saturn_gates
+    from vrtools.convert.geometry import placed
+    from vrtools.convert.lap import centreline, order_slices
+    from vrtools.convert.place import COURSE_OF_TEMPLATE, GRID_OF_COURSE, choose_placement, grid_pose
+    from vrtools.convert.race import gate_checkpoints
+    rs = RomSet.from_zip(romset_zip)
+    changed = set()
+    for plan in COURSES:
+        sat = load_saturn_course(saturn_cue, plan.path); gc = COURSE_OF_TEMPLATE[plan.template]
+        pl = choose_placement(sat, grid_pose(rs, gc), grid_point=GRID_OF_COURSE[gc][0], min_coverage=plan.min_coverage,
+                              flag_start=plan.flag_start)
+        with placed(pl.angle, pl.tx, pl.tz):
+            cl = centreline(order_slices(sat, start_slice=pl.start_slice, direction=pl.direction, min_coverage=plan.min_coverage))
+            got = far_start_as_checkpoint(sat, cl, START_GATE_NEAR)
+            if got is sat:
+                continue
+            changed.add(plan.name)
+            assert gate_checkpoints(saturn_gates(got, cl), len(cl)) == gate_checkpoints(saturn_gates(sat, cl), len(cl)), plan.name
+        meshes, old = got.meshes[GATE_GROUP], sat.meshes[GATE_GROUP]
+        counts = [len(meshes[p.mesh].vertices) for p in got.placements[GATE_GROUP] if 0 <= p.mesh < len(meshes)]
+        assert 96 not in counts and counts.count(68) == 3, (plan.name, counts)
+        start = next(old[p.mesh] for p in sat.placements[GATE_GROUP] if 0 <= p.mesh < len(old) and len(old[p.mesh].vertices) == 96)
+        wide = meshes[-1]
+        for f in (min, max):
+            assert abs(f(v[0] for v in wide.vertices) - f(v[0] for v in start.vertices)) < 1e-6, plan.name
+        assert sum(1 for p in got.placements[GATE_GROUP] if p.mesh == wide.index) == 1, plan.name
+        lettered_quads(got)                                       # the stretched banner's lettering is found (else ConvertError)
+    assert changed == {"ALPINE", "DIABLO CANYON", "PACIFIC COAST"}

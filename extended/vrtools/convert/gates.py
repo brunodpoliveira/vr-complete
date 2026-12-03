@@ -57,6 +57,44 @@ def start_gate_point(sat: SaturnCourse, centreline: list[tuple[float, float]]) -
     return None
 
 
+def far_start_as_checkpoint(sat: SaturnCourse, centreline: list[tuple[float, float]], near: int) -> SaturnCourse:
+    """vr-complete, report 15 (the project owner, 2026-11-30: two START banners on Alpine and on Diablo Canyon, and "when you
+    pass under them they extend time"). Where the lap does not start within `near` road points of the Saturn's START/GOAL
+    gate, the host's START gantry stands at the line (Phase 22o), and the Saturn's gate is a checkpoint. This gives that gate
+    the C.P. banner of the course: a C.P. mesh (68 vertices) made as wide as the START mesh, at the same placement. The
+    checkpoints do not move. `sat` comes back unchanged when its START gate is at the line or it has none. Arcade
+    coordinates: call inside the course's placement."""
+    n = len(centreline)
+    k = start_gate_point(sat, centreline)
+    if k is None or min(k, n - k) <= near:
+        return sat
+    meshes = sat.meshes[GATE_GROUP]
+    places = sat.placements[GATE_GROUP]
+    i = next(j for j, p in enumerate(places) if 0 <= p.mesh < len(meshes) and len(meshes[p.mesh].vertices) == 96)
+    start = meshes[places[i].mesh]
+
+    def x_range(m: Mesh) -> tuple[float, float]:
+        return min(v[0] for v in m.vertices), max(v[0] for v in m.vertices)
+
+    sx0, sx1 = x_range(start)
+    cps = [m for m in meshes if len(m.vertices) == 68]
+    if not cps:
+        return sat
+    cp = min(cps, key=lambda m: abs((x_range(m)[1] - x_range(m)[0]) - (sx1 - sx0)))   # the C.P. banner nearest in width
+    cx0, cx1 = x_range(cp)
+    s = (sx1 - sx0) / (cx1 - cx0)
+    vertices = [(sx0 + (x - cx0) * s, y, z) for x, y, z in cp.vertices]
+    normals = []
+    for nx, ny, nz in cp.normals:                                       # a stretch along x tilts the normals away from x
+        nx /= s
+        d = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        normals.append((nx / d, ny / d, nz / d))
+    wide = Mesh(len(meshes), vertices, normals, cp.faces, cp.raw_tail)
+    kept = list(places)
+    kept[i] = replace(places[i], mesh=wide.index)
+    return replace(sat, meshes={**sat.meshes, GATE_GROUP: [*meshes, wide]}, placements={**sat.placements, GATE_GROUP: kept})
+
+
 def hide_unused_gates(sat: SaturnCourse, centreline: list[tuple[float, float]]) -> SaturnCourse:
     """Phase 22t (Pascal, 8 Nov: a checkpoint flag on Pacific Coast "with no real checkpoint under it"): `sat` without the
     C.P. gates (68-vertex props) that are not checkpoints on the converted lap (`race.gate_checkpoints` drops a gate just

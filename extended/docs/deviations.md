@@ -142,6 +142,9 @@ Status: **open** (still in the build), **fixed** (was a deviation, no longer), *
   grid girl are the program's own and stay.
 - **One START arch where the lap starts at the Saturn's gate** (Phase 22o): the host's start gantry, re-placed at road
   point 0 since Phase 9, is left out on the courses whose Saturn START gate stands within 8 road points of the line.
+  vr-complete (report 15 of its roadmap, 2026-12-03): on the other three (Alpine, Diablo Canyon, Pacific Coast) the
+  Saturn's START gate is a checkpoint far from the line, so it shows the course's C.P. banner, made as wide as the START
+  banner, at the same place (`gates.far_start_as_checkpoint`). One START arch shows on each course.
 - **The lap starts at the Saturn's START gate where it fits** (Phase 22l): Amazon Falls and Metropolis at it, the
   Surfers Oval 50 units after it, Surfers Road 60 (the road at the flag itself reaches 992 of the map's 970); Alpine
   and Pacific Coast cannot (1202, 1139) and start where the arcade's grid pose fits best, as Phase 6 placed every course.
@@ -162,8 +165,10 @@ Status: **open** (still in the build), **fixed** (was a deviation, no longer), *
   other way, so the crew is reflected through the box and each figure turned half a turn, and its animation's world-axis motion
   is mirrored (`direction.crewturn`, `figmirror`): it stands round the car as in a normal stop. On Alpine, Pacific Coast and
   Diablo Canyon, whose boxes do not face +z, the crew stays turned about the car in reverse as it is in their normal race (open
-  in both directions, `docs/follow-ups.md`). A normal race's crew, the attract mode's pit scene and Alpine's PIT START keep the
-  game's placement (the direction flag is 0 there). Where PIT WORK fires in reverse (the variant's pit quad) was chosen by the
+  in both directions, `docs/follow-ups.md`). A normal race's crew and the attract mode's pit scene keep the
+  game's placement (the direction flag is 0 there). vr-complete (report 15): only the arcade's Big Forest has the PIT START
+  (`startbit` asks `entry` for the record it serves); Alpine starts on its grid in both directions, as the six other
+  converted courses, because its PIT START put the car at Big Forest's fixed pose on the road and the crew at Alpine's box. Where PIT WORK fires in reverse (the variant's pit quad) was chosen by the
   session lead's rules, not by Pascal: in the headless runs the quad that fired has its centre 12 to 141 units into the lane
   from the normal exit, measured along the lane.
 - **Four checkpoints per lap on the converted courses** (Phase 22e, Pascal's choice): the start line plus the

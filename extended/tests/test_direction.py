@@ -226,11 +226,15 @@ def test_startbit_sets_the_bit_only_with_the_flag_clear():
     from vrtools.arcade.disasm import listing_bytes
 
     lay = directory_layout()
-    code = direction_routines(lay["dirattr"], lay["pitbox"])["startbit"]
+    code = direction_routines(lay["dirattr"], lay["pitbox"], entry=lay["entry"], big_forest=lay["load"])["startbit"]
     lines = listing_bytes(code, lay["startbit"])
     texts = [l.text for l in lines]
-    assert [t.split()[0] for t in texts] == ["cmp.b", "bne", "set1", "rsr"]
-    assert texts[0] == f"cmp.b   #0, {DIRECTION_RAM:X}" and texts[1] == f"bne     {lines[3].addr:X}" and texts[2] == "set1    #1E, 0[R0]"
+    assert [t.split()[0] for t in texts] == ["cmp.b", "bne", "push", "push", "push", "jsr", "cmp.w", "bne", "pop", "pop", "pop",
+                                             "set1", "rsr", "pop", "pop", "pop", "rsr"]
+    assert texts[0] == f"cmp.b   #0, {DIRECTION_RAM:X}" and texts[1] == f"bne     {lines[16].addr:X}" and texts[11] == "set1    #1E, 0[R0]"
+    # vr-complete, report 15: the crew start only when `entry` serves the arcade's Big Forest (entry 0); Alpine starts on its grid
+    assert texts[5] == f"jsr     {lay['entry']:X}" and texts[7] == f"bne     {lines[13].addr:X}"
+    assert texts[6].replace(" ", "").upper() in (f"CMP.W#{lay['load']:X},R8", f"CMP.W#{lay['load']:X}H,R8")
 
 
 def test_a_changed_start_bit_site_is_refused(romset_zip):

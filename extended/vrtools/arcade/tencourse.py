@@ -50,7 +50,7 @@ from vrtools.convert.collision import pit_box, pit_entry_quad, pit_lane_line
 from vrtools.convert.place import pit_lane_of
 from vrtools.convert.gates import start_gate_point
 from vrtools.convert.props import BIG_FOREST_TREE, CourseProp, Planting, planting_xz, prop_from_cell, prop_from_course
-from vrtools.convert.gates import GATE_GROUP, hide_unused_gates, saturn_gates
+from vrtools.convert.gates import GATE_GROUP, far_start_as_checkpoint, hide_unused_gates, saturn_gates
 from vrtools.convert.race import car_table_for, check_laps, checkpoints_for, gate_checkpoints, lap_total, time_records_for
 from vrtools.convert.reverse import reverse_checkpoints, reverse_original, reverse_pit, reverse_points, reverse_tables
 from vrtools.convert.road import RoadTables, attitude_words, heading_word, road_tables, tunnel_quads, with_tunnel_flags
@@ -979,6 +979,7 @@ def course_collision(sat: SaturnCourse, pl, template: int, min_coverage: float =
     index; the final review of Phase 26 stage 4)."""
     lap = order_slices(sat, start_slice=pl.start_slice, direction=pl.direction, min_coverage=min_coverage)
     n_props = len(sat.placements.get(GATE_GROUP, []))
+    sat = far_start_as_checkpoint(sat, centreline(lap), START_GATE_NEAR)       # report 15: one START banner, at the line
     sat = hide_unused_gates(sat, centreline(lap))                               # Phase 22t: no C.P. flag without its checkpoint
     hidden_gates = n_props - len(sat.placements.get(GATE_GROUP, []))
     heights = road_profile(sat, lap)

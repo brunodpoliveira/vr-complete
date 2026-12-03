@@ -27,7 +27,7 @@ table); `entry` serves it on the menu path only, when the direction flag byte `c
 writes back 1 or 0 for what it served, and the attract cycle's two bank sites call `bankdemo`, which clears the flag first.
 The fourteen sites that ask the TGP for a quad's direction call `dirattr` (direction.py, after the ranking block), which adds
 half a turn while the flag is set; stage 2: mode 0x11's crew-start bit (0xfe41d6) is set through `startbit`, only while it is
-clear (reverse Alpine starts on the grid), and the end of the Acropolis template's start-figure placement (0xfc0ea5) jumps
+clear and the record served is the arcade's Big Forest (Alpine starts on the grid; vr-complete, report 15), and the end of the Acropolis template's start-figure placement (0xfc0ea5) jumps
 to `figures`, which turns the three figures half a turn round the player while it is set; stage 4 Task 5: the pit crew's four
 spawn sites call `crewturn<state>`, which turns the crew half a turn about the served box while it is set.
 
@@ -241,7 +241,7 @@ def directory_layout(code_base: int = CODE_FREE[0]) -> dict[str, int]:
         addr += len(select_routines({**lay, **{k: lay.get(k, addr) for k in SELECT_ROUTINES + ("dirdone",)}})[name])
     lay["ranking"] = addr                                        # Phase 22r: the ranking tables' arrays and routines
     addr += ranking_size()
-    for name, routine in direction_routines(addr, lay["pitbox"]).items():    # Phase 26 (plan D6): the collision's direction (direction.py)
+    for name, routine in direction_routines(addr, lay["pitbox"], entry=lay["entry"], big_forest=lay["load"]).items():    # Phase 26 (plan D6): the collision's direction (direction.py)
         lay[name] = addr
         addr += len(routine)
     assert addr - lay["ranking"] - ranking_size() == direction_size()
@@ -712,7 +712,7 @@ def install_directory(rs: RomSet, d: Directory, code_base: int = CODE_FREE[0], c
         image += code.get(name) or sel_code[name]
     assert code_base + len(image) == lay["ranking"]
     image += ranking_image(rs, d, lay["ranking"], magic=magic)   # Phase 22r
-    for name, routine in direction_routines(code_base + len(image), lay["pitbox"], crew=crew).items():     # Phase 26 (stage 4 Task 5:
+    for name, routine in direction_routines(code_base + len(image), lay["pitbox"], crew=crew, entry=lay["entry"], big_forest=lay["load"]).items():     # Phase 26 (stage 4 Task 5:
                                                                                                           # the layout is the same)
         assert code_base + len(image) == lay[name], name
         image += routine

@@ -21,7 +21,10 @@ has written back the flag); with it the player starts at the template's fixed pi
 race waits for the crew. The site calls `startbit`, which sets the bit only when the flag is 0, so reverse Alpine takes the
 standing grid start of the six other courses: the variant's car table on its reversed lines, the READY lights, mode 0x12 on
 the timer (stage 2 recon §3; the Lua trial with the bit cleared: line point 0 at the line's yaw, mode 0x14 at load + 264).
-Normal Alpine, Big Forest and the attract demo take the original path (the flag is 0 there). R0 is kept; the flags after
+Big Forest and the attract demo take the original path (the flag is 0 there). vr-complete, report 15: `startbit` also asks
+`entry` for the load record it serves, and sets the bit only for the arcade's Big Forest (entry 0). Normal Alpine took Big
+Forest's crew start: the car stood at Big Forest's fixed pose on Alpine's road, and the crew at Alpine's box. Now it starts on
+its grid in both directions. R0 is kept; the flags after
 the site are not read (0xfe41df pushes R0, then replaces it).
 
 Stage 2 (plan D7's first way, chosen by Pascal after the drive): the Acropolis template's three start figures (Metropolis,
@@ -136,10 +139,10 @@ ATTR_SITES = tuple([(a, _R25) for a in (0xFE8D0B, 0xFE8F97, 0xFE9147, 0xFE92FD, 
                    + [(0xFF4C9E, _R19), (0xFEC003, _R1), (0xFEC152, _R1), (0xFFCFFC, _R12)])
 
 
-def direction_routines(base: int, pitbox: int, crew: bool = True) -> dict[str, bytes]:
+def direction_routines(base: int, pitbox: int, crew: bool = True, entry: int = 0xFFFFF0, big_forest: int = 0xFFFFF0) -> dict[str, bytes]:
     """The routines at `base`, in order: "dirattr" (R0 = the quad in, its direction out, half a turn added when the direction
-    flag is set; flags clobbered), "startbit" (R0 = the race-start task: its bit 0x1e set when the flag is 0; flags
-    clobbered), "figures" (entered by `jmp` from FIGURES_SPAN: the original's two instructions, the start figures turned
+    flag is set; flags clobbered), "startbit" (R0 = the race-start task: its bit 0x1e set when the flag is 0 and the directory's
+    `entry` at `entry` serves the load record at `big_forest`, the arcade's Big Forest; R0, R1 and R8 kept; flags clobbered), "figures" (entered by `jmp` from FIGURES_SPAN: the original's two instructions, the start figures turned
     round the player when the flag is set, then `jmp FC0EEC`; R0-R3 kept, flags clobbered as 0xfc0eec's `push` ignores them),
     and Task 13's figure routines: "figmirror" (Z set when the flag is set and R25's character record +0x1ab is one of
     MIRRORED_RECORDS), "figrootx" / "figrootz" (the root offset's x / z pushed to the TGP, negated for a mirrored figure),
@@ -164,7 +167,18 @@ def direction_routines(base: int, pitbox: int, crew: bool = True) -> dict[str, b
     b = Block(base + len(out["dirattr"]))
     b.emit("cmp.b imm,abs", 0, DIRECTION_RAM)
     b.branch("bne", "done")
+    for r in ("r0", "r1", "r8"):                            # vr-complete, report 15: the crew start for the arcade's Big Forest
+        b.emit("push reg", r)                               # only. `entry` gives R8 = the load record served (R0, R1 clobbered);
+    b.emit("jsr abs", entry)                                # each other entry of the template (Alpine) starts on its grid
+    b.emit("cmp.w imm,reg", big_forest, "r8")
+    b.branch("bne", "grid")
+    for r in ("r8", "r1", "r0"):
+        b.emit("pop reg", r)
     b.raw(START_BIT_PATTERN)                                # the original's own instruction
+    b.emit("rsr")
+    b.label("grid")
+    for r in ("r8", "r1", "r0"):
+        b.emit("pop reg", r)
     b.label("done")
     b.emit("rsr")
     out["startbit"] = b.bytes()
