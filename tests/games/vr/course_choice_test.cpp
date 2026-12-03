@@ -178,7 +178,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	rec::native_stats stats;
 	if (!rec::build_native(m.program_rom(), map, &stats)) { fprintf(stderr, "cannot build native code\n"); return false; }
 	m.run_cpu = [](int cycles) { rec::run(cycles); };
-	// VR_TEST_RELODY2=1 (docs/STUDY-RELODY2.md, M12): the C++ opponent driver (parts 1 and 3) in place of the arcade code. The
+	// VR_TEST_RELODY2=1 (docs/STUDY-RELODY2.md, M12): the C++ opponent driver (parts 1, 2 and 3) in place of the arcade code. The
 	// cars after the race must be the same as without it, and the line gives how many calls the C++ code did.
 	const bool relody2 = getenv("VR_TEST_RELODY2") != nullptr;
 	if (relody2) {
@@ -721,12 +721,13 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	}
 	if (relody2) {
 		const auto counts = game::vr::opponent_routine_counts();
-		printf("%-14s %-7s %-4s: opponent driver: %llu calls in C++, %llu to the arcade code, %llu late brakes; part 3: %llu calls in C++, %llu to the arcade code\n",
+		printf("%-14s %-7s %-4s: opponent driver: %llu calls in C++, %llu to the arcade code, %llu late brakes; part 2: %llu calls in C++, %llu to the arcade code; part 3: %llu calls in C++, %llu to the arcade code\n",
 			names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", (unsigned long long)counts.cpp,
-			(unsigned long long)counts.declined, (unsigned long long)counts.late_brakes, (unsigned long long)counts.part3,
-			(unsigned long long)counts.part3_declined);
+			(unsigned long long)counts.declined, (unsigned long long)counts.late_brakes, (unsigned long long)counts.part2,
+			(unsigned long long)counts.part2_declined, (unsigned long long)counts.part3, (unsigned long long)counts.part3_declined);
 		if (!counts.cpp || counts.declined) { fprintf(stderr, "the C++ opponent driver did not do all calls\n"); ok = false; }
-		// (each call of the routine comes to part 3 one time: the map splits the routine there)
+		// (each call of the routine comes to part 2 and to part 3 one time: the map splits the routine there)
+		if (counts.part2 != counts.cpp || counts.part2_declined) { fprintf(stderr, "the C++ part 2 did not do all calls\n"); ok = false; }
 		if (counts.part3 != counts.cpp || counts.part3_declined) { fprintf(stderr, "the C++ part 3 did not do all calls\n"); ok = false; }
 		game::vr::set_opponent_routine(m, false);
 	}

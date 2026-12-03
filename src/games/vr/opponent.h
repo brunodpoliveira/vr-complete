@@ -14,18 +14,22 @@ namespace game::vr {
 //
 // The game calls the routine FEC69D one time in each frame for each car that the program drives (the other drivers, the
 // demo car of the attract mode, and the player's car while the steering fades in). The routine moves the car along its line.
-// This version has two parts in C++. Part 1: FEC69D to FEC7A6, the place of the car in its line and its pace for this frame
-// (the working performance, which goes to +48 of the car record). Part 3: FECDD1 to the return at FECEC4, the steer and the
-// move. The recompiled code does part 2 (FEC7A7 to FECDD0, the brake and pass logic) and then calls part 3 (the map splits
-// the routine at FECDD1).
+// This version has three parts in C++. Part 1: FEC69D to FEC7A6, the place of the car in its line and its pace for this
+// frame (the working performance, which goes to +48 of the car record). Part 2: FEC7B0 to FECDD0, the brake and pass logic
+// against the car in front and the car behind. Part 3: FECDD1 to the return at FECEC4, the steer and the move. The
+// recompiled code does FEC7A7 to FEC7AF between part 1 and part 2 (in a pack with the rain module, its stub), and then
+// calls part 2 (the map splits the routine at FEC7B0 and at FECDD1). Part 2 calls part 3.
 //
 // The C++ parts give the same reads, writes, registers and flags as the arcade code. Only the place of an interrupt in the
-// routine can change: an interrupt starts after a part (at FEC7A7, or in the caller), not between two of its instructions.
+// routine can change: an interrupt starts after a part (at FEC7A7, at FECDD1, or in the caller), not between two of its
+// instructions.
 
 struct opponent_counts
 {
 	uint64_t cpp = 0;        // calls that the C++ code did (part 1)
 	uint64_t declined = 0;   // calls that went to the arcade code (another machine, other bytes in the program)
+	uint64_t part2 = 0;            // calls of part 2 that the C++ code did
+	uint64_t part2_declined = 0;   // calls of part 2 that went to the arcade code
 	uint64_t part3 = 0;            // calls of part 3 that the C++ code did
 	uint64_t part3_declined = 0;   // calls of part 3 that went to the arcade code
 	uint64_t late_brakes = 0;   // calls in which a driver braked late (opponent_behaviour::late_braking)
@@ -58,8 +62,9 @@ bool opponent_routine_on(const model1 &machine);
 void set_opponent_reference(model1 &machine, bool on);
 opponent_counts opponent_routine_counts();
 void reset_opponent_routine_counts();
-// The program has the arcade bytes of part 1, of part 3 (a hash, so no byte of the program is in this source)
+// The program has the arcade bytes of part 1, of part 2, of part 3 (a hash, so no byte of the program is in this source)
 bool opponent_routine_matches(const std::vector<uint8_t> &maincpu);
+bool opponent_part2_matches(const std::vector<uint8_t> &maincpu);
 bool opponent_part3_matches(const std::vector<uint8_t> &maincpu);
 
 }
