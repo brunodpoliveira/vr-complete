@@ -10,6 +10,7 @@
 // VR_LINK_FRAMES: the race frames of the linked race (default 600).
 #include "../../../src/games/vr/controls.h"
 #include "../../../src/games/vr/gameplay.h"
+#include "../../../src/games/vr/opponent.h"
 #include "../../../src/games/vr/romset.h"
 #include "../../../src/machine/linked_pair.h"
 #include "../../../src/machine/model1_romset.h"
@@ -205,6 +206,9 @@ int main(int argc, char **argv)
 		}
 		// VR_TEST_CARS=N (docs/STUDY-MORE-CARS.md, step 2): the menu row Cars. A linked race must keep 16 cars.
 		if (const char *e = getenv("VR_TEST_CARS")) game::vr::set_car_count(*machines[p], atoi(e));
+		// VR_TEST_RELODY2=1 (docs/STUDY-RELODY2.md, the linked test): the C++ opponent driver on cabinet 1 (it drives one machine
+		// at a time). The hashes of the cars at the end must be the same as with it off.
+		if (p == 0 && getenv("VR_TEST_RELODY2")) game::vr::set_opponent_routine(*machines[p], true);
 		machines[p]->reset();
 		runtimes[p].attach(machines[p]->cpu(), "vr-pack-link");
 		rec::reset_fallbacks();
@@ -300,6 +304,17 @@ int main(int argc, char **argv)
 		if (!(got[size_t(p)] == wanted)) { printf("%s: NOT the course that must win the vote\n", who); ok = false; }
 		if (rec::fallback_count() && strict) ok = false;
 		if (replicated[p] * 2 < racing[p]) { printf("%s: the other car is at a sent place in less than half of the race frames\n", who); ok = false; }
+		{   // the cars at the end (FNV-1a over the 16 records), to compare a run with the C++ opponent driver and one without
+			uint32_t hash = 2166136261u;
+			for (uint32_t a = 0x400d00; a < 0x400d00 + 16 * 0x280; a++) hash = (hash ^ machines[size_t(p)]->read8(a)) * 16777619u;
+			printf("%s: cars at the end: %08x\n", who, hash);
+		}
+		if (getenv("VR_TEST_RELODY2") && p == 0) {
+			const auto c = game::vr::opponent_routine_counts();
+			printf("%s: C++ opponent driver: %llu calls, %llu to the arcade code, %llu linked checks, %llu linked limits\n", who,
+				(unsigned long long)c.cpp, (unsigned long long)c.declined, (unsigned long long)c.linked_checks, (unsigned long long)c.linked_limits);
+			if (!c.cpp || !c.linked_checks) ok = false;
+		}
 		if (getenv("VR_TEST_CARS")) {   // (docs/STUDY-MORE-CARS.md, step 2: a linked race keeps 16 cars)
 			const unsigned count = machines[size_t(p)]->read8(0x501114);
 			printf("%s: the race has %u cars\n", who, count);

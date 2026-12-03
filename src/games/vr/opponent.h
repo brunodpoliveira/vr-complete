@@ -33,6 +33,10 @@ struct opponent_counts
 	uint64_t defends = 0;       // calls in which a driver moved its target into the lane of the player (defend)
 	uint64_t no_lift = 0;       // calls in which a driver did not lift in the pass logic (attack)
 	uint64_t room = 0;          // calls in which a driver moved its target away from the lane of the player (give_room)
+	// The first pass against the player in a linked race (FEC924 to FEC938, the study's open test): the checks of the link
+	// mode, and the limits against a player who races (R0 = 14 hex, R1 = 5, R18 = 5.5)
+	uint64_t linked_checks = 0;
+	uint64_t linked_limits = 0;
 };
 
 // The behaviour changes of level 2 (step 6 of the study). Each one has its own switch, and each one follows the opinion of

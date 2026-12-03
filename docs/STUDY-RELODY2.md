@@ -328,6 +328,22 @@ Each key goes into settings.ini. The keys need RELODY and level 2:
 ## What comes next
 
 - Step 7: the project owner races with the changes.
-- The limits of part 2 against a linked player (FEC924 to FEC938) did not run in a test. A linked race with `relody_level = 2` must test them.
+- The limits of part 2 against a linked player (FEC924 to FEC938): tested 2026-12-02, see "The linked test" below.
 - Other files can move to the names of `car_record.h`.
 - The `split` line of the map stays in the recompiler (`rec::hints::splits`) for a later routine that needs it. No map uses it now.
+
+## The linked test (2026-12-02)
+
+The C++ code of part 2 has the limits against a player of a linked race (FEC919 to FEC938). The drive test and the lockstep test race one cabinet, so this code did not run in them. The linked test (`vr_pack_link_test`) now has the switch `VR_TEST_RELODY2=1`: the C++ driver runs on cabinet 1 (it drives one machine at a time, so cabinet 2 keeps the arcade code). At the end the test prints a hash of the 16 car records of each cabinet, and the counts of the C++ driver. Two new counts show the linked code: `linked_checks` (the check of the link mode at FEC924) and `linked_limits` (the limits at FEC92E to FEC938).
+
+Test (`/home/pc/vr-sets/tools/m12-linked.sh`, pack mc-m): a linked race of two cabinets on five entries, with the switch off and on.
+
+| Entry | Car hashes off / on (cabinet 1, cabinet 2) | Calls in C++ | Linked checks | Linked limits |
+| --- | --- | --- | --- | --- |
+| 0 | equal, equal | 12,356 | 116 | 116 |
+| 1 | equal, equal | 12,356 | 152 | 152 |
+| 2 | equal, equal | 12,356 | 69 | 0 |
+| 4 | equal, equal | 12,356 | 287 | 136 |
+| 7 | equal, equal | 12,461 | 166 | 166 |
+
+So the C++ code gives the same cars as the arcade code in a linked race too, with the linked code run. The "calls to the arcade code" of the test (about 12,370) are the calls of cabinet 2.

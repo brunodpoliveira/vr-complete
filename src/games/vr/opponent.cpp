@@ -902,10 +902,12 @@ bool pass(part_run &s, bool second)
 			s.at(0xfec919); cmp8(f, s.read8(LINK_MODE), 1);
 			s.at(0xfec921);   // ble
 			if (!le(f)) {
+				counts.linked_checks++;
 				s.at(0xfec924); R[0] = 0;
 				s.at(0xfec927); test8(f, s.read8(R[19] + car_field::LINK_RACING));
 				s.at(0xfec92b);   // be
 				if (!f.z) {
+					counts.linked_limits++;
 					s.at(0xfec92e); R[0] = 0x14;
 					s.at(0xfec935); R[1] = 5;
 					s.at(0xfec938); R[18] = 0x40b00000;
