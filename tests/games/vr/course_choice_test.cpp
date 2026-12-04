@@ -754,7 +754,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		if (autopilot) {
 			printf("%-14s %-7s %-4s: autopilot: %d laps, frames of each lap:", names[size_t(course)].c_str(), reverse ? "reverse" : "normal", rain ? "rain" : "dry", pilot.laps());
 			for (int f : pilot.lap_frames()) printf(" %d", f);
-			printf("; race frames %d, with the car stopped %d, height of the car from %.1f to %.1f (%.1f on the grid); the other drivers: %d frames stopped, %d frames in a fast turn; pit stops %d of %d\n", racing, stopped_frames, lowest_height, highest_height, start_height, rivals_stopped, rivals_spinning, pit_stops, pit_first);
+			printf("; race frames %d, with the car stopped %d, height of the car from %.1f to %.1f (%.1f on the grid); the other drivers: %d frames stopped, %d frames in a fast turn; pit stops %d of %d; hits %d\n", racing, stopped_frames, lowest_height, highest_height, start_height, rivals_stopped, rivals_spinning, pit_stops, pit_first, pilot.hits());
 		}
 	}
 	if (relody2) {

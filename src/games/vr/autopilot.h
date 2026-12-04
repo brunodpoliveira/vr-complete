@@ -42,6 +42,10 @@ public:
 		float even = 8.0f;       // more than 0: steer and measure the bends on a copy of the line with a point each `even`
 		                         // units (0 until 2026-12-04). The points of an arcade line are 3 to 8 units apart: in the
 		                         // bend at points 290 to 300 of Acropolis 3, and in points that bend looked 2.4 times gentler.
+		float cross = 0.02f;     // steer this many radians more for each unit that the car is off its place beside the line, at
+		                         // most `cross_max` (0: off, until 2026-12-04). The point ahead alone gave 0.1 radians at 5
+		                         // units off: on Bay Bridge the car swung from 5 units right to 6 left in the bend at point 290.
+		float cross_max = 0.3f;
 		// Points (x, z) that the car drives through in their order, one time, after `via_lap` laps: for a test of a pit stop
 		// (docs/ROADMAP.md, report 12). The car goes to the first point when it is nearer than `via_reach` to it, and at
 		// `via_speed` or slower until it passes the last point. Then it drives on the line again.
@@ -57,7 +61,7 @@ public:
 	// The values from the environment, for a study: VR_PILOT_GAIN, VR_PILOT_AHEAD, VR_PILOT_YAW, VR_PILOT_CAUTION,
 	// VR_PILOT_PASS, VR_PILOT_BRAKE, VR_PILOT_SIDE, VR_PILOT_JOIN, VR_PILOT_UNSTICK, VR_PILOT_DEAD, VR_PILOT_LIFT, VR_PILOT_LOOK,
 	// VR_PILOT_LOOK_MIN, VR_PILOT_LOOK_MAX, VR_PILOT_BY_DISTANCE, VR_PILOT_FOLLOW, VR_PILOT_WIDE, VR_PILOT_WIDE_SPEED, VR_PILOT_EVEN, VR_PILOT_FAR_GAIN,
-	// VR_PILOT_STEP_ASIDE
+	// VR_PILOT_STEP_ASIDE, VR_PILOT_CROSS, VR_PILOT_CROSS_MAX
 	// and VR_PILOT_DEBUG. VR_PILOT_VIA="x z x z ..." gives the points of `via`, VR_PILOT_VIA_LAP, VR_PILOT_VIA_REACH and VR_PILOT_VIA_SPEED its other values.
 	void tune_from_environment();
 	// A new race: forget the line and the laps.
@@ -67,6 +71,9 @@ public:
 	bool drive(model1 &m, int racing, int &wheel, int &gas, int &brake);
 	int laps() const { return m_laps; }
 	const std::vector<int> &lap_frames() const { return m_lap_frames; }
+	// The hits: the times that the speed fell by more than 4 in one frame (the full brake takes about 1.75 a frame), not
+	// counting the next 30 frames. A measure of the traffic rules.
+	int hits() const { return m_hits; }
 
 	autopilot() = default;
 	autopilot(const tuning &t, bool d, int period = 120) : tune(t), debug(d), debug_period(period) {}
@@ -85,6 +92,7 @@ private:
 	float aside = 0.0f;
 	int via_next = -1;     // the point of `via` that the car drives to; -1 before the first, via.size() after the last
 	std::vector<int> m_lap_frames;
+	int m_hits = 0, last_speed = -1, hit_frame = -100;
 };
 
 }

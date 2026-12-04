@@ -41,6 +41,8 @@ void autopilot::tune_from_environment()
 	if (const char *e = getenv("VR_PILOT_EVEN")) tune.even = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_FAR_GAIN")) tune.far_gain = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_STEP_ASIDE")) tune.step_aside = atoi(e);
+	if (const char *e = getenv("VR_PILOT_CROSS")) tune.cross = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_CROSS_MAX")) tune.cross_max = float(atof(e));
 	debug = getenv("VR_PILOT_DEBUG") != nullptr;
 	if (debug) debug_period = std::max(1, atoi(getenv("VR_PILOT_DEBUG")) > 1 ? atoi(getenv("VR_PILOT_DEBUG")) : 120);
 	if (const char *e = getenv("VR_PILOT_VIA")) {
@@ -219,6 +221,11 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 	float error = want - yaw;
 	while (error > 3.14159265f) error -= 6.2831853f;
 	while (error < -3.14159265f) error += 6.2831853f;
+	// With `cross`: the distance to the car's place beside the line adds to the error (not far from the line, and not on the
+	// points of `via`: there `join` and `unstick_frames` steer)
+	float steer = error;
+	if (tune.cross > 0.0f && !on_via && std::sqrt(best_d) <= tune.far)
+		steer += std::clamp(tune.cross * (offset + tune.side - mine_debug), -tune.cross_max, tune.cross_max);
 	// How much the road turns ahead: each bend gives a speed for its place, and a bend that is further away allows more
 	// speed now, because the car can still brake.
 	// With `by_distance` the bends and the braking distance count in units of road, with a step of 3 points of 8 units (the
@@ -230,6 +237,12 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		return std::atan2(a1.first - a0.first, a1.second - a0.second);
 	};
 	const int speed = m.read8(car + 0x14) | m.read8(car + 0x15) << 8;
+	if (last_speed - speed > 4 && racing - hit_frame > 30) {
+		m_hits++;
+		hit_frame = racing;
+		if (debug) fprintf(stderr, "pilot: frame %d, a hit at point %d: speed %d to %d\n", racing, best, last_speed, speed);
+	}
+	last_speed = speed;
 	float target_speed = 330.0f;
 	for (int k = step; k <= window; k += step) {
 		float bend = dir(k) - dir(k - step);
@@ -245,7 +258,7 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 	target_speed = std::min(target_speed, follow_speed);
 	if (on_via) target_speed = std::min(target_speed, tune.via_speed);
 	const float gain = std::sqrt(best_d) > tune.far ? tune.far_gain : tune.gain;
-	wheel = std::clamp(int(128.0f + gain * error * 150.0f), 40, 216);
+	wheel = std::clamp(int(128.0f + gain * steer * 150.0f), 40, 216);
 	gas = float(speed) < target_speed ? 0xff : tune.lift;
 	brake = float(speed) > target_speed + 25.0f ? 0xff : 0x30;
 	if (debug && (racing - last_report >= debug_period || (best_d > 100.0f && racing - last_report >= 15))) {
