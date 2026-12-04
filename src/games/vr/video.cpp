@@ -168,7 +168,10 @@ const video_traits VIDEO{ .smooth_frames = true,
 	.pin_hud_edges = true,
 	.partial_hud_updates = true,
 	.tile_span_clear = true,
-	.foreground_objects = { 0x1031c7 },   // the screen-space SEGA logo, also in close-up car views
+	// the screen-space SEGA logo, also in close-up car views; the needle of the rev counter (a face 0.30 in front of the
+	// camera). His report of 2026-12-04: the needle went in and out. The roof of a closed car's cockpit goes past the
+	// camera, so its nearest corner is nearer than the needle, and the roof drew over it on some frames.
+	.foreground_objects = { 0x1031c7, 0x103194 },
 	.right_edge_objects = { 0x1031c7 },
 	.edge_views = { { -232, 134, -1 }, { 149, 12, 1 } },   // position pointer; circuit map and its cars
 	.edge_viewports = { { 405, 59, 1 } },   // Live Monitor's commentator window
