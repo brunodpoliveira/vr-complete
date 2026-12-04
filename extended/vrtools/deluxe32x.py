@@ -36,6 +36,14 @@ SERIALS = {b"GM GX5001": "JAPAN", b"GM MK-84601": "USA"}   # the serial at 0x180
 # The data in them is not all the same: the USA ROM has its own road and start places on some courses.
 SHIFTS = {"USA": {"CARS": 4, "LINE_TABLES": -0x1000, "START_GRIDS": -0x8000}}
 CARS = {"FORMULA": 0x2BDAE2, "STOCK": 0x2BEA72, "PROTOTYPE": 0x2BF70C}
+# The cockpit models: what the game draws in its cockpit view, in place of the body (the hood, the dashboard, the front of
+# the roof and the inside), in the frame of the car. Each car has a block of models in the ROM (its body for another
+# driver, its wheels, its shadow, this model), which the SH2 processors copy to 0x0603C000. The car tables of the 68000
+# program (from 0x16C36) point at the models in that copy. Found 2026-12-04, after his pictures of the 32X cockpit views.
+# The models of a block have the front of the car at +z, and the large models of CARS at -z: a block is in the arcade car's
+# frame with no turn, and only a move along z. Each value: the offset of the cockpit model in the Japan ROM, its point
+# count (cockpit() checks it), and the offset of the block's body, whose front gives the move.
+COCKPITS = {"FORMULA": (0x281BA6, 68, 0x280000), "STOCK": (0x285524, 77, 0x283D96), "PROTOTYPE": (0x288738, 43, 0x286EE2)}
 PALETTE = 0x3A020                   # the first palette table: the cars' red and white colours
 EDGE = {4: (3, 2), 2: (0, 3), 6: (2, 1)}   # the corners of the face before that a linked face starts from
 END_WORD = 0x0C00
@@ -212,6 +220,32 @@ def car(data: bytes, name: str) -> Car:
         return WorldQuad(tuple(p), colours[entry])
     usable = [k for k, (corners, _) in enumerate(faces) if len(set(corners)) >= 3]
     return Car(body=[quad(k) for k in usable if k not in wheel_faces], whole=[quad(k) for k in usable], wheels=tuple(wheels))
+
+
+def cockpit(data: bytes, name: str) -> list[WorldQuad] | None:
+    """The cockpit model of the car `name` (a key of COCKPITS) in the arcade car's frame, as car() gives the body. None when
+    the ROM has no such model at that place (a version that is not the Japan ROM)."""
+    base, count, block = COCKPITS[name]
+    try:
+        points, records = _records(data, base)
+        block_points, _ = _records(data, block)
+    except DeluxeError:
+        return None
+    if len(points) != count:
+        return None
+    colours = palette(data)
+    front = max(p[2] for q in car(data, name).whole for p in q.p)
+    move = front - max(z for _, _, z in block_points) * UNIT
+    at = [(x * UNIT, y * UNIT, z * UNIT + move) for x, y, z in points]
+    quads = []
+    for corners, entry in _faces(records):
+        if len(set(corners)) < 3:
+            continue
+        p = [at[v] for v in corners]
+        if len(p) == 3:
+            p.append(p[2])
+        quads.append(WorldQuad(tuple(p), colours[entry]))
+    return quads
 
 
 # ---- a course as a source for the PS2 course path (docs/ROADMAP.md, M13 step 5) -----------------------------------------

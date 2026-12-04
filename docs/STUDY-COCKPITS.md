@@ -120,6 +120,8 @@ How the study found the tables: a search of the program for 6-row tables whose f
 
 ### What the 32X ROM gives
 
+Correction of 2026-12-04: the ROM has a cockpit model for each car. See "The 32X cockpit models" below. The first search, as written on 2026-12-03:
+
 The ROM has no cockpit model. A search of the whole ROM for models in the car format found the three cars, the pit crew figures (82 or 94 points, before the cars) and the pieces of the courses. No model near the cars has the size of a dashboard. The public disassembly has a cockpit camera mode (0x80AE in the USA ROM), but its notes are not reliable, and the study did not find an eye place for each car in it. So the 32X cars get a cockpit from the body.
 
 ### What the builder does (`extended/vrtools/arcade/cardir.py`)
@@ -162,3 +164,38 @@ His order: "do the crash test next". The tool is `/home/pc/vr-sets/tools/crash-d
 The correction is in `src/games/vr/gameplay.cpp` (`camera_inside_model`). In the cockpit view, the program does not draw the body of the player while the camera is inside the box of the body. It also hides the wheel objects of the car on that frame and the next. The box comes from the vertices of the model. The camera position comes from the object matrix of the renderer.
 
 Pictures after the correction: the CLASSIC shows the road and the arcade steering wheel from race frame 1110 to 1130, and its cockpit at 1140. The COUPE shows the road from 1120 to 1140, with no wheels in the air.
+
+## His reports in the wide view (2026-12-04)
+
+He played pack 21 at 16:9 and sent three pictures. The test driver makes the same pictures with `VR_SHOT_ASPECT=1.7778`. Before each fix, wide drives on a copy of his pack showed each fault. The tool is `/home/pc/vr-sets/tools/cockpits3-repro.sh`.
+
+| Report | What the pictures and the data show | Fix |
+| --- | --- | --- |
+| The Prototype 32X shows the road on both sides | The dark panel went 0.45 to each side. A 16:9 picture shows more to the sides than 4:3, so the road showed beside the panel. | The 32X cars now use the cockpit models of the ROM (below). The panel of the cockpit from the body goes `DASHBOARD_HALF` (1.5) to each side of the eye, for a ROM with no cockpit model. |
+| The GTP shows the road at the bottom of the cockpit | Rays through the grey points of the picture hit no face of the cockpit model. The model has no floor between the side pods and the dashboard. | `SATURN_FOOTWELL`: a dark wall across the car, 0.85 in front of the eye, from 0.05 up to 0.45 below the eye. All faces of the cockpit are nearer, so they draw over it. |
+| The PS2 Prototype roof gives too little view | Its eye was 0.08 up, at the height of the front edge of the canopy. The roof came down to the horizon. | `CAMERA_MOVE` of the Prototype: 0.0 up, 0.30 back. The roof covers the top quarter of the picture. |
+| The needle goes in and out | `M1_PICK` on a needle pixel: the needle of the rev counter is object 103194, a face 0.30 in front of the camera. The roof faces go past the camera, so their nearest corner is nearer (-0.40), and they drew over the needle on some frames. The needle went away for the GTP, the Stock and the Prototype 32X, and it never showed for the PS2 Prototype. | `src/games/vr/video.cpp`: the needle is a foreground object, as the SEGA logo. A foreground object draws after all other faces. |
+
+The preview tools take a picture width: `PW=683` gives a 16:9 picture of 384 lines.
+
+### The 32X cockpit models (2026-12-04)
+
+His message with two pictures of the 32X game: "the 32x stock and prototype DO HAVE cockpit views". The first search looked for models near the cars with the size of a dashboard, and so it did not find them. The cockpit models are whole front parts of the cars.
+
+How the game finds them:
+
+- In the cockpit view the SH2 processors draw the record of the player's car with the flag 2, relative to the camera, with two wheel records and one more record that turns with the steering (the routine at 06001C96, as the public 32X renderer project `VirtuaRacingDeluxeEnhanced` reads it).
+- Each car has a block of models in the ROM: its body for the other drivers, its wheels, its shadow and its cockpit model. The SH2 processors copy a block to 0x0603C000.
+- The car tables of the 68000 program (from 0x16C36) point at the models in that copy. The wheel models confirm the place: 0x0603D450 is the Formula wheel at ROM 0x281450, and 0x0603D214 is the Stock car wheel at ROM 0x284FAA.
+- The model after the shadow in each table is the cockpit model: 0x281BA6 (Formula, 68 points), 0x285524 (Stock car, 77 points) and 0x288738 (Prototype, 43 points). The steering wheel with the arms is 0x28211A.
+
+The models of a block have the front of the car at +z. The large bodies of `deluxe32x.CARS` have it at -z. So a block is in the frame of the arcade car with no turn, and a move along z: the front of the block body goes to the front of the large body. `deluxe32x.cockpit` reads a cockpit model, and it checks the point count. A ROM with another count keeps the cockpit from the body.
+
+The eye (`DELUXE_EYES`, in the frame of the body before the move of `deluxe_car`) makes the picture of the arcade camera look as his pictures. The tool is `/home/pc/vr-sets/tools/cockpit3/fit32x.py`. The HUD covers the top 50 lines of the picture with black. With the Stock eye at 0.90, the roof was under that band, so the eye went up to 0.95.
+
+| Car | Eye (y, z) | His picture | The picture of the arcade camera |
+| --- | --- | --- | --- |
+| STOCK | 0.95, 0.0 | A dark roof band at the top, the hood in the middle, a large grey dashboard | A dark roof band below the black band of the HUD, the hood at the middle |
+| PROTOTYPE 32X | 0.70, 0.60 | No roof, the hood edges at the sides, a grey dashboard | The same |
+
+The 32X camera is on the centre line, and its steering wheel is at the right. The arcade steering wheel and hands stay in the middle, as for the other cars.

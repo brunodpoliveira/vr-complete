@@ -187,7 +187,9 @@ def ps2_steering_wheel(disc, car: int) -> tuple[float, float, float]:
 # of that day: the sky showed above the Prototype's roof, and the roof had no pillars. The top of its canopy is dark like its
 # glass, so the roof takes the dark faces too. The canopy has no frame between the windshield and the side windows: for
 # PILLAR_CARS, a strip of PILLAR_WIDTH runs along each edge where the two meet and that reaches the eye line (the A-pillars).
-CAMERA_MOVE = {"PROTOTYPE": (0.08, 0.30), "COUPE": (0.0, 0.25), "CLASSIC": (0.0, 0.20)}
+# His report of 2026-12-04: the Prototype's roof came down to the horizon, too little view. Its eye was 0.08 up, at the
+# height of the canopy's front edge. At the F-1's height the roof covers the top quarter of the picture, and the road shows.
+CAMERA_MOVE = {"PROTOTYPE": (0.0, 0.30), "COUPE": (0.0, 0.25), "CLASSIC": (0.0, 0.20)}
 CLOSED_CARS = ("PROTOTYPE", "COUPE", "CLASSIC")
 ROOF_RGB = (0, 0, 0)                # (black: his word of 2026-12-03, the first grey looked out of place)
 GLASS_MAX = 25                      # a body face whose colour channels are all at most this is glass (the windows are black)
@@ -578,7 +580,11 @@ def deluxe_car(deluxe: bytes, key: str, name: str, origin: str):
     moved = lambda quads: [WorldQuad(tuple((p[0], p[1], p[2] + shift) for p in q.p), q.rgb) for q in quads]
     places = tuple((-w.inner if w.left else w.inner, w.radius, w.z + shift) for w in stock.wheels)
     sizes = ((front.radius, front.width), (rear.radius, rear.width))
-    return (name, origin, (lambda: moved(stock.body)), (lambda: (places, sizes)), (lambda: (moved(stock.whole), None)), None)
+    cockpit, own = deluxe32x.cockpit(deluxe, key), None
+    if cockpit is not None and name in DELUXE_EYES:
+        y, z = DELUXE_EYES[name]
+        own = lambda: (moved(cockpit), y - ARCADE_EYE[0], z + shift - ARCADE_EYE[1])
+    return (name, origin, (lambda: moved(stock.body)), (lambda: (places, sizes)), (lambda: (moved(stock.whole), None)), own)
 
 
 # The cockpits of the Saturn and the 32X cars (docs/STUDY-COCKPITS.md, part 2). D has the meaning of part 1: the move of the
@@ -588,8 +594,10 @@ def deluxe_car(deluxe: bytes, key: str, name: str, origin: str):
 #   sees them), and the Saturn program has the eye (SATURN_EYES) and the steering wheel place (SATURN_STEERING_WHEELS) of
 #   each car, rows as SATURN_WHEELS. The steering wheel of the Coupe and of the GTP is to one side: the builder moves the
 #   model by that x, as for the PS2 Coupe, so that the camera on the centre line is at the seat.
-# - The 32X ROM has no cockpit model. The cockpit of a 32X car comes from its body: the hood, the roof and the pillars, and a
-#   dark dashboard panel in front of the steering wheel. The eye is a seat place that the study chose from the body (DELUXE_SEATS).
+# - The 32X ROM has a cockpit model for each car (deluxe32x.COCKPITS, found 2026-12-04 after his pictures of the 32X game):
+#   the hood, the dashboard and the front of the roof. The eye (DELUXE_EYES) makes the picture of the arcade camera look as
+#   his pictures of the 32X cockpit views. Part 2 first made a cockpit from the body: the hood, the roof and the pillars, and a
+#   dark dashboard panel (deluxe_cockpit, DELUXE_SEATS). It stays for a ROM with no cockpit model at the Japan ROM's place.
 # - A closed car gets the roof and the pillars of its body in black, as seen from inside (roof_from_body: black, as the
 #   project owner said for the PS2 roofs). The glass of a body is a dark face: it is not used, so the driver sees through it.
 #   The camera of a closed Saturn car moves back by SATURN_CAMERA_BACK (with the arcade's steering wheel), as for the closed
@@ -620,26 +628,39 @@ SATURN_WHEEL_MODELS = {"GO KART": (76, 77)}     # the models at the left (x < 0)
 # The canopy of the GTP is narrow (0.28 wide at its roof): its camera stays on the centre line, as the Saturn's own, and its
 # model does not move to the side. (At the seat, 0.13 to the right, the camera was at the edge of the canopy: his report.)
 SATURN_ON_CENTRE = ("GTP",)
+# His report of 2026-12-04: the GTP showed the road at the bottom of its cockpit. Its cockpit model has no floor between
+# the side pods and the dashboard. For these cars a dark wall stands across the car, FOOTWELL_AHEAD in front of the eye, from
+# FOOTWELL_LOW up to FOOTWELL_TOP below the eye. All faces of the cockpit are nearer, so they draw over it.
+SATURN_FOOTWELL = ("GTP",)
+FOOTWELL_AHEAD, FOOTWELL_LOW, FOOTWELL_TOP = 0.85, 0.05, 0.45
 ROOF_LINE = 0.05                    # a roof face has each corner above the eye less this (the PS2 roofs' rule)
 GLASS = 100                         # a body face whose largest colour channel is below this is glass (the cars' windows)
 DASHBOARD_RGB = (26, 26, 30)
-# The 32X cars: the eye (y, z), the foot of the windscreen at the middle (y, z), and the dashboard's half width, in the arcade
+# The 32X cars: the eye (y, z) and the foot of the windscreen at the middle (y, z), in the arcade
 # car's frame after deluxe_car's shift. From the body (the study): the Stock car's roof is 1.03 high from z -0.8 to 0.1, its
 # windscreen goes down to 0.67 at z 0.74. The Prototype's canopy is 0.86 high from z -0.2 to 0.2, its windscreen goes down
 # to 0.57 at z 1.10. The eyes are high and near the windscreen, so that the hood and the dashboard are low in the picture
 # (his request of 2026-12-03: more road). Each 0.1 to the front or up shows more road. Above these eyes the roof comes
 # down into the picture: the Prototype's canopy is 0.84 high at its eye.
 DASHBOARD_TOP = 0.10               # the top of the 32X dashboard panel above the arcade steering wheel (moved by D)
+# The panel goes this far to each side of the eye. His report of 2026-12-04: in a 16:9 picture the road showed beside the
+# Prototype's panel (0.45 to each side). At 1.5 the panel fills the picture's width for any screen shape.
+DASHBOARD_HALF = 1.5
 # The Prototype's canopy roof has no pillar faces: a strip as the Saturn cars' (SATURN_PILLARS), from the back of the roof
 # along its edge and then down the edge of the windscreen and the front side glass (his requests of 2026-12-03). The
 # Stock car's body has its own pillar faces.
 DELUXE_PILLARS = {"PROTOTYPE 32X": (((0.28, 0.87, -0.14), (0.29, 0.82, 0.61), (0.24, 0.57, 1.10)), (0.05, -0.04, 0.0))}
-DELUXE_SEATS = {"STOCK": ((0.96, -0.40), (0.67, 0.74), 0.95), "PROTOTYPE 32X": ((0.78, 0.25), (0.57, 1.10), 0.45)}
+DELUXE_SEATS = {"STOCK": ((0.96, -0.40), (0.67, 0.74)), "PROTOTYPE 32X": ((0.78, 0.25), (0.57, 1.10))}
 # The Stock car is 1.4 wide at its windscreen: from the centre line its pillars are at the corners of the picture or out of
 # it (his report of 2026-12-03: no pillar at all). So its seat is at the left, as in a stock car, and its cockpit moves to
 # the right by this (as the Saturn Coupe's by its steering wheel). The left pillar then goes from the roof to the hood in
 # the picture. The ROM gives no seat place: the value is a choice.
 DELUXE_SEAT_X = {"STOCK": -0.30}
+# The eye (y, z) in the cockpit model of the ROM, in the car's frame before deluxe_car's move along z. Chosen so that the
+# arcade camera's picture matches his pictures of the 32X game: below the black band of the HUD, the Stock car's roof shows
+# as a dark band (at 0.90 the band was under the HUD) and its hood is at the middle; the Prototype shows no roof, the grey dashboard and the edges of its hood. Both are on the centre line, as the
+# 32X camera (its steering wheel is at the right, but the arcade's steering wheel and hands stay in the middle).
+DELUXE_EYES = {"STOCK": (0.95, 0.0), "PROTOTYPE 32X": (0.70, 0.60)}
 
 
 def roof_from_body(quads: list[WorldQuad], eye_y: float, eye_z: float) -> list[WorldQuad]:
@@ -672,6 +693,11 @@ def saturn_cockpit(disc, file: str, row: int) -> tuple[list[WorldQuad], float, f
         body = [WorldQuad(tuple((p[0] - wx, p[1], p[2]) for p in q.p), q.rgb) for q in saturn_car_quads(disc, file, row)]
         quads += roof_from_body(body, ARCADE_EYE[0] + dy, ARCADE_EYE[1] + dz)
         quads += pillar_strips(SATURN_PILLARS[name], body, wx)
+    if name in SATURN_FOOTWELL:
+        y, z = ARCADE_EYE[0] + dy, ARCADE_EYE[1] + dz + FOOTWELL_AHEAD
+        h = DASHBOARD_HALF
+        quads.append(WorldQuad(((-h, y - FOOTWELL_TOP, z), (h, y - FOOTWELL_TOP, z), (h, FOOTWELL_LOW, z), (-h, FOOTWELL_LOW, z)),
+                               DASHBOARD_RGB))
     if name in SATURN_WHEEL_MODELS:
         x, y, z = place(SATURN_COCKPIT_WHEELS)
         for side, model in zip((1.0, -1.0), SATURN_WHEEL_MODELS[name]):
@@ -705,14 +731,14 @@ def deluxe_cockpit(body: list[WorldQuad], name: str) -> tuple[list[WorldQuad], f
     pillars, and a dark dashboard panel in front of the steering wheel, from its back face to the foot of the windscreen,
     all moved along x so that the seat of DELUXE_SEAT_X is on the centre line. And D (y, z): the eye of DELUXE_SEATS less
     the arcade's."""
-    (eye_y, eye_z), (foot_y, foot_z), half = DELUXE_SEATS[name]
+    (eye_y, eye_z), (foot_y, foot_z) = DELUXE_SEATS[name]
     seat = DELUXE_SEAT_X.get(name, 0.0)
     body = [WorldQuad(tuple((p[0] - seat, p[1], p[2]) for p in q.p), q.rgb) for q in body]
     dy, dz = eye_y - ARCADE_EYE[0], eye_z - ARCADE_EYE[1]
     wheel_y, wheel_z = ARCADE_STEERING_WHEEL[0] + dy, ARCADE_STEERING_WHEEL[1] + dz
     dash_z, dash_top = wheel_z + 0.09, wheel_y + DASHBOARD_TOP     # (the arcade's needle is 0.05 in front of the steering wheel)
     hood = [q for q in body if all(p[1] <= eye_y - 0.1 and p[2] >= dash_z for p in q.p)]
-    left, right = -half - seat, half - seat
+    left, right = -DASHBOARD_HALF, DASHBOARD_HALF
     panel = [WorldQuad(((left, dash_top, dash_z), (right, dash_top, dash_z), (right, wheel_y - 0.3, dash_z),
                         (left, wheel_y - 0.3, dash_z)), DASHBOARD_RGB),
              WorldQuad(((left, foot_y, foot_z), (right, foot_y, foot_z), (right, dash_top, dash_z), (left, dash_top, dash_z)),
@@ -722,9 +748,9 @@ def deluxe_cockpit(body: list[WorldQuad], name: str) -> tuple[list[WorldQuad], f
 
 
 def with_deluxe_cockpit(source: tuple) -> tuple:
-    """A source of deluxe_car with its own cockpit (deluxe_cockpit)."""
-    name, origin, faces_of, places_of, rival_of, _ = source
-    return (name, origin, faces_of, places_of, rival_of, (lambda: deluxe_cockpit(faces_of(), name)))
+    """A source of deluxe_car with its own cockpit: the cockpit model of the ROM, else one from the body (deluxe_cockpit)."""
+    name, origin, faces_of, places_of, rival_of, own = source
+    return (name, origin, faces_of, places_of, rival_of, own or (lambda: deluxe_cockpit(faces_of(), name)))
 
 
 def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | None = None) -> tuple[RomSet, list[str]]:
