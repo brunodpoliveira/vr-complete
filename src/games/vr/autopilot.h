@@ -31,6 +31,7 @@ public:
 		float look = 0.2f;       // more than 0: steer at a point this many units of road ahead for each unit of speed
 		                         // (0: steer at the point `ahead` points on, the rule before 2026-12-03)
 		float look_min = 24.0f, look_max = 64.0f;
+		float follow = 16.0f;    // keep to the speed of a slower car in the way, this many units (+ 0.05 a unit of speed) ahead (0: off)
 		// Points (x, z) that the car drives through in their order, one time, after `via_lap` laps: for a test of a pit stop
 		// (docs/ROADMAP.md, report 12). The car goes to the first point when it is nearer than `via_reach` to it, and at
 		// `via_speed` or slower until it passes the last point. Then it drives on the line again.
@@ -45,7 +46,7 @@ public:
 
 	// The values from the environment, for a study: VR_PILOT_GAIN, VR_PILOT_AHEAD, VR_PILOT_YAW, VR_PILOT_CAUTION,
 	// VR_PILOT_PASS, VR_PILOT_BRAKE, VR_PILOT_SIDE, VR_PILOT_JOIN, VR_PILOT_UNSTICK, VR_PILOT_DEAD, VR_PILOT_LIFT, VR_PILOT_LOOK,
-	// VR_PILOT_LOOK_MIN, VR_PILOT_LOOK_MAX, VR_PILOT_BY_DISTANCE and VR_PILOT_DEBUG. VR_PILOT_VIA="x z x z ..." gives the
+	// VR_PILOT_LOOK_MIN, VR_PILOT_LOOK_MAX, VR_PILOT_BY_DISTANCE, VR_PILOT_FOLLOW and VR_PILOT_DEBUG. VR_PILOT_VIA="x z x z ..." gives the
 	// points of `via`, VR_PILOT_VIA_LAP, VR_PILOT_VIA_REACH and VR_PILOT_VIA_SPEED its other values.
 	void tune_from_environment();
 	// A new race: forget the line and the laps.

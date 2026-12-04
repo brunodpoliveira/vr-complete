@@ -35,6 +35,7 @@ void autopilot::tune_from_environment()
 	if (const char *e = getenv("VR_PILOT_LOOK_MAX")) tune.look_max = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_LIFT")) tune.lift = atoi(e);
 	if (const char *e = getenv("VR_PILOT_BY_DISTANCE")) tune.by_distance = atoi(e) != 0;
+	if (const char *e = getenv("VR_PILOT_FOLLOW")) tune.follow = float(atof(e));
 	debug = getenv("VR_PILOT_DEBUG") != nullptr;
 	if (debug) debug_period = std::max(1, atoi(getenv("VR_PILOT_DEBUG")) > 1 ? atoi(getenv("VR_PILOT_DEBUG")) : 120);
 	if (const char *e = getenv("VR_PILOT_VIA")) {
@@ -103,6 +104,9 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		while (along < tune.join * std::sqrt(best_d) && ahead < n / 4) along += step(ahead++);
 	}
 	auto target = line[size_t((best + ahead) % n)];
+	float near_d = 1e9f, near_ahead = 0.0f, near_lateral = 0.0f;   // the nearest other car, for the debug line
+	int near_speed = 0;
+	float follow_speed = 1e9f;                                     // see `follow`
 	// The other cars follow the same line. When a slower car is near ahead, the target moves to the side that is free.
 	{
 		const auto &here = line[size_t(best)], &next = line[size_t((best + 2) % n)];
@@ -114,8 +118,13 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 			const float ox = read_float(m, other + 0x1e) - x, oz = read_float(m, other + 0x26) - z;
 			const float ahead = ox * fx + oz * fz, lateral = ox * fz - oz * fx;
 			const int other_speed = m.read8(other + 0x14) | m.read8(other + 0x15) << 8;
+			if (std::hypot(ox, oz) < near_d) near_d = std::hypot(ox, oz), near_ahead = ahead, near_lateral = lateral, near_speed = other_speed;
 			if (ahead > -3.0f && ahead < 12.0f + float(speed_now) * 0.12f && std::fabs(lateral) < 3.0f && other_speed < speed_now + 10)
 				side = lateral >= 0.0f ? -1.0f : 1.0f;
+			// With `follow`: a slower car close ahead and in the car's way. The move to the side takes about 30 frames, so
+			// before it is done the car keeps to the speed of the other car (on Highland it hit them and lost up to 300 frames)
+			if (tune.follow > 0.0f && ahead > 0.0f && ahead < tune.follow + float(speed_now) * 0.05f && std::fabs(lateral) < 3.5f)
+				follow_speed = std::min(follow_speed, float(other_speed));
 		}
 		offset += std::clamp(side * tune.pass - offset, -0.12f, 0.12f);
 		target.first += fz * (offset + tune.side);
@@ -190,14 +199,16 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		target_speed = std::min(target_speed, allowed + float(k) * scale * tune.brake);
 	}
 	if (std::fabs(error) > 0.35f) target_speed = std::min(target_speed, 110.0f);
+	target_speed = std::min(target_speed, follow_speed);
 	if (on_via) target_speed = std::min(target_speed, tune.via_speed);
 	wheel = std::clamp(int(128.0f + tune.gain * error * 150.0f), 40, 216);
 	gas = float(speed) < target_speed ? 0xff : tune.lift;
 	brake = float(speed) > target_speed + 25.0f ? 0xff : 0x30;
 	if (debug && (racing - last_report >= debug_period || (best_d > 100.0f && racing - last_report >= 15))) {
 		last_report = racing;
-		fprintf(stderr, "pilot: off %.0f frame %d point %d of %d pos (%.1f, %.1f) yaw %.2f want %.2f error %.2f speed %d target %.0f wheel %d gas %d brake %d laps %d\n",
-			std::sqrt(best_d), racing, best, n, x, z, yaw, want, error, speed, target_speed, wheel, gas, brake, m_laps);
+		fprintf(stderr, "pilot: off %.0f frame %d point %d of %d pos (%.1f, %.1f) yaw %.2f want %.2f error %.2f speed %d target %.0f wheel %d gas %d brake %d laps %d car %.0f %.0f %d\n",
+			std::sqrt(best_d), racing, best, n, x, z, yaw, want, error, speed, target_speed, wheel, gas, brake, m_laps, near_ahead,
+			near_lateral, near_speed);
 	}
 	return true;
 }
