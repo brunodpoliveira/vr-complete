@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -357,25 +357,82 @@ def divider_ends(walls: Walls, secs: list[Section], step: float = 0.5) -> None:
             a.divider_end = min((f for f, h in zip(fs, has) if h), default=1.0)
 
 
-def build_lap(ground: Ground, walls: Walls, racing_line: np.ndarray, spacing: float = SECTION_SPACING) -> tuple[Lap, list[Section]]:
+def centred_on(s: Section, p) -> Section:
+    """The section `s` measured from the point `p` on its own lateral (the same band, the same walls): its centre is `p`."""
+    r = (s.dirn[1], -s.dirn[0])
+    off = (s.centre[0] - p[0]) * r[0] + (s.centre[1] - p[1]) * r[1]
+    return replace(s, centre=(float(p[0]), float(p[1])), left=s.left + off, right=s.right + off,
+                   ground_left=s.ground_left + off, ground_right=s.ground_right + off,
+                   wall_left=None if s.wall_left is None else s.wall_left + off,
+                   wall_right=None if s.wall_right is None else s.wall_right + off,
+                   kerb_left=s.kerb_left + off, kerb_right=s.kerb_right + off,
+                   divider=None if s.divider is None else (s.divider[0] + off, s.divider[1] + off))
+
+
+def sloped(h: float | None, h0: float | None) -> float | None:
+    """The height to scan the next section at: the last height `h`, plus the change from the one before (`h0`). On a steep
+    road the last height alone can be more than `Ground.probe`'s max_dy from the road ahead. Then the scan finds only the
+    part of the band that is near that height. On the descent of Sand Park near (440, 285) the road falls about 6 units in
+    each 8-unit section, and the scan found a band 14 units wide, 11 units to the left of the racing line (30 units wide)."""
+    return h if h is None or h0 is None else 2 * h - h0
+
+
+STEADY_ROOM = 8.0                   # `steady`: the room that the centre keeps inside each edge of the band (the AI lines reach 8)
+STEADY_PASSES = 2                   # ... measured this many times, each from the centre that the pass before gave
+
+
+def build_lap(ground: Ground, walls: Walls, racing_line: np.ndarray, spacing: float = SECTION_SPACING,
+              steady: bool = False) -> tuple[Lap, list[Section]]:
     """The lap from the racing line (x, z, arcade frame): densified and smoothed, the tarmac band scanned across it every 5 units,
-    the band's middle smoothed and scanned again every `spacing` units. One Lap "slice" per section, in lap order from the start."""
+    the band's middle smoothed and scanned again every `spacing` units. One Lap "slice" per section, in lap order from the start.
+    With `steady` (vr-complete, a 32X course: the line is the racing line of the game) the centre is the racing line where it has
+    STEADY_ROOM inside each edge of the band, else the nearest place that has it, else (a band narrower than 2 * STEADY_ROOM)
+    the band's middle; smoothed as the middle is, and the sections are measured from there (`centred_on`). The middle itself is
+    not a line to drive where the band changes its width fast: on Highland it moved 22 units across the S-bend after the
+    start, and the line turned 66 degrees at one point there. The racing line itself is not either: on Sand Park (points 299 to
+    305) it runs on the edge of the band, and two drivers whose line was beside it stayed there for the whole race."""
     line = smooth_closed(resample_closed(np.asarray(racing_line, float), 1.0), 21)
     pts = resample_closed(line, 5.0)
-    centres, h = [], None
-    for p, d in zip(pts, tangents(pts)):
-        s = scan(ground, None, p, d, h)
-        if s is not None:
-            h = s.height
-        centres.append(s.centre if s is not None else tuple(p))
-    c = resample_closed(smooth_closed(np.array(centres), 7), spacing)
-    secs, h = [], None
+    if steady:
+        c = pts
+        for _ in range(STEADY_PASSES):       # (a point off the tarmac has no band: its distance comes from its neighbours, and
+            offsets, h, h0 = [], None, None  # the next pass scans from there)
+            for p, d in zip(c, tangents(c)):
+                s = scan(ground, walls, p, d, sloped(h, h0))     # (with the walls, as the sections: a wall can cut the band)
+                if s is None:
+                    offsets.append(np.nan)
+                    continue
+                h, h0 = s.height, h
+                middle = (s.centre[0] - p[0]) * d[1] - (s.centre[1] - p[1]) * d[0]      # (on the lateral r = (d[1], -d[0]))
+                lo, hi = middle + s.left + STEADY_ROOM, middle + s.right - STEADY_ROOM  # where the centre has its room
+                offsets.append(middle if lo > hi else min(hi, max(lo, 0.0)))
+            o = np.array(offsets)
+            known = np.flatnonzero(~np.isnan(o))
+            if len(known):
+                n = len(o)
+                o = np.interp(np.arange(n), np.concatenate([known - n, known, known + n]), np.tile(o[known], 3))
+            else:
+                o = np.zeros(len(o))
+            r = np.stack([tangents(c)[:, 1], -tangents(c)[:, 0]], 1)
+            c = smooth_closed(c + o[:, None] * r, 7)
+        c = resample_closed(c, spacing)
+    else:
+        centres, h = [], None
+        for p, d in zip(pts, tangents(pts)):
+            s = scan(ground, None, p, d, h)
+            if s is not None:
+                h = s.height
+            centres.append(s.centre if s is not None else tuple(p))
+        c = resample_closed(smooth_closed(np.array(centres), 7), spacing)
+    secs, h, h0 = [], None, None
     for p, d in zip(c, tangents(c)):
-        s = scan(ground, walls, p, d, h)
+        s = scan(ground, walls, p, d, sloped(h, h0) if steady else h)
         if s is None:
             hh = h if h is not None else 0.0
             s = Section((float(p[0]), float(p[1])), (float(d[0]), float(d[1])), hh, -6.0, 6.0, hh, hh, -6.0, 6.0, None, None, -6.0, 6.0)
-        h = s.height
+        elif steady:
+            s = centred_on(s, p)
+        h, h0 = s.height, h
         secs.append(s)
     if walls is not None:
         divider_ends(walls, secs)
@@ -537,9 +594,10 @@ AI_REACH = 8.0                      # lines at +-8 ran on the band's edge and a 
 AI_SCALE_MIN = 0.3
 WALL_CLEAR = 3.0                    # a wall within this of the outermost plain line pulls that side's lines in (AI_MARGIN from it)
 AI_SMOOTH = 3                       # centreline points each side over which the narrowest scale holds
+AI_TAPER = 0.1                      # `taper`: the most that a scale changes from one centreline point to the next
 
 
-def lane_scales(secs: list[Section], pts, side: int = 1, walls: Walls | None = None) -> list[tuple]:
+def lane_scales(secs: list[Section], pts, side: int = 1, walls: Walls | None = None, taper: bool = False) -> list[tuple]:
     """Per centreline point, (left, right) scales of the AI lines' offsets (`road.road_tables`' `lanes`): the band's half width on
     that side (out to the kerbs) less AI_MARGIN, over the lines' reach, at most 1, at least AI_SCALE_MIN, the narrowest within
     AI_SMOOTH points either side (no line steps sideways at a pinch). Where a divider stands in the road (`Section.divider`),
@@ -547,7 +605,9 @@ def lane_scales(secs: list[Section], pts, side: int = 1, walls: Walls | None = N
     lines' reach inside that carriageway AI_MARGIN from the divider and from the edge, reached over DIVIDER_RAMP points before and
     left over as many after (`divider_lanes`). With `walls`, a wall standing at the road's height inside the band or at its edge
     (a post on the kerb: Beltway's at road points 104-107, 134, 214, 233, 240, 263, 313) bounds that side like the kerb, AI_MARGIN
-    from it, measured across the line at each point and halfway to the next (`_wall_reach`)."""
+    from it, measured across the line at each point and halfway to the next (`_wall_reach`). With `taper` (vr-complete, a 32X
+    course) a scale changes by at most AI_TAPER from one point to the next: a wide stretch of about 2 * AI_SMOOTH + 1 points left
+    one point wide by the smoothing moved the lines 6 units out and back at one point (Highland, point 176)."""
     cs = np.array([s.centre for s in secs])
     raw, reaches, at = [], [], []
     n = len(pts)
@@ -556,7 +616,12 @@ def lane_scales(secs: list[Section], pts, side: int = 1, walls: Walls | None = N
         at.append(s)
         reaches.append([abs(s.kerb_left), abs(s.kerb_right)])
         raw.append([min(1.0, max(AI_SCALE_MIN, (e - AI_MARGIN) / AI_REACH)) for e in reaches[-1]])
-    smooth = lambda r: [tuple(min(r[(k + j) % n][i] for j in range(-AI_SMOOTH, AI_SMOOTH + 1)) for i in (0, 1)) for k in range(n)]
+    def smooth(r):
+        out = [tuple(min(r[(k + j) % n][i] for j in range(-AI_SMOOTH, AI_SMOOTH + 1)) for i in (0, 1)) for k in range(n)]
+        if not taper:
+            return out
+        reach = int(math.ceil(1.0 / AI_TAPER))
+        return [tuple(min(out[(k + j) % n][i] + AI_TAPER * abs(j) for j in range(-reach, reach + 1)) for i in (0, 1)) for k in range(n)]
     lanes = smooth(raw)
     if walls is not None:                                # a wall the lines would pass within WALL_CLEAR of bounds that side
         for k in range(n):
@@ -1540,7 +1605,7 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
     has_fork = any(k.startswith("FORK") for k in course.paths)
     if has_fork:                              # vr-complete (report 24): the road of the course stops at the road of a fork, and
         ground = ground.view(ROAD_KINDS, GROUND_KINDS)      # its verge stops at each road
-    lap, secs = build_lap(ground, walls, frame.pts(course.paths["NORMAL"])[:, [0, 2]])
+    lap, secs = build_lap(ground, walls, frame.pts(course.paths["NORMAL"])[:, [0, 2]], steady=getattr(course, "steady_middle", False))
     if has_fork:
         open_to_road(secs)
     pts = centreline(lap)
@@ -1561,4 +1626,4 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
            **{f"scenery_{k}": v for k, v in srep.items()}}
     return Ps2Conversion(course.name, frame, lap, secs, pts, col, cells, attitude(lap, secs, pts), height_fn(secs), quads,
                          gate_points(course, frame, pts), tunnel_stretches(course, frame, pts), rep,
-                         lane_scales(secs, pts, _racing_side(course, frame, secs), walls), lane, pit_quad, fork)
+                         lane_scales(secs, pts, _racing_side(course, frame, secs), walls, taper=getattr(course, "steady_middle", False)), lane, pit_quad, fork)

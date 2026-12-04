@@ -469,5 +469,6 @@ def course_source(data: bytes, name: str):
                                        start_height=start_grid(data, name)[0][1] / LOGIC_HEIGHTS)
     except coursekit.CourseError as e:
         raise DeluxeError(str(e)) from None
+    course.steady_middle = True          # (convert.ps2course.build_lap: the line of the builder is the racing line of the game)
     course.deluxe_report = {**course.source_report, "road_polygons": len(polygons), "sections": len(main), "split_sections": gate_sections}
     return course
