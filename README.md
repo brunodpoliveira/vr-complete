@@ -95,7 +95,7 @@ No game data is in them.
 >
 > - They are very hard to race.
 > - The other drivers cannot race them correctly. On Monaco and Suzuka they stop in many corners.
-> - Each track has picture faults.
+> - Each track still has some picture faults. The faults of the tunnel and of faces seen from the back are fixed (2026-12-02).
 >
 > They will become better with time, but custom tracks have a low priority. The first priority is that the game runs correctly. Use them at your own risk.
 
@@ -114,6 +114,9 @@ No game data is in them.
     <td><img src="docs/media/real-monaco.png" alt="Monaco, in the tunnel"></td>
     <td><img src="docs/media/real-suzuka.png" alt="Suzuka, a car beside the player"></td>
   </tr>
+  <tr>
+    <td colspan="3" align="center"><img src="docs/media/clip-real-start.webp" alt="The direction and weather screens of Interlagos, then the start" width="640"><br>The game's direction and weather screens for a custom track, and the start.</td>
+  </tr>
 </table>
 
 To play them:
@@ -131,7 +134,7 @@ To play them:
    ```
 
 3. Start the program. It builds the set while you play, in about 7 minutes for the three tracks.
-4. On **Menu > Courses > Course set**, choose **Arcade and custom tracks**.
+4. On **Menu > Courses > Course set**, choose **Arcade and custom tracks**. The program starts with the first set that it built. If you added the Saturn disc or the PS2 disc, that set comes first, and the custom tracks are not in it.
 5. On **Menu > Game > Race clock**, choose **No time limit**. The laps are long, and the arcade clock ends the race in the first or second lap.
 
 Monaco is 1.6 times its real size in the game, because the other drivers stopped in its real hairpins.
