@@ -197,9 +197,17 @@ MIXED = check(Pack("mixed", (*COURSES[:4], replace(ISLAND_TOP, bank=4, tgp_slot=
 # (`deluxe32x.course_source`).
 NEW_COURSES_32X = 7                                                                  # (tencourse.NEW_COURSES: a set has 7 new entries)
 DELUXE_TIERS = ((100.0, None, False), (60.0, None, False), (30.0, None, False))     # (the 32X ground is one set: each tier has it)
+# The time factors (docs/ROADMAP.md, the time of the 32X courses, 2026-12-03). The time follows the length of the course
+# (`ps2entry.distance_factor`). These factors add time for the bends, and they come from races. The leader of 16 game
+# drivers goes 1.22 units of road each frame on Sand Park and 1.20 on Highland. On the arcade courses it goes 1.32 to 1.35.
+# With these factors the clock of a 5-lap race gives that leader the same margin as the host course. The host of Sand
+# Park is Bay Bridge (9% of the race at level 0). The host of Highland is Acropolis (4%). Before, the clock stopped
+# 12% before the finish on Sand Park and 1% on Highland. A model of the time by the bends of the line did not fit
+# the two courses. For each of them it gave a lap 5% shorter than the race.
 SAND_PARK = DeluxePlan(0, "SAND PARK", 1, 4, 0, 0, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID, source="SAND PARK",
-                       tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000)
-HIGHLAND = DeluxePlan(0, "HIGHLAND", 2, 6, 1, 1, source="HIGHLAND", tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000)
+                       tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000, time_factor=1.34)
+HIGHLAND = DeluxePlan(0, "HIGHLAND", 2, 6, 1, 1, source="HIGHLAND", tiers=DELUXE_TIERS, frame_records=6500, poly_budget=930000,
+                      time_factor=1.08)
 # A test pack for them: the PS2 pack with Sand Park in the place of Island and Highland in the place of Mountain, so each
 # other part of the pack is as in a pack that works.
 DELUXE_TEST = check(Pack("deluxe-test", (SAND_PARK, HIGHLAND, BELTWAY_TOP, Hidden(2), Hidden(2), Hidden(2), Hidden(2)),
