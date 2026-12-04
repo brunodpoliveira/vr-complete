@@ -615,8 +615,19 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				m.write32(record + 0x3c, bits);
 			}
 		}
+		// VR_LOG_CLOCK (docs/ROADMAP.md, the test driver's pace): each rise of the race clock (a checkpoint), with the time left
+		// before it. With VR_TEST_TIME also the time left without the steps that the test added (below 0: the car was late).
+		static int clock_added = 0, clock_last = 0;
+		if (getenv("VR_LOG_CLOCK") && m.work_ram()[0x1138] == 0x14) {
+			const int clock = int(int32_t(m.read32(0x50116c)));
+			if (racing <= 1) clock_added = 0;
+			else if (clock > clock_last + 2)
+				fprintf(stderr, "clock: race frame %d: %d to %d, without the added steps %d\n", racing, clock_last, clock, clock_last - clock_added);
+			clock_last = clock;
+		}
 		// VR_TEST_TIME: the race clock never ends the race (the time left stays at 600 steps or more)
 		if (endless_time && m.work_ram()[0x1138] == 0x14 && int32_t(m.read32(0x50116c)) < 600) {
+			clock_added += 600 - int(int32_t(m.read32(0x50116c)));
 			m.write32(0x50116c, 600);
 			if (reference) reference->write32(0x50116c, 600);   // (the same write on the interpreter's machine, for --lockstep)
 		}
