@@ -15,7 +15,12 @@ class autopilot
 public:
 	struct tuning
 	{
-		float gain = 1.0f;       // the wheel's answer to the heading error
+		float gain = 1.5f;       // the wheel's answer to the heading error (1.0 until 2026-12-04)
+		int step_aside = 120;    // on the line, slower than 50 for this many frames with less than 2 points of progress: drive
+		                         // 5 units to one side for 90 frames, the next time to the other (0: off). On Beltway at
+		                         // point 54 a slow car on the line went 3 units on and back again for 3500 frames.
+		float far_gain = 1.0f;   // the same, further than `far` from the line: with 1.5 the GO KART stopped at the barrier
+		                         // beside the grid of Big Forest (`join` and `unstick_frames` were made with 1.0)
 		int ahead = 4;           // the point of the line to steer at, counted from the nearest one
 		float yaw_sign = -1.0f;  // the heading word of a car record (+36) turns against atan2(x, z)
 		float caution = 0.35f;   // more is slower in the corners (0.7, then 0.5 on 2026-12-03: docs/ROADMAP.md, the test driver's pace)
@@ -30,8 +35,13 @@ public:
 		bool by_distance = true; // measure the bends and the braking distance in units, not in road points
 		float look = 0.2f;       // more than 0: steer at a point this many units of road ahead for each unit of speed
 		                         // (0: steer at the point `ahead` points on, the rule before 2026-12-03)
-		float look_min = 24.0f, look_max = 64.0f;
+		float look_min = 24.0f, look_max = 48.0f;   // (look_max 64 until 2026-12-04)
 		float follow = 16.0f;    // keep to the speed of a slower car in the way, this many units (+ 0.05 a unit of speed) ahead (0: off)
+		float wide = 0.35f;      // a heading error (radians) above this slows the car to `wide_speed`
+		float wide_speed = 110.0f;
+		float even = 8.0f;       // more than 0: steer and measure the bends on a copy of the line with a point each `even`
+		                         // units (0 until 2026-12-04). The points of an arcade line are 3 to 8 units apart: in the
+		                         // bend at points 290 to 300 of Acropolis 3, and in points that bend looked 2.4 times gentler.
 		// Points (x, z) that the car drives through in their order, one time, after `via_lap` laps: for a test of a pit stop
 		// (docs/ROADMAP.md, report 12). The car goes to the first point when it is nearer than `via_reach` to it, and at
 		// `via_speed` or slower until it passes the last point. Then it drives on the line again.
@@ -46,8 +56,9 @@ public:
 
 	// The values from the environment, for a study: VR_PILOT_GAIN, VR_PILOT_AHEAD, VR_PILOT_YAW, VR_PILOT_CAUTION,
 	// VR_PILOT_PASS, VR_PILOT_BRAKE, VR_PILOT_SIDE, VR_PILOT_JOIN, VR_PILOT_UNSTICK, VR_PILOT_DEAD, VR_PILOT_LIFT, VR_PILOT_LOOK,
-	// VR_PILOT_LOOK_MIN, VR_PILOT_LOOK_MAX, VR_PILOT_BY_DISTANCE, VR_PILOT_FOLLOW and VR_PILOT_DEBUG. VR_PILOT_VIA="x z x z ..." gives the
-	// points of `via`, VR_PILOT_VIA_LAP, VR_PILOT_VIA_REACH and VR_PILOT_VIA_SPEED its other values.
+	// VR_PILOT_LOOK_MIN, VR_PILOT_LOOK_MAX, VR_PILOT_BY_DISTANCE, VR_PILOT_FOLLOW, VR_PILOT_WIDE, VR_PILOT_WIDE_SPEED, VR_PILOT_EVEN, VR_PILOT_FAR_GAIN,
+	// VR_PILOT_STEP_ASIDE
+	// and VR_PILOT_DEBUG. VR_PILOT_VIA="x z x z ..." gives the points of `via`, VR_PILOT_VIA_LAP, VR_PILOT_VIA_REACH and VR_PILOT_VIA_SPEED its other values.
 	void tune_from_environment();
 	// A new race: forget the line and the laps.
 	void reset() { *this = autopilot{ tune, debug, debug_period }; }
@@ -64,10 +75,14 @@ private:
 	std::vector<std::pair<float, float>> line;
 	float offset = 0.0f;   // the distance to the side of the line, to pass another car
 	float spacing = 8.0f;  // the mean distance between two points of the line
+	std::vector<std::pair<float, float>> road;   // with `even`: the line with a point each `even` units
+	std::vector<int> road_at;                    // with `even`: the point of `road` at each point of the line
 	int at = -1, lap_start = 0, m_laps = 0, last_report = 0;
 	bool blocked = false;  // a barrier between the car and the line: see `unstick_frames`
 	int blocked_at = 0, mark_frame = 0;  // the frame of `blocked` and of `mark_off`
 	float mark_off = 0.0f, last_yaw = 0.0f;  // the distance to the line at `mark_frame`; the heading in the last frame
+	int slow_since = -1, slow_point = 0, aside_until = 0;   // see `step_aside`
+	float aside = 0.0f;
 	int via_next = -1;     // the point of `via` that the car drives to; -1 before the first, via.size() after the last
 	std::vector<int> m_lap_frames;
 };

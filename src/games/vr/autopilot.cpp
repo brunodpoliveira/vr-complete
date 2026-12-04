@@ -36,6 +36,11 @@ void autopilot::tune_from_environment()
 	if (const char *e = getenv("VR_PILOT_LIFT")) tune.lift = atoi(e);
 	if (const char *e = getenv("VR_PILOT_BY_DISTANCE")) tune.by_distance = atoi(e) != 0;
 	if (const char *e = getenv("VR_PILOT_FOLLOW")) tune.follow = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_WIDE")) tune.wide = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_WIDE_SPEED")) tune.wide_speed = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_EVEN")) tune.even = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_FAR_GAIN")) tune.far_gain = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_STEP_ASIDE")) tune.step_aside = atoi(e);
 	debug = getenv("VR_PILOT_DEBUG") != nullptr;
 	if (debug) debug_period = std::max(1, atoi(getenv("VR_PILOT_DEBUG")) > 1 ? atoi(getenv("VR_PILOT_DEBUG")) : 120);
 	if (const char *e = getenv("VR_PILOT_VIA")) {
@@ -65,10 +70,32 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		spacing = 0.0f;
 		for (size_t k = 0; k < line.size(); k++)
 			spacing += std::hypot(line[(k + 1) % line.size()].first - line[k].first, line[(k + 1) % line.size()].second - line[k].second);
+		const float length = spacing;
 		spacing = line.empty() ? 8.0f : spacing / float(line.size());
+		road.clear();
+		road_at.clear();
+		if (tune.even > 0.0f && line.size() >= 8) {
+			const int count = std::max(8, int(std::lround(length / tune.even)));
+			const float each = length / float(count);
+			float along = 0.0f;   // the distance from point 0 to point k of the line
+			for (size_t k = 0; k < line.size(); k++) {
+				const auto &a = line[k], &b = line[(k + 1) % line.size()];
+				const float d = std::hypot(b.first - a.first, b.second - a.second);
+				road_at.push_back(int(std::lround(along / each)) % count);
+				while (int(road.size()) < count && float(road.size()) * each < along + d) {
+					const float t = d > 0.0f ? (float(road.size()) * each - along) / d : 0.0f;
+					road.push_back({ a.first + t * (b.first - a.first), a.second + t * (b.second - a.second) });
+				}
+				along += d;
+			}
+			spacing = each;
+		}
 	}
 	const int n = int(line.size());
 	if (n < 8) return false;
+	// The line that the car steers at and that gives the bends: the line, or with `even` the evenly spaced `road`
+	const bool on_road = !road.empty();
+	const auto &way = on_road ? road : line;
 	const float x = read_float(m, car + 0x1e), z = read_float(m, car + 0x26);
 	// the nearest point: near the last one, or anywhere at the start
 	int best = at;
@@ -84,6 +111,7 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		m_laps++;
 	}
 	at = best;
+	const int wn = int(way.size()), wb = on_road ? road_at[size_t(best)] : best;   // `way` and the nearest point on it
 	// The point to steer at: `ahead` points on, or with `look` a distance that grows with the speed (`look` units for each
 	// unit of speed, from `look_min` to `look_max` units of road)
 	int ahead = tune.ahead;
@@ -96,17 +124,18 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 	// the line, and with a near point the car turned into it again and again: a slow car (the GO KART) stopped there.
 	if (std::sqrt(best_d) > tune.far) {
 		const auto step = [&](int k) {
-			const auto &a = line[size_t((best + k) % n)], &b = line[size_t((best + k + 1) % n)];
+			const auto &a = way[size_t((wb + k) % wn)], &b = way[size_t((wb + k + 1) % wn)];
 			return std::hypot(b.first - a.first, b.second - a.second);
 		};
 		float along = 0.0f;
 		for (int k = 0; k < ahead; k++) along += step(k);
-		while (along < tune.join * std::sqrt(best_d) && ahead < n / 4) along += step(ahead++);
+		while (along < tune.join * std::sqrt(best_d) && ahead < wn / 4) along += step(ahead++);
 	}
-	auto target = line[size_t((best + ahead) % n)];
+	auto target = way[size_t((wb + ahead) % wn)];
 	float near_d = 1e9f, near_ahead = 0.0f, near_lateral = 0.0f;   // the nearest other car, for the debug line
 	int near_speed = 0;
 	float follow_speed = 1e9f;                                     // see `follow`
+	float mine_debug = 0.0f;                                       // the car's distance to the side of the line, for the debug line
 	// The other cars follow the same line. When a slower car is near ahead, the target moves to the side that is free.
 	{
 		const auto &here = line[size_t(best)], &next = line[size_t((best + 2) % n)];
@@ -126,7 +155,21 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 			if (tune.follow > 0.0f && ahead > 0.0f && ahead < tune.follow + float(speed_now) * 0.05f && std::fabs(lateral) < 3.5f)
 				follow_speed = std::min(follow_speed, float(other_speed));
 		}
-		offset += std::clamp(side * tune.pass - offset, -0.12f, 0.12f);
+		// `step_aside`: stuck on the line
+		if (tune.step_aside > 0 && speed_now < 50 && std::sqrt(best_d) <= tune.far && racing >= aside_until) {
+			const int moved = std::abs(best - slow_point), apart = std::min(moved, n - moved);
+			if (slow_since < 0 || apart >= 2) slow_since = racing, slow_point = best;
+			else if (racing - slow_since > tune.step_aside) {
+				aside = aside > 0.0f ? -5.0f : 5.0f;
+				aside_until = racing + 90;
+				slow_since = -1;
+				if (debug) fprintf(stderr, "pilot: frame %d, stuck at point %d: %.0f units to the side\n", racing, best, aside);
+			}
+		}
+		else if (racing >= aside_until) slow_since = -1;
+		const float goal = racing < aside_until ? aside : side * tune.pass;
+		offset += std::clamp(goal - offset, -0.12f, 0.12f);
+		mine_debug = (x - here.first) * fz - (z - here.second) * fx;
 		target.first += fz * (offset + tune.side);
 		target.second -= fx * (offset + tune.side);
 	}
@@ -183,7 +226,7 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 	const float scale = tune.by_distance ? spacing / 8.0f : 1.0f;
 	const int step = std::max(1, int(std::lround(3.0f / scale))), window = int(std::lround(36.0f / scale));
 	const auto dir = [&](int k) {
-		const auto &a0 = line[size_t((best + k) % n)], &a1 = line[size_t((best + k + step) % n)];
+		const auto &a0 = way[size_t((wb + k) % wn)], &a1 = way[size_t((wb + k + step) % wn)];
 		return std::atan2(a1.first - a0.first, a1.second - a0.second);
 	};
 	const int speed = m.read8(car + 0x14) | m.read8(car + 0x15) << 8;
@@ -198,17 +241,18 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		const float allowed = 320.0f - tune.caution * 520.0f * sharp;
 		target_speed = std::min(target_speed, allowed + float(k) * scale * tune.brake);
 	}
-	if (std::fabs(error) > 0.35f) target_speed = std::min(target_speed, 110.0f);
+	if (std::fabs(error) > tune.wide) target_speed = std::min(target_speed, tune.wide_speed);
 	target_speed = std::min(target_speed, follow_speed);
 	if (on_via) target_speed = std::min(target_speed, tune.via_speed);
-	wheel = std::clamp(int(128.0f + tune.gain * error * 150.0f), 40, 216);
+	const float gain = std::sqrt(best_d) > tune.far ? tune.far_gain : tune.gain;
+	wheel = std::clamp(int(128.0f + gain * error * 150.0f), 40, 216);
 	gas = float(speed) < target_speed ? 0xff : tune.lift;
 	brake = float(speed) > target_speed + 25.0f ? 0xff : 0x30;
 	if (debug && (racing - last_report >= debug_period || (best_d > 100.0f && racing - last_report >= 15))) {
 		last_report = racing;
-		fprintf(stderr, "pilot: off %.0f frame %d point %d of %d pos (%.1f, %.1f) yaw %.2f want %.2f error %.2f speed %d target %.0f wheel %d gas %d brake %d laps %d car %.0f %.0f %d\n",
+		fprintf(stderr, "pilot: off %.0f frame %d point %d of %d pos (%.1f, %.1f) yaw %.2f want %.2f error %.2f speed %d target %.0f wheel %d gas %d brake %d laps %d car %.0f %.0f %d side %.1f %.1f\n",
 			std::sqrt(best_d), racing, best, n, x, z, yaw, want, error, speed, target_speed, wheel, gas, brake, m_laps, near_ahead,
-			near_lateral, near_speed);
+			near_lateral, near_speed, offset, mine_debug);
 	}
 	return true;
 }
