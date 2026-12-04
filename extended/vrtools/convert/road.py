@@ -14,15 +14,15 @@ from dataclasses import dataclass
 from vrtools.arcade.course import RoadPoint, Segment
 from vrtools.arcade.tgp import Quad16
 from vrtools.convert.geometry import ConvertError
-from vrtools.convert.lap import Lap, centreline
+from vrtools.convert.lap import ROAD_SPACING, Lap, centreline, road_points
 from vrtools.convert.profile import _arc_profile, centreline_arcs, profile_height
 
 AI_OFFSETS = (-8.0, -3.0, 3.0, 8.0, 5.0, 0.0, -5.0)   # lateral offsets (arcade units, right positive) of the seven AI lines
 LINES = 8                                              # centreline + seven AI lines (five addressed by the pointer block, three follow)
 FLAG_PLAIN = 1
 END_SNAP = 3                   # a first/last segment within this many points of 0 / n-1 is pinned to it
-SEGMENT_WINDOW = 15            # a quad's road point is searched up to this many points past the previous quad's
-SEGMENT_BACK = 8               # ... and this many behind it (Phase 22m: a side strip listed before the road's quads can lie ahead of them)
+SEGMENT_WINDOW = road_points(15)            # a quad's road point is searched up to this many points past the previous quad's
+SEGMENT_BACK = road_points(8)               # ... and this many behind it (Phase 22m: a side strip listed before the road's quads can lie ahead of them)
 SEGMENT_MAX_LEN = 200.0        # a quad longer than this is a degenerate sliver and keeps the previous road point
 SEGMENT_REACH = 60.0           # ... unless no point there is within this distance of the quad's front (side-by-side strips sit up to 60 units out)
 FLAG_PIT = 66                            # the arcade's pit-lane segments (Big Forest quads 30-59, 1085-1088); never emitted here
@@ -51,7 +51,7 @@ ROLL_CLAMP = 3800               # Big Forest's roll reaches 3821 (its banked ben
 ATTITUDE_REACH = 15.0           # a point farther than this from every lap centre takes no banking (another leg's slice)
 
 
-def attitude_words(lap: Lap, segments, pts: list[tuple[float, float]], heights, spacing: float = 10.0) -> list[tuple[int, int]]:
+def attitude_words(lap: Lap, segments, pts: list[tuple[float, float]], heights, spacing: float = ROAD_SPACING) -> list[tuple[int, int]]:
     """Per centreline point, (roll, pitch) in 1/65536 turn. `pts` is the centreline resampled every `spacing` units of
     arc from the lap start (`lap.centreline`), so point k sits at arc k × spacing: the pitch is the atan of the arc
     profile's rise between arcs (k−1) and (k+1) × spacing — the profile interpolated along `lap.arc` cyclically, not
@@ -260,7 +260,7 @@ def segment_links(segments: list[Segment], n: int) -> list[int]:
     return seg_at
 
 
-def road_tables(lap: Lap, tarmac_quads: list[Quad16], spacing: float = 10.0,
+def road_tables(lap: Lap, tarmac_quads: list[Quad16], spacing: float = ROAD_SPACING,
                 ai_offsets: tuple[float, ...] = AI_OFFSETS, attitude: list[tuple[int, int]] | None = None,
                 lanes: list[tuple[float, float]] | None = None, credits: dict[int, int] | None = None) -> RoadTables:
     """Centreline (resampled every `spacing` units from the lap start), seven AI lines at `ai_offsets` (the arcade's

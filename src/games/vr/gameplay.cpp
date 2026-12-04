@@ -498,7 +498,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				for (uint32_t k = 1; k < uint32_t(MOST_CARS) && idle; k++) idle = !(machine.read32(0x400d00 + 0x280 * k) >> 31);
 				if (idle) {
 					machine.write8(0x501114, want);
-					machine.write8(0x501118, uint8_t(want - 1));
+					machine.write8(0x501118, uint8_t(want - 1));   // (the last car's number; 0 with the player's car alone)
 				}
 			}
 		}
@@ -1026,6 +1026,11 @@ void set_race_rules(model1 &machine, int clock, int laps)
 void set_car_count(model1 &machine, int count)
 {
 	std::static_pointer_cast<gameplay_state>(machine.game_state())->car_count = std::clamp(count, ARCADE_CARS, MOST_CARS);
+}
+
+void set_test_car_count(model1 &machine, int count)
+{
+	std::static_pointer_cast<gameplay_state>(machine.game_state())->car_count = std::clamp(count, 1, MOST_CARS);
 }
 
 bool has_room_for_cars(model1 &machine) { return machine.read32(0xfd26e0) == 221; }

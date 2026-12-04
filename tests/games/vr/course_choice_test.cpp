@@ -167,10 +167,11 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		game::vr::set_race_rules(m, clock, laps);
 		if (reference) game::vr::set_race_rules(*reference, clock, laps);
 	}
-	// VR_TEST_CARS=N (docs/STUDY-MORE-CARS.md, step 2): the menu row Cars, 16 to 40, in a pack with room for 40 cars
+	// VR_TEST_CARS=N (docs/STUDY-MORE-CARS.md, step 2): the menu row Cars, 16 to 40, in a pack with room for 40 cars. A test
+	// can also give 1 to 15: 1 races the player's car alone (docs/ROADMAP.md, the test driver's pace).
 	if (const char *e = getenv("VR_TEST_CARS")) {
-		game::vr::set_car_count(m, atoi(e));
-		if (reference) game::vr::set_car_count(*reference, atoi(e));
+		game::vr::set_test_car_count(m, atoi(e));
+		if (reference) game::vr::set_test_car_count(*reference, atoi(e));
 	}
 	rec::hints map;
 	if (!map.read("assets/games/vr/vr_map.txt") || !map.read("assets/games/vr/vr_pack_map.txt")) { fprintf(stderr, "cannot read the native maps\n"); return false; }

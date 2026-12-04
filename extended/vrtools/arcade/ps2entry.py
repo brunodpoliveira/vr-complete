@@ -17,6 +17,7 @@ from vrtools.arcade.patch import PatchError
 from vrtools.arcade.romset import RomSet
 from vrtools.convert import ps2course as PC
 from vrtools.convert.geometry import ConvertError
+from vrtools.convert.lap import road_points
 from vrtools.convert.geometry import TILE_GRID, bin_quads, encode_cells
 from vrtools.convert.preview import course_picture
 from vrtools.convert.race import gate_checkpoints, lap_total
@@ -69,7 +70,7 @@ def frames_of(cl) -> list[list[int]]:
     return out
 
 
-GRID_POINTS = 50                    # road points after the line (either way) where the sixteen cars are still bunched in view
+GRID_POINTS = road_points(50)                    # road points after the line (either way) where the sixteen cars are still bunched in view
 GRID_CARS = 1200                    # records the bunched field adds there (pack 2's reverse RAIN reached 10 500 at its start)
 
 

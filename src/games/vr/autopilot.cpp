@@ -29,7 +29,14 @@ void autopilot::tune_from_environment()
 	if (const char *e = getenv("VR_PILOT_SIDE")) tune.side = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_JOIN")) tune.join = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_UNSTICK")) tune.unstick_frames = atoi(e);
+	if (const char *e = getenv("VR_PILOT_DEAD")) tune.dead = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_LOOK")) tune.look = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_LOOK_MIN")) tune.look_min = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_LOOK_MAX")) tune.look_max = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_LIFT")) tune.lift = atoi(e);
+	if (const char *e = getenv("VR_PILOT_BY_DISTANCE")) tune.by_distance = atoi(e) != 0;
 	debug = getenv("VR_PILOT_DEBUG") != nullptr;
+	if (debug) debug_period = std::max(1, atoi(getenv("VR_PILOT_DEBUG")) > 1 ? atoi(getenv("VR_PILOT_DEBUG")) : 120);
 	if (const char *e = getenv("VR_PILOT_VIA")) {
 		tune.via.clear();
 		float x, z;
@@ -54,6 +61,10 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 			line.push_back({ read_float(m, base + 16 * k), read_float(m, base + 16 * k + 4) });
 		if (debug) fprintf(stderr, "pilot: line at %06x, %u points, first (%.1f, %.1f)\n", base, count, line.empty() ? 0 : line[0].first, line.empty() ? 0 : line[0].second);
 		lap_start = racing;
+		spacing = 0.0f;
+		for (size_t k = 0; k < line.size(); k++)
+			spacing += std::hypot(line[(k + 1) % line.size()].first - line[k].first, line[(k + 1) % line.size()].second - line[k].second);
+		spacing = line.empty() ? 8.0f : spacing / float(line.size());
 	}
 	const int n = int(line.size());
 	if (n < 8) return false;
@@ -72,19 +83,24 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		m_laps++;
 	}
 	at = best;
+	// The point to steer at: `ahead` points on, or with `look` a distance that grows with the speed (`look` units for each
+	// unit of speed, from `look_min` to `look_max` units of road)
+	int ahead = tune.ahead;
+	if (tune.look > 0.0f) {
+		const int speed_now = m.read8(car + 0x14) | m.read8(car + 0x15) << 8;
+		ahead = std::max(1, int(std::lround(std::clamp(tune.look * float(speed_now), tune.look_min, tune.look_max) / spacing)));
+	}
 	// Far from the line (further than `far`: on the grid, or after a crash), the point to steer at is at least `join` times
 	// that distance on. The car then joins the line at a small angle. On Big Forest a barrier stands between the grid and
 	// the line, and with a near point the car turned into it again and again: a slow car (the GO KART) stopped there.
-	int ahead = tune.ahead;
-	{
+	if (std::sqrt(best_d) > tune.far) {
 		const auto step = [&](int k) {
 			const auto &a = line[size_t((best + k) % n)], &b = line[size_t((best + k + 1) % n)];
 			return std::hypot(b.first - a.first, b.second - a.second);
 		};
 		float along = 0.0f;
 		for (int k = 0; k < ahead; k++) along += step(k);
-		if (std::sqrt(best_d) > tune.far)
-			while (along < tune.join * std::sqrt(best_d) && ahead < n / 4) along += step(ahead++);
+		while (along < tune.join * std::sqrt(best_d) && ahead < n / 4) along += step(ahead++);
 	}
 	auto target = line[size_t((best + ahead) % n)];
 	// The other cars follow the same line. When a slower car is near ahead, the target moves to the side that is free.
@@ -153,28 +169,35 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 	while (error < -3.14159265f) error += 6.2831853f;
 	// How much the road turns ahead: each bend gives a speed for its place, and a bend that is further away allows more
 	// speed now, because the car can still brake.
+	// With `by_distance` the bends and the braking distance count in units of road, with a step of 3 points of 8 units (the
+	// points of Bay Bridge): the points of a kit course are about 10 units apart, and in points its bends look sharper.
+	const float scale = tune.by_distance ? spacing / 8.0f : 1.0f;
+	const int step = std::max(1, int(std::lround(3.0f / scale))), window = int(std::lround(36.0f / scale));
 	const auto dir = [&](int k) {
-		const auto &a0 = line[size_t((best + k) % n)], &a1 = line[size_t((best + k + 3) % n)];
+		const auto &a0 = line[size_t((best + k) % n)], &a1 = line[size_t((best + k + step) % n)];
 		return std::atan2(a1.first - a0.first, a1.second - a0.second);
 	};
 	const int speed = m.read8(car + 0x14) | m.read8(car + 0x15) << 8;
 	float target_speed = 330.0f;
-	for (int k = 3; k <= 36; k += 3) {
-		float bend = dir(k) - dir(k - 3);
+	for (int k = step; k <= window; k += step) {
+		float bend = dir(k) - dir(k - step);
 		while (bend > 3.14159265f) bend -= 6.2831853f;
 		while (bend < -3.14159265f) bend += 6.2831853f;
-		const float allowed = 320.0f - tune.caution * 520.0f * std::min(std::fabs(bend), 0.42f);
-		target_speed = std::min(target_speed, allowed + float(k) * tune.brake);
+		// (the turn over 24 units of road: `step` points are only about 24 units)
+		const float turn = tune.by_distance ? std::fabs(bend) * 24.0f / (float(step) * spacing) : std::fabs(bend);
+		const float sharp = std::min(std::max(turn - tune.dead, 0.0f), 0.42f);
+		const float allowed = 320.0f - tune.caution * 520.0f * sharp;
+		target_speed = std::min(target_speed, allowed + float(k) * scale * tune.brake);
 	}
 	if (std::fabs(error) > 0.35f) target_speed = std::min(target_speed, 110.0f);
 	if (on_via) target_speed = std::min(target_speed, tune.via_speed);
 	wheel = std::clamp(int(128.0f + tune.gain * error * 150.0f), 40, 216);
-	gas = float(speed) < target_speed ? 0xff : 0x30;
+	gas = float(speed) < target_speed ? 0xff : tune.lift;
 	brake = float(speed) > target_speed + 25.0f ? 0xff : 0x30;
-	if (debug && (racing - last_report >= 120 || (best_d > 100.0f && racing - last_report >= 15))) {
+	if (debug && (racing - last_report >= debug_period || (best_d > 100.0f && racing - last_report >= 15))) {
 		last_report = racing;
-		fprintf(stderr, "pilot: off %.0f frame %d point %d of %d pos (%.1f, %.1f) yaw %.2f want %.2f error %.2f speed %d target %.0f wheel %d laps %d\n",
-			std::sqrt(best_d), racing, best, n, x, z, yaw, want, error, speed, target_speed, wheel, m_laps);
+		fprintf(stderr, "pilot: off %.0f frame %d point %d of %d pos (%.1f, %.1f) yaw %.2f want %.2f error %.2f speed %d target %.0f wheel %d gas %d brake %d laps %d\n",
+			std::sqrt(best_d), racing, best, n, x, z, yaw, want, error, speed, target_speed, wheel, gas, brake, m_laps);
 	}
 	return true;
 }

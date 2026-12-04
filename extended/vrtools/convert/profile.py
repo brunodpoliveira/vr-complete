@@ -13,7 +13,7 @@ from typing import Callable, Sequence
 
 from vrtools.convert.collision import HeightFn, mesh_heights
 from vrtools.convert.geometry import ConvertError, WorldQuad, course_quads
-from vrtools.convert.lap import Lap
+from vrtools.convert.lap import ROAD_SPACING, Lap
 from vrtools.saturn.course import SaturnCourse
 
 GROUND_GROUPS = (0,)
@@ -231,7 +231,7 @@ BANK_REACH = 8.0                # Phase 22a: the drawn road's side slope is meas
 BANK_LEVEL = 6.0                # ... on the ground level within this of the profile (a deck or the ground below is not the road)
 
 
-def arc_height(lap: Lap, heights: Sequence[float], segments=None, camber: bool = True, spacing: float = 10.0,
+def arc_height(lap: Lap, heights: Sequence[float], segments=None, camber: bool = True, spacing: float = ROAD_SPACING,
                max_units: float = MAX_CAMBER_UNITS, ground=None) -> HeightFn:
     """The collision's height at an arcade (x, z) (Phase 16): the arc profile at the arc of the point's projection onto
     the nearest point of the `spacing`-unit centreline (its true arc: `centreline_arcs`), plus, with `camber`, the slice
