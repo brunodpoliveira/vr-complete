@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cmath>
+#include <map>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -345,6 +346,43 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	}
 	return objects;
 }
+}
+
+// True when the camera is inside the box of the model `polygon` (with a margin of `margin` units), for the object that the
+// renderer draws now: the camera stands at -Mt/s2 of the model, with M the object matrix (rotation and scale), t its
+// translation and s2 the square of its scale. The box comes from the model's vertices (as bounds_for of the Star Wars game).
+static bool camera_inside_model(model1 &machine, uint32_t polygon, const float *data, float margin)
+{
+	static std::map<uint32_t, std::array<float, 6>> boxes;   // (lo x, y, z, hi x, y, z for each model)
+	auto it = boxes.find(polygon);
+	if (it == boxes.end()) {
+		const size_t words = polygon & 0x800000 ? 0x400000 : machine.polygon_rom().size() / sizeof(float);
+		size_t at = polygon & 0x7fffff;
+		std::array<float, 6> box{ INFINITY, INFINITY, INFINITY, -INFINITY, -INFINITY, -INFINITY };
+		const auto reach = [&](size_t v) {
+			for (int i = 0; i < 3; i++) box[size_t(i)] = std::min(box[size_t(i)], data[v + size_t(i)]), box[size_t(i) + 3] = std::max(box[size_t(i) + 3], data[v + size_t(i)]);
+		};
+		if (at + 6 <= words) {
+			reach(at);
+			reach(at + 3);
+			for (at += 6; at + 10 <= words; at += 10) {
+				uint32_t flags;
+				std::memcpy(&flags, data + at, 4);
+				if (!(flags & 3)) break;
+				reach(at + 4);
+				reach(at + 7);
+			}
+		}
+		it = boxes.emplace(polygon, box).first;
+	}
+	const float *m = machine.render_matrix();
+	const float s2 = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+	if (!(s2 > 0.0f)) return false;
+	for (int c = 0; c < 3; c++) {
+		const float q = -(m[3 * c] * m[9] + m[3 * c + 1] * m[10] + m[3 * c + 2] * m[11]) / s2;
+		if (q < it->second[size_t(c)] - margin || q > it->second[size_t(c) + 3] + margin) return false;
+	}
+	return true;
 }
 
 // D of the player's car when it draws its own cockpit (cardir.py, ps2_cockpit), else nothing: the arcade's dashboard.
@@ -783,6 +821,18 @@ gameplay_callbacks create_gameplay(model1 &machine)
 						if (polygon == wheel) effect.hidden = true;
 				if ((cockpit_hide & 2) && polygon == machine.read32(machine.read32(entry + 16)))
 					effect.hidden = true;
+				// After a big crash the game moves the camera out of the car and back, and from the crash to the return it draws
+				// the car's body (not the cockpit object). On the way back the camera passes through the body: a closed body (the
+				// CLASSIC) made the view black for about 20 frames (the crash test of 2026-12-03). So the body is not drawn while the
+				// camera is inside its box.
+				// The car's wheel objects then go too (on this frame and the next: the order of the objects is not known).
+				if (polygon == machine.read32(machine.read32(entry + 16)) && camera_inside_model(machine, polygon, data, 0.05f)) {
+					effect.hidden = true;
+					state->body_hidden_frame = machine.frame_number();
+				}
+				if (state->body_hidden_frame && machine.frame_number() - state->body_hidden_frame <= 1)
+					for (const uint32_t wheel : { 0x128794u, 0x128975u, 0x128b56u, 0x128d37u, 0x12a822u })
+						if (polygon == wheel) effect.hidden = true;
 				if ((cockpit_hide & 4) && !own && polygon == machine.read32(machine.read32(entry + 16 + 8)))
 					effect.hidden = true;
 				// The damaged F-1 parts (his report of 2026-12-02: after a crash, a bent F-1 wing showed in the cockpit of

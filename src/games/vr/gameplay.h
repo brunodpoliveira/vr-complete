@@ -22,6 +22,7 @@ struct gameplay_state : game::gameplay_state
 	int car = 0;   // the player's car: 0 the arcade's own, else an entry (from 1) of the pack's car directory
 	int cars = 0;  // how many cars the pack's directory has (0: none, and the wheel cell is never written)
 	int car_entry_bytes = 72;   // the size of an entry of that directory (its header says; an older pack: 72)
+	uint64_t body_hidden_frame = 0;   // the last frame that hid the player's body with the camera inside it (cockpit view, a crash)
 	// The other drivers' cars: 0 the arcade's own, 1 mixed (the directory's cars that have a model for them, in turn),
 	// 2 the player's car (batch 9 of docs/ROADMAP.md: when it has a model for another driver).
 	int rival_cars = 0;
