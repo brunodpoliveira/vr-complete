@@ -14,6 +14,7 @@
 #include "../../machine/linked_pair.h"
 #include <algorithm>
 #include <optional>
+#include <map>
 #include <charconv>
 #include <cstdlib>
 
@@ -188,8 +189,10 @@ public:
 		if (const auto it = settings.find("course_autostart"); it != settings.end()) autostart_pending = it->second == "1";
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
 		if (const auto it = settings.find("other_cars"); it != settings.end()) rival_cars = it->second == "mixed" ? 1 : it->second == "yours" ? 2 : 0;
-		if (const auto it = settings.find("cars_in_race"); it != settings.end())   // (docs/STUDY-MORE-CARS.md, step 2)
-			car_count = std::clamp(atoi(it->second.c_str()), ARCADE_CARS, MOST_CARS);
+		if (const auto it = settings.find("cars_in_race"); it != settings.end()) {   // (docs/STUDY-MORE-CARS.md, step 2)
+			time_trial = it->second == "time_trial";
+			if (!time_trial) car_count = std::clamp(atoi(it->second.c_str()), ARCADE_CARS, MOST_CARS);
+		}
 		if (const auto it = settings.find("transmission"); it != settings.end()) manual_gears = it->second == "manual";
 		if (const auto it = settings.find("race_clock"); it != settings.end())
 			race_clock = it->second == "arcade" ? 1 : it->second == "off" ? 2 : 0;
@@ -286,7 +289,8 @@ public:
 		if (autostart) fprintf(f, "course_autostart = 1\n");
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
 		if (rival_cars) fprintf(f, "other_cars = %s\n", rival_cars == 1 ? "mixed" : "yours");
-		if (car_count != ARCADE_CARS) fprintf(f, "cars_in_race = %d\n", car_count);
+		if (time_trial) fprintf(f, "cars_in_race = time_trial\n");
+		else if (car_count != ARCADE_CARS) fprintf(f, "cars_in_race = %d\n", car_count);
 		if (manual_gears) fprintf(f, "transmission = manual\n");
 		if (race_clock) fprintf(f, "race_clock = %s\n", race_clock == 1 ? "arcade" : "off");
 		if (race_laps != 5) fprintf(f, "race_laps = %d\n", race_laps);
@@ -479,15 +483,20 @@ private:
 				items.push_back({ "Cars",
 					"How many cars race, with yours: 16 as in the arcade game, up to 40. A linked race always has 16 cars. "
 					"A cup keeps the count that it started with. A first version: the cars after the 16th do not have correct "
-					"models, lines and start places yet.",
-					[this] { return std::to_string(car_count); },
+					"models, lines and start places yet. Time trial: you race alone, with no time limit. A line under TIME "
+					"shows your best lap on this course, and after each lap the lap time and the gap to your best lap. The "
+					"program keeps the best laps for each course, direction, weather and car in time_trial.txt in the data "
+					"folder. A cup races with the other cars.",
+					[this] { return time_trial ? std::string("Time trial") : std::to_string(car_count); },
 					[this](int d) {
 						// (as the car: a cup keeps the count that it started with)
 						if (cup_race_next()) {
 							if (ctx->toast) ctx->toast("A championship runs: the count of cars stays the same to its end.");
 							return;
 						}
-						car_count = std::clamp(car_count + (d < 0 ? -4 : 4), ARCADE_CARS, MOST_CARS);
+						if (time_trial) { if (d > 0) time_trial = false; }
+						else if (d < 0 && car_count == ARCADE_CARS) time_trial = true;
+						else car_count = std::clamp(car_count + (d < 0 ? -4 : 4), ARCADE_CARS, MOST_CARS);
 						ctx->settings_changed();
 						if (in_race() && ctx->toast) ctx->toast("The count of cars changes at the next race.");
 					} });
@@ -826,6 +835,15 @@ private:
 	int race_clock = 0;                     // 0 for the car, 1 the arcade's, 2 no time limit (gameplay_state::race_clock)
 	int race_laps = 5;
 	int car_count = ARCADE_CARS;     // the menu's Cars row (docs/STUDY-MORE-CARS.md, step 2): the cars of a race of one cabinet
+	// The value "Time trial" of the Cars row (docs/ROADMAP.md, "A time trial"): the player races alone (gameplay_state::time_trial).
+	// The best times are in <data folder>/time_trial.txt, a line for each: "lap <key> = <frames>" or "race <laps> <key> =
+	// <frames>", with the frames of the game's clock (64 a second). The key is the set, the course, the direction, the weather
+	// and the car, with '|' between them.
+	bool time_trial = false;
+	std::map<std::string, int> trial_records;
+	bool trial_records_read = false;
+	std::string trial_key;          // the key of the time trial race now (empty: none)
+	race_standings::trial_times trial_saved;   // the times of this race that time_trial.txt has
 	static constexpr std::array<int, 6> LAP_CHOICES{ 3, 5, 8, 10, 15, 20 };
 	// The menu's Standings row and the setting driver_names (report 7 of the project owner, docs/STUDY-4B.md). The names
 	// of three letters of the drivers 1 to 15 (championship.h numbers). The first time, the program takes them from the
@@ -964,12 +982,89 @@ private:
 		if (cup_state.race >= int(c->courses.size())) return c->name + ": complete, you are " + place_words(cup_state.player_rank());
 		return c->name + ": race " + std::to_string(cup_state.race + 1) + " of " + std::to_string(c->courses.size());
 	}
+	// The time trial (docs/ROADMAP.md, "A time trial"): on the grid the race gets the best times of its key, and each new best
+	// time goes into time_trial.txt at once.
+	std::string trial_file() const { return (std::filesystem::path(ctx->data_dir) / "time_trial.txt").string(); }
+	void read_trial_records()
+	{
+		trial_records_read = true;
+		trial_records.clear();
+		FILE *f = fopen(trial_file().c_str(), "r");
+		if (!f) return;
+		char line[512];
+		while (fgets(line, sizeof line, f)) {
+			std::string text(line);
+			while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+			const size_t eq = text.rfind(" = ");
+			if (eq == std::string::npos || text.empty() || text[0] == '#') continue;
+			const int frames = atoi(text.c_str() + eq + 3);
+			if (frames > 0) trial_records[text.substr(0, eq)] = frames;
+		}
+		fclose(f);
+	}
+	void write_trial_records()
+	{
+		const std::string path = trial_file(), temporary = path + ".new";
+		FILE *f = fopen(temporary.c_str(), "w");
+		if (!f) { fprintf(stderr, "time trial: cannot write %s\n", temporary.c_str()); return; }
+		fprintf(f, "# The best times of the time trial (vr-complete). Frames of the game's clock: 64 a second.\n");
+		for (const auto &[key, frames] : trial_records) fprintf(f, "%s = %d\n", key.c_str(), frames);
+		const bool ok = fclose(f) == 0;
+		std::error_code ec;
+		if (ok) std::filesystem::rename(temporary, path, ec);
+		if (!ok || ec) fprintf(stderr, "time trial: cannot write %s\n", path.c_str());
+	}
+	void time_trial_frame()
+	{
+		auto state = std::dynamic_pointer_cast<gameplay_state>(ctx->machine.game_state());
+		if (!state) return;
+		model1 &m = ctx->machine;
+		const uint8_t phase = m.work_ram()[0x1138];
+		if (phase == 0x12 && state->time_trial_race) {   // (the grid: the race's key and its best times)
+			if (!trial_records_read) read_trial_records();
+			const int entry = m.read8(0x501940);
+			const std::string course = entry < int(courses.size()) ? courses[size_t(entry)] : "COURSE " + std::to_string(entry);
+			const std::string car = car_name.empty() ? "F-1" : car_name;
+			// (the builder's direction flag 502294 and weather byte 502296: extended/vrtools/arcade/course.py, weather/)
+			const std::string key = current_pack + "|" + course + "|" + (m.read8(0x502294) ? "reverse" : "normal") + "|" +
+				(m.read8(0x502296) == 1 ? "rain" : "dry") + "|" + car;
+			if (key != trial_key) {
+				trial_key = key;
+				const auto lap = trial_records.find("lap " + key);
+				const auto race = trial_records.find("race " + std::to_string(race_laps) + " " + key);
+				trial_saved.lap = lap != trial_records.end() ? lap->second : -1;
+				trial_saved.race = race != trial_records.end() ? race->second : -1;
+				fprintf(stderr, "time trial: %s, best lap %d frames, best race of %d laps %d frames\n", key.c_str(), trial_saved.lap,
+					race_laps, trial_saved.race);
+			}
+			state->standings.trial_best = trial_saved;
+			return;
+		}
+		if (!state->time_trial_race) { if (phase != 0x14 && phase != 0x19) trial_key.clear(); return; }
+		if (trial_key.empty()) return;
+		const auto now = state->standings.trial_now;
+		bool changed = false;
+		if (now.lap > 0 && (trial_saved.lap < 0 || now.lap < trial_saved.lap)) {
+			trial_saved.lap = now.lap;
+			trial_records["lap " + trial_key] = now.lap;
+			changed = true;
+		}
+		if (now.race > 0 && (trial_saved.race < 0 || now.race < trial_saved.race)) {
+			trial_saved.race = now.race;
+			trial_records["race " + std::to_string(race_laps) + " " + trial_key] = now.race;
+			changed = true;
+		}
+		if (changed) write_trial_records();
+	}
+
 	// On each frame: the end of the player's own race gives the cup its result.
 	void championship_frame()
 	{
 		if (car_pending && !in_race()) apply_car();   // (a car that the player chose in a race)
 		if (ctx) set_race_rules(ctx->machine, race_clock, race_laps);
 		if (ctx) set_car_count(ctx->machine, race_drivers());   // (a cup races the count that it started with)
+		if (ctx) set_time_trial(ctx->machine, time_trial && !cup_race_next() && has_room_for_cars(ctx->machine));
+		if (ctx) time_trial_frame();
 		// RELODY level 2 (docs/STUDY-RELODY2.md): the C++ opponent driver. Only the settings file turns it on for now. On each
 		// frame, because the call compares the bytes of the program again (another pack).
 		if (ctx && relody_level == 2) set_opponent_routine(ctx->machine, true);

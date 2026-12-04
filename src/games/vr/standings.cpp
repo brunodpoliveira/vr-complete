@@ -2,6 +2,7 @@
 #include "relody.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
@@ -200,10 +201,17 @@ void battle_line::draw(model1 &machine)
 		uint8_t code = c >= 0 && c < int(m_text.size()) ? uint8_t(m_text[size_t(c)]) : ' ';
 		if (code == UP) code = UP_GLYPH;
 		else if (code == DOWN) code = DOWN_GLYPH;
-		const uint16_t want = uint16_t(FONT | code);
+		const uint16_t want = uint16_t(m_font | code);
 		if (machine.tile_word(at) != want) machine.tile_write(at, want);
 		m_written[i] = want;
 	}
+}
+
+void battle_line::show(model1 &machine, const std::string &text, bool green)
+{
+	m_text = text;
+	m_font = green ? FONT_PLAYER : FONT;
+	draw(machine);
 }
 
 void battle_line::restore(model1 &machine)
@@ -251,8 +259,60 @@ int race_standings::laps_behind(int record) const
 	return laps;
 }
 
+std::string race_standings::format_lap(int frames)
+{
+	const int hundredths = std::max(0, frames) * 100 / FRAMES_PER_SECOND;
+	char text[16];
+	snprintf(text, sizeof text, "%d'%02d.%02d", hundredths / 6000 % 10, hundredths / 100 % 60, hundredths % 100);
+	return text;
+}
+
+std::string race_standings::format_lap_gap(int frames)
+{
+	const int hundredths = (std::abs(frames) * 100 + FRAMES_PER_SECOND / 2) / FRAMES_PER_SECOND;
+	char text[16];
+	snprintf(text, sizeof text, "%c%d.%02d", frames < 0 ? '-' : '+', std::min(hundredths / 100, 99), hundredths % 100);
+	return text;
+}
+
+// The time trial: the lap of the player's car (+70) goes up by one when it crosses the line. The first lap starts one frame
+// before the first race frame: so the lap times are the times of the game's lap time box (measured on Big Forest,
+// 2026-12-04: lap 1 0'41"87, 2680 frames).
+void race_standings::trial_frame(model1 &machine)
+{
+	const int lap = machine.read8(CARS + uint32_t(m_player) * CAR_BYTES + CAR_LAP);
+	if (m_trial_lap < 0) { m_trial_lap = lap; m_trial_start = m_frames - 2; }
+	else if (lap == m_trial_lap + 1) {
+		const int frames = m_frames - m_trial_start;
+		m_trial_start = m_frames;
+		m_trial_lap = lap;
+		m_trial_laps++;
+		const int best = trial_now.lap >= 0 && (trial_best.lap < 0 || trial_now.lap < trial_best.lap) ? trial_now.lap : trial_best.lap;
+		m_trial_green = best < 0 || frames < best;
+		if (m_trial_green) trial_now.lap = frames;
+		m_trial_shown = (m_trial_green ? "NEW BEST " : "LAP ") + format_lap(frames) + (best >= 0 ? " " + format_lap_gap(frames - best) : "");
+		m_trial_hold = TRIAL_HOLD;
+		fprintf(stderr, "time trial: lap %d in %s (%d frames)%s\n", m_trial_laps, format_lap(frames).c_str(), frames,
+			m_trial_green ? ", a new best lap" : "");
+	} else if (lap != m_trial_lap) m_trial_lap = lap;   // (not a lap of the race: the game set the lap)
+	if (m_trial_hold > 0) {
+		m_trial_hold--;
+		m_trial_text = m_trial_shown;
+	} else {
+		const int best = trial_now.lap >= 0 && (trial_best.lap < 0 || trial_now.lap < trial_best.lap) ? trial_now.lap : trial_best.lap;
+		m_trial_text = best >= 0 ? "BEST LAP " + format_lap(best) : "TIME TRIAL";
+		m_trial_green = false;
+	}
+	m_trial_line.show(machine, m_trial_text, m_trial_green);
+}
+
 void race_standings::start(model1 &machine)
 {
+	m_trial_lap = -1;
+	m_trial_start = m_trial_laps = m_trial_hold = 0;
+	m_trial_text.clear();
+	m_trial_green = false;
+	trial_now = {};
 	m_stamp.clear();
 	m_top = -1;
 	m_frames = 0;
@@ -445,7 +505,15 @@ void race_standings::frame(model1 &machine)
 		restore(machine);
 		m_battle.restore(machine);
 		m_battle.reset();
+		m_trial_line.restore(machine);
+		m_trial_line.reset();
+		m_trial_text.clear();
 		m_lines.clear();
+		// the race time of a time trial that reached its end (0x19: the finish, championship.cpp)
+		if (time_trial && m_phase == PHASE_RACE && phase == 0x19 && m_player >= 0) {
+			trial_now.race = m_frames + 1;   // (the game's clock starts one frame before the first race frame: trial_frame)
+			fprintf(stderr, "time trial: the race ends in %s (%d frames)\n", format_lap(trial_now.race).c_str(), trial_now.race);
+		}
 		m_phase = phase;
 		return;
 	}
@@ -453,6 +521,13 @@ void race_standings::frame(model1 &machine)
 	m_phase = phase;
 	if (m_player < 0) return;
 	m_frames++;
+	if (time_trial) {
+		restore(machine);
+		m_battle.restore(machine);
+		trial_frame(machine);
+		return;
+	}
+	m_trial_line.restore(machine);
 	read(machine);
 	make_lines();
 	if (enabled) draw(machine);

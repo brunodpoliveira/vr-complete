@@ -27,6 +27,14 @@ Step 4: the end screen of a race (FC2346) draws the player's place in large digi
 place of 20 or more read a pointer past them, and the tile copy (FF9436) wrote over the stack and the work RAM (found in a
 cup of 40 cars at the time limit). For such a place the routine now leaves before it draws, as the arcade does for a place
 that is not in the race.
+
+Step 5 (the time trial, docs/ROADMAP.md, 2026-12-04): a race of 2 cars. The program parks the second car far from the course,
+so the player races alone. The rank sort (FEA4A0) links the cars between the first and the last with a `dbr` loop whose
+count is the car count less 2 (FEA646: mov.w 501118, R0; dec.w R0). `dbr` tests after the step, so a count of 0 ran the
+loop 2^32 times, and its writes went over the battery RAM (the pointer 40DF20 of the main loop: a jump to B86140F3). The
+patch puts `br` to the `dbr` (FEA664) in the place of the `dec.w`: the loop runs count - 2 times, as before for 3 cars and
+more, and 0 times for 2 cars. The count routine now takes 2 to MAX_CARS. A count of 1 is not possible: about 28 loops use
+the count less one with `dbr` (docs/STUDY-MORE-CARS.md).
 """
 from __future__ import annotations
 
@@ -67,6 +75,9 @@ DRIVER_BITS = 0x40D833                                  # a bit for each car tha
 DRIVER_SITES = (0xFE19EC, 0xFE8D48, 0xFEA949, 0xFEADE7, 0xFEAF31)     # test1 R0, 40D833[PC]
 PLACE_SITE, PLACE_SITE_BYTES = 0xFC237E, bytes.fromhex("0d2a332301" "bc2af291ed53ff")   # movz.bw 123[R19], R10; cmp.w 501114[PC], R10
 BIG_PLACES = 19                         # FC2346 draws the places 1 to 19 only (its digit tables): from place 20 it draws none
+SORT_SITE, SORT_SITE_BYTES = 0xFEA646, bytes.fromhex("2d20f2d26a51ff" "d560")   # mov.w 501118[PC], R0; dec.w R0
+SORT_LOOP = 0xFEA664                    # the `dbr R0` of the loop that links the cars between the first and the last
+MIN_CARS = 2                            # the time trial: the player's car and a parked car (step 5)
 
 
 def record_routine(base: int) -> bytes:
@@ -168,11 +179,11 @@ def place_routine(base: int) -> bytes:
 
 
 def count_routine(base: int = COUNT_CODE) -> bytes:
-    """The car count from COUNT_CELL into the two count cells: 16 when the cell is below 16 or above MAX_CARS."""
+    """The car count from COUNT_CELL into the two count cells: 16 when the cell is below MIN_CARS or above MAX_CARS."""
     b = Block(base)
     b.emit("push reg", "r0")
     b.emit("movz.bw abs,reg", COUNT_CELL, "r0")
-    b.emit("cmp.w imm,reg", ARCADE_CARS, "r0")
+    b.emit("cmp.w imm,reg", MIN_CARS, "r0")
     b.branch("blt", "arcade")
     b.emit("cmp.w imm,reg", MAX_CARS, "r0")
     b.branch("ble", "store")
@@ -262,6 +273,8 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
             raise PatchError(f"the pass sound site at {at:#x} is not the arcade's code")
         if name == "driver bit" and (have[:3] != bytes.fromhex("8700f2") or at + struct.unpack_from("<i", have, 3)[0] != DRIVER_BITS):
             raise PatchError(f"the driver bit site at {at:#x} is not the arcade's code")
+    if out.boot[SORT_SITE - V60_BOOT:SORT_SITE - V60_BOOT + len(SORT_SITE_BYTES)] != SORT_SITE_BYTES:
+        raise PatchError(f"the rank sort's site at {SORT_SITE:#x} is not the arcade's code")
     sounds = out.boot[SOUND_TABLE - V60_BOOT:SOUND_TABLE - V60_BOOT + 2 * ARCADE_CARS]
     at_of, image = {}, b""
     for name, make in (("count", count_routine), ("record", record_routine), ("start", start_routine), ("driver", driver_routine),
@@ -286,7 +299,9 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
     patch_span(out, ORDER_SITE, bytes.fromhex("2d2af4") + struct.pack("<I", ARCADE_CARS), len(ORDER_SITE_BYTES))   # mov.w #10, R10
     for site in SOUND_SITES:
         patch_span(out, site, bytes.fromhex("1b60c0f2") + struct.pack("<i", at_of["sounds"] - site), 8)
+    dec_at = SORT_SITE + 7
+    patch_span(out, dec_at, bytes([0x6A, SORT_LOOP - dec_at]), 2)   # br SORT_LOOP in the place of dec.w R0
     return out, (f"more cars: room for {MAX_CARS} cars from {CARS_RAM:#x}, the {ENTRIES - FIRST_CAR - ARCADE_CARS} objects "
                  f"after them at {MOVED_TO:#x}, {len(table)} objects (table at {BLOCK:#x}); the count of a race of one cabinet from "
-                 f"{COUNT_CELL:#x}, 16 to {MAX_CARS}; cars 16 to 39 take the records of cars 1 to 15, in blocks ahead of the "
+                 f"{COUNT_CELL:#x}, {MIN_CARS} to {MAX_CARS}; cars 16 to 39 take the records of cars 1 to 15, in blocks ahead of the "
                  f"arcade grid (routines at {COUNT_CODE:#x})")
