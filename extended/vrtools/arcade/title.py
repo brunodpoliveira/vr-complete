@@ -124,9 +124,9 @@ def _free_bank0_run(rs: RomSet, size: int, exclude=()) -> int:
     raise PatchError(f"no free run of {size} bytes in bank 0 for the title lettering")
 
 
-def install_title(rs: RomSet, exclude=()) -> RomSet:
-    """A copy of `rs` whose attract logo says "Extended" under "Racing". PatchError when the set's logo or boot list
-    is not the one this was drawn for."""
+def _lettering(rs: RomSet):
+    """The logo's lower map with the lettering (`tiles`, its shape `cols`), the new characters and the boot's uploads.
+    PatchError when the set's logo or boot list is not the one this was drawn for."""
     base, mode, rows, cols = struct.unpack_from("<HHII", rs.program, LOWER_MAP - 0x200000)
     if (base, mode, (rows, cols)) != (TILE_BASE, 1, MAP_SHAPE):
         raise PatchError(f"the logo's lower map at {LOWER_MAP:#x} is not the expected 27 x 62 tile map")
@@ -156,7 +156,20 @@ def install_title(rs: RomSet, exclude=()) -> RomSet:
                 index[t.tobytes()] = FREE_CHARS[len(chars)]
                 chars.append(char_bytes(t.tolist()))
             tiles[k] = index[t.tobytes()]
+    return tiles, chars, uploads
 
+
+def block_sizes(rs: RomSet) -> tuple[int, int]:
+    """vr-complete (release 0.4.0 test): the sizes of the two bank-0 blocks `install_title` writes, in its order: the characters
+    and the new boot list."""
+    _, chars, uploads = _lettering(rs)
+    return 4 + 32 * len(chars), 8 * len(uploads) + 16
+
+
+def install_title(rs: RomSet, exclude=()) -> RomSet:
+    """A copy of `rs` whose attract logo says "Extended" under "Racing". PatchError when the set's logo or boot list
+    is not the one this was drawn for."""
+    tiles, chars, uploads = _lettering(rs)
     out = dataclasses.replace(rs)
     blob = struct.pack("<I", len(chars)) + b"".join(chars)
     at = _free_bank0_run(out, len(blob), exclude)

@@ -199,7 +199,30 @@ def build(roms: Path, saturn: Path, out: Path, tune: dict[str, dict[str, float |
     try:
         patched, converted = build_all(rs, saturn, plans)
         print("progress: writing the set", flush=True)          # vr-complete (M4)
-        patched = ten_course_set(patched, converted, weather=weather, weather_tunes=weather_tunes)
+        # vr-complete (release 0.4.0 test, 2026-12-04): the pictures keep out of the weather's blocks, as in every other pack.
+        # The directory code grew after 0.3.0 (report 15), and a picture then went 16 bytes into "screen pieces 1". With the
+        # blocks kept, the room is full to a few bytes: the set is made with each order of the pictures that fits on paper
+        # (`tencourse.picture_orders`), the order of the names first, until one gives a set. When no order fits on paper,
+        # each picture gets one character less (32 bytes), and so on.
+        from vrtools.arcade.picture import PICTURE_CHARS
+        tries, done = [], None
+        for chars in (None, PICTURE_CHARS - 1, PICTURE_CHARS - 2, PICTURE_CHARS - 4, PICTURE_CHARS - 8):
+            for k in range(8):
+                try:
+                    done = ten_course_set(dataclasses.replace(patched), converted, weather=weather, weather_tunes=weather_tunes,
+                                          reserve_weather=weather, pictures_try=k, picture_chars=chars)
+                    break
+                except PatchError as e:
+                    tries.append(f"{chars or PICTURE_CHARS} characters, order {k}: {e}")
+                    if str(e).startswith("no picture order left"):
+                        break
+            if done is not None:
+                break
+        if done is None:
+            raise PatchError(f"no order of the select pictures gives a set; the tries: {' | '.join(tries)[:3000]}")
+        if tries:
+            print(f"progress: the select pictures after {len(tries)} tries (" + " | ".join(t[:140] for t in tries) + ")", flush=True)
+        patched = done
     except PatchError as e:
         print(f"build failed: {e}")
         return 2

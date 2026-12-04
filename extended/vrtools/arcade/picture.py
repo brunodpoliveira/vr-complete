@@ -176,8 +176,9 @@ def free_runs(rs, exclude: list[tuple[int, int]], min_size: int = 4096) -> list[
     for blob, base in ((rs.data[:0x100000], 0x100000), (rs.program, 0x200000)):
         for m in re.finditer(rb"\xff{%d,}" % min_size, blob):
             a, b = base + m.start() + 16, base + m.end() - 16
-            for x, n in exclude:
-                if x < b and a < x + n:                                     # cut the run around the excluded span
+            for x, n in sorted(exclude):                                    # (vr-complete, 2026-12-04: in address order. In list
+                if x < b and a < x + n:                                     # order a cut past a span skipped the spans below it.)
+                                                                            # Cut the run around the excluded span.
                     if x - a >= min_size:
                         out.append((a, x - a))
                     a = max(a, x + n)

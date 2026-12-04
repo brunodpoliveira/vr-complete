@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import itertools
 import math
 import re
 import struct
@@ -1398,7 +1399,8 @@ def install_reverse(rs: RomSet, entry: CourseEntry10, rev: Reversed, at: int, ra
 def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converted | None = None,
                    panels: bool = True, reverse: bool = True, crew: bool = True, originals_reverse: bool = True,
                    weather: bool = True, weather_tunes=None, menu: int | None = None, magic: bytes | None = None,
-                   reserve_weather: bool = False, original_pits: dict | None = None, pit_sign: bool = False) -> RomSet:
+                   reserve_weather: bool = False, original_pits: dict | None = None, pit_sign: bool = False,
+                   pictures_try: int | None = None, picture_chars: int | None = None) -> RomSet:
     """The directory for the three originals followed by `converted` (in order); remaining entries up to ten
     repeat `placeholder` (or the last converted course) under the remaining Saturn names. With `panels`, every
     non-original entry gets a generated select panel (its course outline and name on the host's frame). With `reverse`
@@ -1459,7 +1461,9 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
         if reverse and originals_reverse:                           # (vr-complete, M13) the originals' reverse spawn lists come
             end = ANNEX_MORE[0] if shape.blocks_base() is not None else SPAWN_ROOM[1]   # later: no picture in their room. A set with
             kept.append((SPAWN_ROOM[0], end - SPAWN_ROOM[0]))       # the second megabyte: none in its fixed blocks below the annex
-        out, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=kept)
+        needs = picture_needs(out, converted, reverse, originals_reverse) if pictures_try is not None else ()
+        out, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=kept,
+                                        order_try=pictures_try, needs=needs, max_chars=picture_chars)
         originals = [replace(e, picture=r) for e, r in zip(originals, records)]
         mine = dict(zip(shown, records[3:]))
         entries = [replace(e, picture=mine[copy_of.get(k, k)]) for k, e in enumerate(entries)]
@@ -1491,7 +1495,7 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
         from vrtools.arcade.origrev import install_origrev
         check_reserved_blocks()
         install_origrev(out, origrev_address(), lay["hudname"], lay["hudrev"])
-    out = install_title(out, exclude=held if shape.entries() != 10 else ())   # the attract logo's "Extended" (M6b: a longer set
+    out = install_title(out, exclude=held if shape.entries() != 10 or pictures_try is not None else ())   # the attract logo's "Extended" (M6b: a longer set
                                                                     # keeps it out of the storm's blocks; the released packs' as before)
     for c in converted:
         if c.far_cells:                                             # Phase 31 (prototype): after every other writer
@@ -1521,11 +1525,65 @@ def install_far(rs: RomSet, c: Converted) -> tuple[RomSet, dict]:
     return out, report
 
 
-def install_pictures(rs: RomSet, names: list[str], bases: list, exclude=()) -> tuple[RomSet, list[int]]:
+def picture_orders(runs: list, sizes: list[int], needs=()):
+    """vr-complete (release 0.4.0 test): the orders (tuples of indices into `sizes`) in which `install_pictures` places every
+    picture first fit in `runs` ([start, size] lists, as `install_pictures` has them after the originals' three maps), before
+    the record table, so that each of `needs`, a (size, regions) pair, still fits after them in that order: ANNEX_MARGIN
+    bytes free at each end, inside one of `regions` ((lo, hi) spans; None: any run). The order of `sizes` first, then the
+    other orders in lexicographic order. Arithmetic only: the real writers decide (`cli.build` tries the orders in turn)."""
+    def fit(pool, size, regions=None, margin=0) -> bool:
+        for r in pool:
+            at = (r[0] + margin + 15) // 16 * 16
+            if at + size + margin <= r[0] + r[1] and (regions is None or any(lo <= at and at + size + margin <= hi for lo, hi in regions)):
+                r[1] -= at + size - r[0]; r[0] = at + size
+                return True
+        return False
+    for order in itertools.permutations(range(len(sizes))):
+        pool = [r[:] for r in runs]
+        if all(fit(pool, sizes[i]) for i in order) \
+                and fit(pool, RECORD_BYTES * (3 + len(sizes))) and all(fit(pool, n, g, ANNEX_MARGIN) for n, g in needs):
+            yield order
+
+
+def picture_needs(rs: RomSet, converted: list, reverse: bool, originals_reverse: bool) -> list:
+    """vr-complete (release 0.4.0 test): what `ten_course_set` writes after the select pictures in their runs, as (size,
+    regions) for `picture_orders`: the reverse annex (`reverse_annex`, in `annex_regions`), the title's two blocks in bank 0
+    (`title.block_sizes`), then each originals' draw piece (`install_original_pictures`) that the boot ROM's erased run does
+    not hold after the lock pieces."""
+    from vrtools.arcade.origpic import data_sizes
+    variants = [k for k, c in enumerate(converted) if c.reverse is not None and not c.entry.hidden] if reverse else []
+    firsts = list(range(len(ORIGINALS))) if reverse and originals_reverse else []
+    count, needs = len(variants) + len(firsts), []
+    if count:
+        race = (maps_offset() + LOAD_SIZE * count + 15) // 16 * 16
+        needs.append((race + RACE_BLOB_BYTES * count, annex_regions()))
+    from vrtools.arcade.title import block_sizes
+    needs += [(n, [(0x100000, 0x200000)]) for n in block_sizes(rs)]
+    if firsts:
+        sizes = [data_sizes(rs, art) for art in firsts]
+        boot = [BOOT_FREE[0], BOOT_FREE[1] - BOOT_FREE[0]]
+        def into_boot(size: int) -> bool:
+            at = (boot[0] + 15) // 16 * 16
+            if at + size <= boot[0] + boot[1]:
+                boot[1] -= at + size - boot[0]; boot[0] = at + size
+                return True
+            return False
+        for _, lock in sizes:
+            into_boot(lock)
+        needs += [(draw, None) for draw, _ in sizes if not into_boot(draw)]
+    return needs
+
+
+def install_pictures(rs: RomSet, names: list[str], bases: list, exclude=(), order_try: int | None = None,
+                     needs=(), max_chars: int | None = None) -> tuple[RomSet, list[int]]:
     """Phase 21: the seven entries' pictures (`bases` lettered with `names`, quantised), the originals' maps and the ten
     picture records, placed in free runs of bank 0 and the program ROM (outside the directory's code area). Returns the
     new RomSet and the ten record addresses (the three originals first). `exclude` (Phase 90, pack 2): more (start, size) spans
-    the pictures must not take (the storm's blocks, placed later)."""
+    the pictures must not take (the storm's blocks, placed later). `order_try` (vr-complete, release 0.4.0 test): with None the
+    entries' pictures go in the order of `names`. With k they go in the k-th order (`picture_orders`) in which every picture
+    fits and the `needs` still fit after them. The records keep the order of `names`. The Saturn pack needs it: in name order
+    a picture missed its run by 16 bytes, and the reverse annex and the originals' draw pieces then found no run. `max_chars`:
+    the most characters of an entry's picture (None: `picture.PICTURE_CHARS`), 32 bytes each."""
     out = dataclasses.replace(rs)
     masks = letters(rs)
     runs = [list(r) for r in free_runs(rs, picture_exclusions() + list(exclude))]
@@ -1548,14 +1606,24 @@ def install_pictures(rs: RomSet, names: list[str], bases: list, exclude=()) -> t
         local = original_map(rs, art)
         at = place(lambda a: struct.pack("<336H", *local), 672)
         records.append(original_record(out, art, at))
-    for name, base in zip(names, bases):
-        p = quantise(with_name(base, name, masks))
-        size = len(picture_blob(p, 0)[0])
+    pictures = [quantise(with_name(base, name, masks), **({} if max_chars is None else {"max_chars": max_chars}))
+                for name, base in zip(names, bases)]
+    sizes = [len(picture_blob(p, 0)[0]) for p in pictures]
+    if order_try is None:
+        order = range(len(pictures))
+    else:
+        orders = picture_orders([r[:] for r in runs], sizes, needs)
+        order = next(itertools.islice(orders, order_try, None), None)
+        if order is None:
+            raise PatchError(f"no picture order left: {order_try} orders of the {len(sizes)} pictures fit with the needs {list(needs)}")
+    mine = {}
+    for i in order:
         holder = {}
-        def blob_of(a, p=p):
+        def blob_of(a, p=pictures[i]):
             holder["blob"], holder["rec"] = picture_blob(p, a)
             return holder["blob"]
-        place(blob_of, size)
-        records.append(holder["rec"])
+        place(blob_of, sizes[i])
+        mine[i] = holder["rec"]
+    records += [mine[i] for i in range(len(pictures))]
     table = place(lambda a: b"".join(encode_record(r) for r in records), RECORD_BYTES * len(records))
     return out, [table + RECORD_BYTES * k for k in range(len(records))]

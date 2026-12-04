@@ -96,3 +96,30 @@ def test_a_picture_blob_lays_out_its_parts():
     assert len(blob) == rec.map_addr + 672 - 0x1000 and (rec.a_dst, rec.a_chosen_addr, rec.a_grey_addr) == (0, 0, 0)
     assert list(struct.unpack_from("<48H", blob, rec.grey_addr - 0x1000)) == grey(p.palettes)
     assert list(struct.unpack_from("<336H", blob, rec.map_addr - 0x1000)) == p.map
+
+
+def test_free_runs_cut_at_every_excluded_span_in_address_order():
+    """vr-complete (release 0.4.0 test, 2026-12-04): the spans are cut in address order, whatever the order of the list. Before,
+    a cut at a high span moved the start past the lower spans, and the Saturn pack put a picture on the weather's block."""
+    from types import SimpleNamespace
+    from vrtools.arcade.picture import free_runs
+    rs = SimpleNamespace(data=bytes(0x100000), program=b"\x00" * 16 + b"\xff" * 0x10000 + b"\x00" * 16)
+    lo, hi = 0x200010 + 16, 0x200010 + 0x10000 - 16
+    spans = [(lo + 0xC000, 0x100), (lo + 0x6000, 0x100), (lo + 0x2000, 0x100)]
+    runs = free_runs(rs, spans)
+    assert runs == free_runs(rs, sorted(spans))
+    assert all(a + n <= x or a >= x + m for a, n in runs for x, m in spans)
+    assert runs[0] == (lo, 0x2000) and runs[-1][0] + runs[-1][1] == hi
+
+
+def test_picture_orders_keep_room_for_the_needs():
+    """vr-complete (release 0.4.0 test, 2026-12-04): the Saturn pack's runs and pictures as measured. In the order of the names
+    the pictures do not fit. The first order found leaves the reverse annex its run and one draw piece its run."""
+    from vrtools.arcade.tencourse import picture_orders
+    runs = [[0x1D8FF0, 25168], [0x1F94E0, 26160], [0x28A084, 21148], [0x2B6710, 31312]]   # (after the three 672-byte maps)
+    sizes = [11168, 11136, 11168, 10112, 11168, 9984, 10752]
+    needs = [(20528, [(0x27B4CF, 0x28F5D0), (0x2B1842, 0x2BE8B0)]), (4848, None)]
+    orders = list(picture_orders(runs, sizes, needs))
+    assert tuple(range(7)) not in orders and orders[0] == (0, 2, 3, 4, 1, 5, 6)
+    assert runs[0] == [0x1D8FF0, 25168]                           # the runs given are not changed
+    assert next(picture_orders(runs, [4096] * 3)) == (0, 1, 2)    # the order of the names first when it fits
