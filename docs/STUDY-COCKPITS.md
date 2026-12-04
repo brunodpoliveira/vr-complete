@@ -149,3 +149,16 @@ Limits of part 2:
 - The 32X dashboard is a plain dark panel with no dial. The arcade needle stays on it, at the place of the hidden arcade dial.
 - The Saturn steering wheel model (75) is not used: the arcade steering wheel and hands stay. The F-160 shows its own wheels (the arcade wheel objects), at the place of its meshes 76 and 77. The Go Kart shows the meshes 76 and 77, which do not turn.
 - The study did not run the Saturn game (no Saturn emulator on this PC). The Go Kart wheels come from the Saturn data, not from a picture of the game.
+
+## The cockpit after a crash (2026-12-03)
+
+His order: "do the crash test next". The tool is `/home/pc/vr-sets/tools/crash-drive.sh PACK NAME COURSE CAR [VIEW]`. It makes a swerve at race frame 900 (`VR_TEST_SWERVE`) and logs the damage bits (`VR_LOG_DAMAGE`). The pictures are in `/home/pc/vr-sets/logs/crash`.
+
+- The game damages a car only on the Acropolis data index (`docs/OPTION-B.md`), so the test races on Acropolis. Nine of the 10 cars got damage in the race. The F-160 got none.
+- The damaged F-1 parts stay hidden. Each car keeps its own cockpit after a change of the damage bits.
+- A big crash moves the camera out of the car and back, also in the cockpit view. From the crash to the return the game draws the body of the car, not the cockpit object. A log of the drawn objects shows this from race frame 938 to 1136 (CLASSIC). So the flip shows the body from outside. This is correct.
+- Fault: on the way back the camera goes through the body. The CLASSIC is tall and closed, and the view was black for about 20 frames. The COUPE showed the inside of its body.
+
+The correction is in `src/games/vr/gameplay.cpp` (`camera_inside_model`). In the cockpit view, the program does not draw the body of the player while the camera is inside the box of the body. It also hides the wheel objects of the car on that frame and the next. The box comes from the vertices of the model. The camera position comes from the object matrix of the renderer.
+
+Pictures after the correction: the CLASSIC shows the road and the arcade steering wheel from race frame 1110 to 1130, and its cockpit at 1140. The COUPE shows the road from 1120 to 1140, with no wheels in the air.
