@@ -774,6 +774,10 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		}
 		const uint8_t phase = machine.work_ram()[0x1138];
 		const bool own_race = state->standalone_car_color && (phase == 0x12 || phase == 0x14) && machine.read8(0x40dc8c) == 0;
+		// The player's race and its end (GitHub issue 4): after the line the game drives the car past the GOAL banner and shows
+		// it on the RESULT screen (phases 15 to 1E). A car of the directory keeps its models, wheels and handling there. With the
+		// arcade's cells the GO KART became the F-1 at the GOAL camera, at the F-1's speed. The race clock stays race-only.
+		const bool car_race = own_race || (state->standalone_car_color && phase >= 0x15 && phase <= 0x1e && machine.read8(0x40dc8c) == 0);
 		// OPTION-B: the tyre wear of the Grand Prix mode (report 12.1; docs/OPTION-B.md, "Tyre wear"). The race start (FE8BD8, or
 		// the pack's `pitstops` routine at that address) gives the player's car its pit stops (+1BF). In a Grand Prix that count
 		// is 0 only when the course has no pit entry (the arcade's Bay Bridge, an entry of a pack with no pit quad). The count is
@@ -801,17 +805,17 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// (the pack's routine reads the cell) in the player's own race, else the arcade car's.
 		if (state->cars) {
 			const uint32_t entry = CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(std::max(state->car, 1) - 1);
-			const uint32_t wheels = own_race && state->car > 0 ? machine.read32(entry + 40) : 0;
+			const uint32_t wheels = car_race && state->car > 0 ? machine.read32(entry + 40) : 0;
 			const uint32_t wanted = wheels ? wheels : CAR_WHEEL_TABLE;
 			if (machine.read32(CAR_WHEEL_CELL) != wanted) machine.write32(CAR_WHEEL_CELL, wanted);
 			// The same for its gears and its engine (the pack's code reads each table through its
 			// cell: a cell must hold a table at each moment, so this runs on each frame).
-			const uint32_t handling = own_race && state->car > 0 ? machine.read32(entry + CAR_HANDLING) : 0;
+			const uint32_t handling = car_race && state->car > 0 ? machine.read32(entry + CAR_HANDLING) : 0;
 			for (uint32_t t = 0; t < 6; t++) {
 				const uint32_t table = handling ? handling + HANDLING_OFFSETS[t] : ARCADE_HANDLING[t];
 				if (machine.read32(CAR_HANDLING_CELLS + 4 * t) != table) machine.write32(CAR_HANDLING_CELLS + 4 * t, table);
 			}
-			const uint32_t values = own_race && state->car > 0 ? machine.read32(entry + CAR_GRIP) : 0;
+			const uint32_t values = car_race && state->car > 0 ? machine.read32(entry + CAR_GRIP) : 0;
 			const uint32_t grip = uint32_t(int32_t(int16_t(values & 0xffff)));
 			// The race clock for the car. The builder gives a share only to a car far below the arcade car (cars.py,
 			// clock_skip). "For the car" takes the top speed from the car's gear table: the top gear of a car is the
@@ -827,16 +831,17 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				clock = top < 1.0f ? uint32_t(std::clamp(std::lround(256.0f * (1.0f - top)), 0l, 255l)) : 0;
 			}
 			if (machine.read32(CAR_GRIP_CELL) != grip) machine.write32(CAR_GRIP_CELL, grip);
+			if (!own_race) clock = 0;
 			if (machine.read32(CAR_CLOCK_CELL) != clock) machine.write32(CAR_CLOCK_CELL, clock);
-			const uint32_t engine = own_race && state->car > 0 && state->car_entry_bytes >= int(CAR_ENGINE) + 4 ? machine.read32(entry + CAR_ENGINE) : 0;
+			const uint32_t engine = car_race && state->car > 0 && state->car_entry_bytes >= int(CAR_ENGINE) + 4 ? machine.read32(entry + CAR_ENGINE) : 0;
 			if (machine.read32(CAR_ENGINE_CELL) != engine) machine.write32(CAR_ENGINE_CELL, engine);
-			uint32_t brake = own_race && state->car > 0 && state->car_entry_bytes >= int(CAR_BRAKE) + 4 ? machine.read32(entry + CAR_BRAKE) : 0;
+			uint32_t brake = car_race && state->car > 0 && state->car_entry_bytes >= int(CAR_BRAKE) + 4 ? machine.read32(entry + CAR_BRAKE) : 0;
 			if (!brake) brake = ARCADE_BRAKE;
 			if (machine.read32(CAR_BRAKE_CELL) != brake) machine.write32(CAR_BRAKE_CELL, brake);
 			if (machine.read32(CAR_BRAKE_LIMIT_CELL) != (brake | 0x80000000u)) machine.write32(CAR_BRAKE_LIMIT_CELL, brake | 0x80000000u);
 			set_cockpit_cells(machine, *state);
 		}
-		if (!own_race) return;
+		if (!car_race) return;
 		// The other drivers' cars (M7 step 4): each one takes, by its record's number, the next
 		// car of the directory that has a model for another driver, or stays the arcade's.
 		if (state->rival_cars && state->cars) {
@@ -905,6 +910,30 @@ gameplay_callbacks create_gameplay(model1 &machine)
 	};
 	callbacks.object_model = [&machine, state, rival_paint](uint32_t owner, uint32_t &texture, uint32_t &polygon, uint32_t &size) {
 		rival_paint->owner = 0;
+		// The player's car of the directory (GitHub issue 4): the game draws the F-1's damaged bodies from its own lists, not
+		// from the car record's model pointers. After a hard crash (damage bits +1AB) it takes FD377A by the bits, and the
+		// draw at FFB361 takes FD377A by +131. So a GO KART showed as a damaged F-1. The first object of each of these
+		// bodies, and the arcade body, is drawn as the first object of the car's own row (the body near the camera).
+		if (state->cars && state->car > 0 && state->standalone_car_color && machine.read8(0x40dc8c) == 0 &&
+			owner == machine.read32(0x501320) && car_record_index(owner) >= 0) {
+			static std::set<uint32_t> f1_bodies;
+			if (f1_bodies.empty()) {
+				const auto first_object = [&](uint32_t slot) { return machine.read32(machine.read32(slot)); };
+				f1_bodies.insert(first_object(0xfcd395 + 4));
+				for (uint32_t i = 0; i < 16; i++) f1_bodies.insert(first_object(0xfd377a + 4 * i));
+				for (uint32_t i = 0; i < 3; i++) f1_bodies.insert(first_object(0xfd4a39 + 4 * i));
+			}
+			if (f1_bodies.count(polygon)) {
+				const uint32_t table = CAR_DIRECTORY + 16 + uint32_t(state->car_entry_bytes) * uint32_t(state->car - 1) + 16;
+				const uint32_t row = machine.read32(table + 4);
+				if (row >= 0x200000 && row <= 0x7ffff0 && machine.read32(row) && machine.read32(row) != polygon) {
+					polygon = machine.read32(row);
+					texture = machine.read32(row + 4);
+					size = 0;
+				}
+			}
+			return;
+		}
 		if (!state->player_model_rivals || owner < 0x400d00 || owner > 0x403280 ||
 			(owner - 0x400d00) % 0x280 || owner == machine.read32(0x501320)) return;
 		const auto descriptor_at = [&](uint32_t slot) {
