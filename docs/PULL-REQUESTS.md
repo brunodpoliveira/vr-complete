@@ -12,12 +12,15 @@ The project owner approved each text before it went out.
 | Item | Where | State |
 | --- | --- | --- |
 | E1: `assign_colours` keeps the nearest palette entry of each colour | [ppeltriaux/virtua-racing-extended, pull request 9](https://github.com/ppeltriaux/virtua-racing-extended/pull/9) | Open |
-| R1: the job count of the Windows package script on Linux | [svera/model1-recomps, pull request 60](https://github.com/svera/model1-recomps/pull/60) | Open. His review of 2026-12-01 asked that `JOBS=00` gives the fallback too: corrected in a second commit, with an answer in the pull request |
+| R1: the job count of the Windows package script on Linux | [svera/model1-recomps, pull request 60](https://github.com/svera/model1-recomps/pull/60) | Merged 2026-12-01. His review asked that `JOBS=00` gives the fallback too: corrected in a second commit before the merge |
 | A hello message to the author of the runtime, with the question for R2 | [A comment in issue 44 of svera/model1-recomps](https://github.com/svera/model1-recomps/issues/44#issuecomment-7298764555) | Posted |
 | A hello message to the author of the builder | [A comment in issue 2 of ppeltriaux/virtua-racing-extended](https://github.com/ppeltriaux/virtua-racing-extended/issues/2#issuecomment-7298765005) | Posted |
 | R2: the course cursor for an Extended wheel | [svera/model1-recomps, pull request 64](https://github.com/svera/model1-recomps/pull/64), on the branch `vr-extended` | Merged 2026-12-01 into `vr-extended` |
-| R3: the game RAM stays the same with Full draw distance (`vr_gameplay_test` failed in `rom_draw_distance` on every PC) | [svera/model1-recomps, pull request 67](https://github.com/svera/model1-recomps/pull/67), on the branch `vr-draw-distance-ram` | Open. Sent 2026-12-01 with his word ("Write the PR"). It reverses the design of 94a8e0f: far props are drawn from saved state and do not move |
+| R3: the game RAM stays the same with Full draw distance (`vr_gameplay_test` failed in `rom_draw_distance` on every PC) | [svera/model1-recomps, pull request 67](https://github.com/svera/model1-recomps/pull/67), on the branch `vr-draw-distance-ram` | Merged 2026-12-03. Sent 2026-12-01 with his word ("Write the PR"). It reverses the design of 94a8e0f: far props are drawn from saved state and do not move |
 | R4 (held): the RAM code check compares work RAM in place | Branch `vr-extended-rain-speed` (e134ceb) in the local clone of the runtime, not pushed | Held 2026-12-01. On upstream it gives no gain today: its VR map has no RAM code range. It goes out with a later pull request that loads the Extended sets with rain (v0.4 and later) |
+| R7: the crash when player 2 leaves a split screen session (roadmap report 21) | [svera/model1-recomps, pull request 75](https://github.com/svera/model1-recomps/pull/75), on the branch `fix-split-screen-join-gpu` | Open. Sent 2026-12-05 with his word ("Yes, open the PRs"). Upstream `main` crashed in 2 of 2 runs, the branch in 0 of 2 |
+| R8: a hidden window waits for the GPU after each present | [svera/model1-recomps, pull request 76](https://github.com/svera/model1-recomps/pull/76), on the branch `hidden-window-gpu-wait` | Open. Sent 2026-12-05. On lavapipe, a hidden run of 7200 frames peaked at 1606 MB on `main` and at 763 MB on the branch |
+| R9: HUD groups in a wide view are drawn after all clears | [svera/model1-recomps, pull request 77](https://github.com/svera/model1-recomps/pull/77), on the branch `fix-hud-pin-draw-order` | Open. Sent 2026-12-05. A new case in `hud_edge_pinning` fails on `main` and passes on the branch |
 
 - The two branches are in two forks of the project owner: `brunodpoliveira/virtua-racing-extended` and `brunodpoliveira/model1-recomps`.
 - Each commit has the noreply address of his GitHub account, and a `Co-Authored-By` line for the AI coding assistant.
@@ -168,7 +171,7 @@ I read each repository through the GitHub API on 2026-11-30, with read access on
 - The unchanged runtime at `557d632` does the same with the arcade set. The saves are complete before that point.
 - A hidden run is a test path, so a player does not see this.
 - **Not verified.** The same run on the `main` branch of today. A report needs the exact command and the stack trace.
-- **Update 2026-12-01: a patch exists now** (commit `f594d8c` of this repository, roadmap report 21). A player sees the fault: the project owner had the crash two times when player 2 left a split screen session. The cause is in the join path of `src/host/main.cpp`, which is the same in the runtime: a joining cabinet does not call `setup_composition`, so its 3D takes a GPU device of its own. The patch is one call. It is a candidate for a pull request to the runtime, class (a). Nothing is sent: it needs the word of the project owner.
+- **Update 2026-12-01: a patch exists now** (commit `f594d8c` of this repository, roadmap report 21). A player sees the fault: the project owner had the crash two times when player 2 left a split screen session. The cause is in the join path of `src/host/main.cpp`, which is the same in the runtime: a joining cabinet does not call `setup_composition`, so its 3D takes a GPU device of its own. The patch is one call. It is a candidate for a pull request to the runtime, class (a). **Sent 2026-12-05** as pull request 75 (see "What went out").
 
 ### Class (c) in the runtime tree
 
