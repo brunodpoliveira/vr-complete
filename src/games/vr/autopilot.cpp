@@ -43,6 +43,9 @@ void autopilot::tune_from_environment()
 	if (const char *e = getenv("VR_PILOT_STEP_ASIDE")) tune.step_aside = atoi(e);
 	if (const char *e = getenv("VR_PILOT_CROSS")) tune.cross = float(atof(e));
 	if (const char *e = getenv("VR_PILOT_CROSS_MAX")) tune.cross_max = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_FOLLOW_WIDTH")) tune.follow_width = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_PASS_WIDTH")) tune.pass_width = float(atof(e));
+	if (const char *e = getenv("VR_PILOT_PASS_KEEP")) tune.pass_keep = float(atof(e));
 	debug = getenv("VR_PILOT_DEBUG") != nullptr;
 	if (debug) debug_period = std::max(1, atoi(getenv("VR_PILOT_DEBUG")) > 1 ? atoi(getenv("VR_PILOT_DEBUG")) : 120);
 	if (const char *e = getenv("VR_PILOT_VIA")) {
@@ -150,11 +153,15 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 			const float ahead = ox * fx + oz * fz, lateral = ox * fz - oz * fx;
 			const int other_speed = m.read8(other + 0x14) | m.read8(other + 0x15) << 8;
 			if (std::hypot(ox, oz) < near_d) near_d = std::hypot(ox, oz), near_ahead = ahead, near_lateral = lateral, near_speed = other_speed;
-			if (ahead > -3.0f && ahead < 12.0f + float(speed_now) * 0.12f && std::fabs(lateral) < 3.0f && other_speed < speed_now + 10)
+			if (ahead > -3.0f && ahead < 12.0f + float(speed_now) * 0.12f && std::fabs(lateral) < tune.pass_width && other_speed < speed_now + 10)
 				side = lateral >= 0.0f ? -1.0f : 1.0f;
+			// With `pass_keep`: the car is beside that car, more than `pass_width` from it. It keeps to its side until it passes.
+			else if (side == 0.0f && pass_side != 0.0f && ahead > -3.0f && ahead < 12.0f + float(speed_now) * 0.12f &&
+			         std::fabs(lateral) < tune.pass_keep && lateral * pass_side < 0.0f && other_speed < speed_now + 10)
+				side = pass_side;
 			// With `follow`: a slower car close ahead and in the car's way. The move to the side takes about 30 frames, so
 			// before it is done the car keeps to the speed of the other car (on Highland it hit them and lost up to 300 frames)
-			if (tune.follow > 0.0f && ahead > 0.0f && ahead < tune.follow + float(speed_now) * 0.05f && std::fabs(lateral) < 3.5f)
+			if (tune.follow > 0.0f && ahead > 0.0f && ahead < tune.follow + float(speed_now) * 0.05f && std::fabs(lateral) < tune.follow_width)
 				follow_speed = std::min(follow_speed, float(other_speed));
 		}
 		// `step_aside`: stuck on the line
@@ -169,6 +176,7 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 			}
 		}
 		else if (racing >= aside_until) slow_since = -1;
+		pass_side = side;
 		const float goal = racing < aside_until ? aside : side * tune.pass;
 		offset += std::clamp(goal - offset, -0.12f, 0.12f);
 		mine_debug = (x - here.first) * fz - (z - here.second) * fx;

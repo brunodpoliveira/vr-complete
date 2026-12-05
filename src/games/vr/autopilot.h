@@ -37,6 +37,12 @@ public:
 		                         // (0: steer at the point `ahead` points on, the rule before 2026-12-03)
 		float look_min = 24.0f, look_max = 48.0f;   // (look_max 64 until 2026-12-04)
 		float follow = 16.0f;    // keep to the speed of a slower car in the way, this many units (+ 0.05 a unit of speed) ahead (0: off)
+		float follow_width = 2.5f;   // a car is in the way for `follow` when it is less than this to the side (3.5 until
+		                             // 2026-12-05: with `pass_keep`, 2.5 was 1.9% faster on the bench)
+		float pass_width = 3.0f;     // a slower car near ahead and less than this to the side makes the car pass it (`pass`)
+		float pass_keep = 6.5f;      // keep the side of a pass while that car is near ahead and less than this to the side
+		                             // (0: off, until 2026-12-05). Without it the side ended at `pass_width`, and the car went
+		                             // back to the line before it passed: on Acropolis it kept 2 to 3.5 units off for 130 points
 		float wide = 0.35f;      // a heading error (radians) above this slows the car to `wide_speed`
 		float wide_speed = 110.0f;
 		float even = 8.0f;       // more than 0: steer and measure the bends on a copy of the line with a point each `even`
@@ -61,7 +67,7 @@ public:
 	// The values from the environment, for a study: VR_PILOT_GAIN, VR_PILOT_AHEAD, VR_PILOT_YAW, VR_PILOT_CAUTION,
 	// VR_PILOT_PASS, VR_PILOT_BRAKE, VR_PILOT_SIDE, VR_PILOT_JOIN, VR_PILOT_UNSTICK, VR_PILOT_DEAD, VR_PILOT_LIFT, VR_PILOT_LOOK,
 	// VR_PILOT_LOOK_MIN, VR_PILOT_LOOK_MAX, VR_PILOT_BY_DISTANCE, VR_PILOT_FOLLOW, VR_PILOT_WIDE, VR_PILOT_WIDE_SPEED, VR_PILOT_EVEN, VR_PILOT_FAR_GAIN,
-	// VR_PILOT_STEP_ASIDE, VR_PILOT_CROSS, VR_PILOT_CROSS_MAX
+	// VR_PILOT_STEP_ASIDE, VR_PILOT_CROSS, VR_PILOT_CROSS_MAX, VR_PILOT_FOLLOW_WIDTH, VR_PILOT_PASS_WIDTH, VR_PILOT_PASS_KEEP
 	// and VR_PILOT_DEBUG. VR_PILOT_VIA="x z x z ..." gives the points of `via`, VR_PILOT_VIA_LAP, VR_PILOT_VIA_REACH and VR_PILOT_VIA_SPEED its other values.
 	void tune_from_environment();
 	// A new race: forget the line and the laps.
@@ -90,6 +96,7 @@ private:
 	float mark_off = 0.0f, last_yaw = 0.0f;  // the distance to the line at `mark_frame`; the heading in the last frame
 	int slow_since = -1, slow_point = 0, aside_until = 0;   // see `step_aside`
 	float aside = 0.0f;
+	float pass_side = 0.0f;   // the side of the pass in the last frame (see `pass_keep`)
 	int via_next = -1;     // the point of `via` that the car drives to; -1 before the first, via.size() after the last
 	std::vector<int> m_lap_frames;
 	int m_hits = 0, last_speed = -1, hit_frame = -100;
