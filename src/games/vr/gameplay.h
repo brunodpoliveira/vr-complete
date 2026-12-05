@@ -16,6 +16,7 @@ struct gameplay_state : game::gameplay_state
 {
 	bool extended_draw_distance = true;
 	bool lod = false;
+	bool player_model_rivals = false;
 	bool scenery_pending = false;
 	bool attract_rank_pending = false;
 	bool standalone_car_color = false;
@@ -45,6 +46,10 @@ struct gameplay_state : game::gameplay_state
 	bool tyre_wear_checked = false;   // the count was read in this race
 	std::array<bool, 256> scenery_selected{};
 	std::array<uint32_t, 8> nearby_scenery{};   // camera's 5x5 cells, without directional culling
+	// Animated props whose visibility gate the CPU read, with the gate's result: prop_gates for
+	// the current game update, gated_props for the update whose scenery list FF7DC5 completed.
+	// The CPU runs these gates before it selects the scenery cells.
+	std::vector<std::pair<uint32_t, bool>> prop_gates, gated_props;
 	struct observed_car {
 		uint32_t flags = 0;
 		std::array<uint8_t, 0x1c6 - 0x14> race{};
@@ -94,7 +99,14 @@ bool has_room_for_cars(model1 &machine);
 void set_time_trial(model1 &machine, bool on);
 inline constexpr int TIME_TRIAL_CARS = 2;   // the player's car and the parked car (morecars.py, step 5)
 inline constexpr float TIME_TRIAL_PARK = 50000.0f;   // x and z of the parked car: off the course map and far from each car
+void set_player_model_rivals(model1 &machine, bool enabled);
 float lod_distance(bool enabled, uint32_t caller, float distance);
+// The visibility gate (FFxxxx) and mask of an animated prop's handler, or 0 if it has none.
+uint32_t animated_prop_gate(uint32_t handler);
+uint32_t animated_prop_mask(uint32_t handler);
+// Renderer-only copies of an animated prop, posed from its record as its handler draws it.
+// The pose that the CPU drew last: a culled record's fields stay as that drawing left them.
+std::vector<render_object> animated_prop_objects(model1 &machine, uint32_t record);
 int language_value(model1 &machine);   // 0 Japanese, 1 English, -1 before EEPROM initialization
 bool set_language(model1 &machine, int language);
 inline constexpr int FREE_PLAY = 26;

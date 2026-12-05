@@ -82,9 +82,11 @@ android {
         games.each { id, game ->
             create(id) {
                 dimension 'game'
+                def appTitle = game.appTitle ?: "${game.title} Recomp"
                 applicationId game.applicationId
-                manifestPlaceholders = [appLabel: "${game.title} Recomp"]
+                manifestPlaceholders = [appLabel: appTitle]
                 buildConfigField 'String', 'GAME_TITLE', "\"${game.title}\""
+                buildConfigField 'String', 'APP_TITLE', "\"${appTitle}\""
                 buildConfigField 'String', 'GAME_ARCHIVE', "\"${id}.zip\""
                 buildConfigField 'String', 'IO_ARCHIVE', "\"${game.io}\""
                 buildConfigField 'String', 'LOG_NAME', "\"${game.log}\""

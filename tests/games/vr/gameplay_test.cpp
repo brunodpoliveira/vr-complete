@@ -644,6 +644,83 @@ static void lod_settings()
 	assert(!state->lod);
 }
 
+static void rival_player_models()
+{
+	model1::regions regions;
+	regions.title = game::id{ "vr" };
+	regions.maincpu.resize(0x1000000);
+	const auto write_rom = [&](uint32_t address, uint32_t value) {
+		std::memcpy(regions.maincpu.data() + address, &value, sizeof value);
+	};
+	// Rival row 3 near/far bodies; player livery 5 body and far body.
+	write_rom(0xfcd395 + 3 * 32, 0x200000);
+	write_rom(0xfcd395 + 3 * 32 + 4, 0x200000);
+	write_rom(0xfcd395 + 3 * 32 + 12, 0x200010);
+	write_rom(0xfcd395 + 3 * 32 + 0x14, 2);
+	write_rom(0xfcd195 + 5 * 32 + 4, 0x200020);
+	write_rom(0xfcd195 + 5 * 32 + 12, 0x200030);
+	write_rom(0x200000, 0x1000); write_rom(0x200004, 0x50000);
+	write_rom(0x200010, 0x1100); write_rom(0x200014, 0x50010);
+	write_rom(0x200020, 0x2000); write_rom(0x200024, 0x60000);
+	write_rom(0x200030, 0x2100); write_rom(0x200034, 0x60010);
+	regions.polygons.resize((0x2100 + 6 + 6 * 10 + 1) * 4);
+	for (uint32_t polygon : {0x1000u, 0x2000u, 0x2100u}) {
+		const float initial[] = {0, 0, 0, 0, 1, 0};
+		std::memcpy(regions.polygons.data() + polygon * 4, initial, sizeof initial);
+		for (int face = 0; face < 6; face++) {
+			const uint32_t flags = 0x1201;
+			const float points[] = {0, 0, 1, float(face + 1), 0, 0, float(face + 1), 1, 0};
+			const size_t at = (polygon + 6 + face * 10) * 4;
+			std::memcpy(regions.polygons.data() + at, &flags, sizeof flags);
+			std::memcpy(regions.polygons.data() + at + 4, points, sizeof points);
+		}
+	}
+	model1 machine(std::move(regions));
+	model1::simulation_state saved;
+	assert(machine.save_simulation_state(saved));
+	const std::array<uint16_t, 6> rival_pens{0x104, 0x106, 0x108, 0x10f, 0x13, 0x0d};
+	for (int i = 0; const uint16_t pen : rival_pens)
+		saved.tgp_ram[0x10001 + i++] = pen;
+	for (int i = 0; i < 6; i++)
+		for (uint32_t texture : {0x20001u, 0x20011u})
+			saved.tgp_ram[texture + i] = i == 5 ? 0x0d : i == 4 ? 0x1f : 0x1e6;
+	assert(machine.load_simulation_state(saved));
+	const auto callbacks = game::vr::create_gameplay(machine);
+	machine.write32(0x501320, 0x400d00);
+	const auto replace = [&](uint32_t owner, uint32_t polygon) {
+		uint32_t texture = 0x40000, size = 100;
+		callbacks.object_model(owner, texture, polygon, size);
+		return std::array<uint32_t, 3>{ polygon, texture, size };
+	};
+	assert((replace(0x400d00 + 0x280, 0x1000) == std::array<uint32_t, 3>{ 0x1000, 0x40000, 100 }));
+	std::static_pointer_cast<game::vr::gameplay_state>(callbacks.state)->player_model_rivals = true;
+	assert((replace(0x400d00 + 0x280, 0x1000) == std::array<uint32_t, 3>{ 0x2000, 0x60000, 0 }));
+	const auto paint = callbacks.object(0x400f80, 0x60000, 0x2000, 0, nullptr).surface;
+	assert(paint);
+	for (int i = 0; i < 6; i++) {
+		game::surface_effects surface{uint16_t(0xa000 | (i == 5 ? 0x0d : i == 4 ? 0x1f : 0x1e6))};
+		paint(i, 0x1201, {0, 0, 1}, false, surface);
+		assert(surface.material == (0xa000 | rival_pens[i]));
+	}
+	assert((replace(0x400d00 + 0x280, 0x1100) == std::array<uint32_t, 3>{ 0x2100, 0x60010, 0 }));
+	game::surface_effects far_surface{0x1e6};
+	callbacks.object(0x400f80, 0x60010, 0x2100, 0, nullptr).surface(2, 0x1201, {0, 0, 1}, false, far_surface);
+	assert(far_surface.material == 0x108);
+	assert((replace(0x400d00 + 0x280, 0x1200) == std::array<uint32_t, 3>{ 0x1200, 0x40000, 100 }));
+	assert((replace(0x400d00, 0x1000) == std::array<uint32_t, 3>{ 0x1000, 0x40000, 100 }));
+	assert((replace(1, 0x1000) == std::array<uint32_t, 3>{ 0x1000, 0x40000, 100 }));
+	game::surface_effects untouched{0x1e6};
+	callbacks.object(0x400f80, 0x60000, 0x2000, 0, nullptr).surface(0, 0x1201, {0, 0, 1}, false, untouched);
+	assert(untouched.material == 0x1e6);
+	// Cached geometry follows live material uploads rather than caching the colours.
+	for (int i = 0; i < 6; i++) saved.tgp_ram[0x10001 + i] = 0x108;
+	assert(machine.load_simulation_state(saved));
+	replace(0x400f80, 0x1000);
+	game::surface_effects updated{0x1e6};
+	callbacks.object(0x400f80, 0x60000, 0x2000, 0, nullptr).surface(0, 0x1201, {0, 0, 1}, false, updated);
+	assert(updated.material == 0x108);
+}
+
 static void animated_scenery_settings()
 {
 	model1::regions regions;
@@ -657,6 +734,9 @@ static void animated_scenery_settings()
 		machine.set_rear_view(rear);
 		auto state = std::static_pointer_cast<game::vr::gameplay_state>(machine.game_state());
 		for (int i = 0; i < 8; i++) state->nearby_scenery[i] = 1u << (i * 3);
+		// The gates also control animation and collisions: they always read the arcade's masks.
+		// A gate's read of its record's own cell only notes the result for the renderer.
+		machine.cpu().set_reg(25, 0x407900);
 		for (uint32_t pc : { 0xffd77au, 0xffd928u, 0xffdabau, 0xffc1b2u, 0xffbf7bu, 0xffb57eu,
 			0xffb0ebu, 0xffb769u, 0xffaac4u, 0xffb679u, 0xffd644u, 0xffdc4du, 0xffd0e2u, 0xffcc8cu,
 			0xfef9f3u, 0xfefdb2u, 0xfefe08u, 0xfea9d3u, 0xfedd7au, 0xff4198u, 0xff5ce4u,
@@ -666,13 +746,23 @@ static void animated_scenery_settings()
 				pc == 0xffb679 || pc == 0xffdc4d || pc == 0xffd0e2;
 			const bool narrow_mask = pc == 0xffd77a || pc == 0xffd928 || pc == 0xffdaba ||
 				pc == 0xffc1b2 || pc == 0xffbf7b;
-			for (uint32_t address = 0x501a9c; address <= 0x501ae0; address += 4) {
-				machine.write32(address, 0x12345678);
-				const bool mask = (narrow_mask && address >= 0x501aa0 && address <= 0x501abc) ||
-					(wide_mask && address >= 0x501ac0 && address <= 0x501adc);
-				const uint32_t added = full ? 0xffffffffu : state->nearby_scenery[((address - 0x501aa0) & 31) / 4];
-				assert(machine.read32(address) == (mask && (full || rear) ? 0x12345678u | added : 0x12345678u));
-				assert(machine.work_ram()[address - 0x500000] == 0x78);
+			assert(game::vr::animated_prop_gate(pc - 0xf) == (wide_mask || narrow_mask ? pc : 0u));
+			if (wide_mask || narrow_mask)
+				assert(game::vr::animated_prop_mask(pc - 0xf) == (wide_mask ? 0x501ac0u : 0x501aa0u));
+			for (int cell : { 0, 37, 255 }) {
+				machine.write16(0x407934, uint16_t(cell));
+				for (uint32_t address = 0x501a9c; address <= 0x501ae0; address += 4) {
+					const uint32_t value = (address & 4) ? 0x12345678u : 0x87654321u;
+					machine.write32(address, value);
+					state->prop_gates.clear();
+					assert(machine.read32(address) == value);
+					assert(machine.work_ram()[address - 0x500000] == uint8_t(value));
+					const uint32_t base = wide_mask ? 0x501ac0 : 0x501aa0;
+					if ((wide_mask || narrow_mask) && address == base + cell / 32 * 4) {
+						assert(state->prop_gates.size() == 1 && state->prop_gates[0].first == 0x407900);
+						assert(state->prop_gates[0].second == bool((value >> (cell % 32)) & 1));
+					} else assert(state->prop_gates.empty());
+				}
 			}
 			machine.write8(0x501a35, 0);
 			assert(machine.read8(0x501a35) == 0);
@@ -1561,6 +1651,7 @@ int main(int argc, char **argv)
 	scripted_inputs();
 	scenery_lists();
 	lod_settings();
+	rival_player_models();
 	animated_scenery_settings();
 	car_distance();
 	rival_liveries();
