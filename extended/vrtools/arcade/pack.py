@@ -235,7 +235,17 @@ ARCADE32X = check(Pack("arcade32x", (replace(SAND_PARK, bank=4, tgp_slot=3), rep
                        menu=5, magic=ARCADE32X_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
                        blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True,
                        more_cars=True))
-PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST, "arcade32x": ARCADE32X}
+# vr-complete (his word of 2026-12-04: "Give the program's Saturn pack the extra ROM room; i've no intention of it being a
+# valid MAME rom"): the seven Saturn courses as pack 1 has them, with the ROM room and the features of the unified pack. The
+# set at the board's sizes was full to a few bytes (db5e659), so it had no room for 40 cars, the time trial or the course
+# vote. The Saturn's cars come from the disc, and the 32X cars from the 32X ROM when the build has it. The battery RAM tag
+# is pack 1's, so the best times of a Saturn pack stay. MAME does not run this set: it needs the extension files.
+# `--pack saturn` (the default) still builds pack 1 at the board's sizes, for MAME and for the identity gate.
+SATURN_ROOM = check(Pack("saturn-room", tuple(COURSES), reserve_weather=True, room=("polygons", "copro", "program", "data"),
+                         blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True,
+                         bay_bridge_pit=True, more_cars=True))
+PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "deluxe-test": DELUXE_TEST, "arcade32x": ARCADE32X,
+         "saturn-room": SATURN_ROOM}
 
 
 # vr-complete (docs/ROADMAP.md, M11): the custom pack. It has the three arcade courses and the custom tracks of a folder,

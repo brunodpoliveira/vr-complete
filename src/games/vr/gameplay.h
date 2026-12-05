@@ -35,6 +35,10 @@ struct gameplay_state : game::gameplay_state
 	int race_laps = 0;           // the laps of the player's own race (report 11). 0: the arcade's 5. Another count: no time limit
 	int car_count = 16;          // the Cars setting (docs/STUDY-MORE-CARS.md, step 2): the cars of a race of one cabinet, 16 to 40
 	uint8_t race_car_count = 0;  // the count that the game uses (501114), for a log line when it changes
+	// The time trial (docs/ROADMAP.md, "A time trial"): the Cars row "Time trial". The game races 2 cars, and the second car
+	// is off and far from the course, so the player races alone. time_trial_race: the race now is one.
+	bool time_trial = false;
+	bool time_trial_race = false;
 	uint32_t clock_held = 0;     // with no time limit: the clock value that the race started with
 	// Report 12.1: the race started with no pit stop for the player (a course with no pit entry), so its tyres do not wear
 	bool no_tyre_wear = false;
@@ -86,6 +90,10 @@ void set_car_count(model1 &machine, int count);
 // (docs/ROADMAP.md, the test driver's pace). The menu offers 16 to 40.
 void set_test_car_count(model1 &machine, int count);
 bool has_room_for_cars(model1 &machine);
+// The time trial (gameplay_state::time_trial): only in a pack with room for 40 cars, and only in a race of one cabinet.
+void set_time_trial(model1 &machine, bool on);
+inline constexpr int TIME_TRIAL_CARS = 2;   // the player's car and the parked car (morecars.py, step 5)
+inline constexpr float TIME_TRIAL_PARK = 50000.0f;   // x and z of the parked car: off the course map and far from each car
 float lod_distance(bool enabled, uint32_t caller, float distance);
 int language_value(model1 &machine);   // 0 Japanese, 1 English, -1 before EEPROM initialization
 bool set_language(model1 &machine, int language);

@@ -173,6 +173,14 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		game::vr::set_test_car_count(m, atoi(e));
 		if (reference) game::vr::set_test_car_count(*reference, atoi(e));
 	}
+	// VR_TEST_TIME_TRIAL=1 (docs/ROADMAP.md, "A time trial"): the Cars row "Time trial". VR_TEST_TRIAL_BEST=N gives a best lap of
+	// N frames before the race, as the host does from time_trial.txt.
+	if (getenv("VR_TEST_TIME_TRIAL")) {
+		game::vr::set_time_trial(m, true);
+		if (reference) game::vr::set_time_trial(*reference, true);
+		if (const char *e = getenv("VR_TEST_TRIAL_BEST"))
+			std::static_pointer_cast<game::vr::gameplay_state>(m.game_state())->standings.trial_best.lap = atoi(e);
+	}
 	rec::hints map;
 	if (!map.read("assets/games/vr/vr_map.txt") || !map.read("assets/games/vr/vr_pack_map.txt")) { fprintf(stderr, "cannot read the native maps\n"); return false; }
 	rec::attach(m.cpu(), "vr-course-choice-test");

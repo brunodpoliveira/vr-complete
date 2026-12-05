@@ -529,7 +529,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// (40DC8C 0, as the laps), and only when no other car record is on. The game turns cars on and off by the count, so a
 		// count that changes while cars are on can leave a car on. A linked race keeps 16.
 		if (has_room_for_cars(machine)) {
-			const uint8_t want = uint8_t(state->car_count);
+			const uint8_t want = uint8_t(state->time_trial ? TIME_TRIAL_CARS : state->car_count);
 			if (machine.read8(CAR_COUNT_CELL) != want) machine.write8(CAR_COUNT_CELL, want);
 			if (machine.read8(0x40dc8c) == 0 && machine.past_boot() && machine.read8(0x501114) != want) {
 				bool idle = true;
@@ -540,6 +540,31 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				}
 			}
 		}
+		// The time trial (docs/ROADMAP.md, "A time trial"). The race has 2 cars, because about 28 loops of the game need 2 or more
+		// (morecars.py, step 5). On each frame the second car is off (bit 31 of its first word: its handler does not run and
+		// the game does not draw it), far from the course (its mark leaves the course map, and no car can touch it), and its
+		// road point is the lowest, so the rank sort puts it last. The game then shows the place of the player as "1ST/ 2":
+		// the count after the slash comes from 501114 (FF48CF), in the large digits of tile map 0 (8460 + 6 x the digit, two
+		// columns and three rows for a digit). The program shows a 1 there. A test of 2026-12-04: the lap times of a race with
+		// the car parked are the same as with the car off on its grid slot, on Big Forest and Bay Bridge.
+		state->time_trial_race = state->time_trial && has_room_for_cars(machine) && machine.read8(0x501114) == TIME_TRIAL_CARS &&
+			machine.read8(0x40dc8c) == 0;
+		if (state->time_trial_race) {
+			const uint32_t parked = car_record(1);
+			if (const uint32_t first = machine.read32(parked); first >> 31) machine.write32(parked, first & 0x7fffffffu);
+			uint32_t far;
+			memcpy(&far, &TIME_TRIAL_PARK, sizeof far);
+			if (machine.read32(parked + 0x1e) != far) machine.write32(parked + 0x1e, far);
+			if (machine.read32(parked + 0x26) != far) machine.write32(parked + 0x26, far);
+			if (machine.read16(parked + 0xa6) != 0x8000) machine.write16(parked + 0xa6, 0x8000);
+			if (machine.work_ram()[0x1138] == 0x14)
+				for (uint32_t row = 2; row < 8; row++)
+					for (uint32_t col = 6; col < 17; col++) {
+						const uint16_t word = machine.tile_word(row * 64 + col);
+						if (word >= 0x846c && word <= 0x8471) machine.tile_write(row * 64 + col, uint16_t(word - 6));   // (2 to 1)
+					}
+		}
+		state->standings.time_trial = state->time_trial_race;
 		if (const uint8_t count = machine.read8(0x501114); count != state->race_car_count) {
 			if (count) fprintf(stderr, "VR cars: the game races %u cars\n", count);
 			state->race_car_count = count;
@@ -569,7 +594,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			const bool solo = machine.read8(0x40dc8c) == 0;
 			if (solo && phase == 0x12 && state->race_laps > 0 && machine.read32(0x5011a4) != uint32_t(state->race_laps))
 				machine.write32(0x5011a4, uint32_t(state->race_laps));
-			const bool no_limit = state->race_clock == 2 || (state->race_laps > 0 && state->race_laps != 5);
+			const bool no_limit = state->race_clock == 2 || (state->race_laps > 0 && state->race_laps != 5) || state->time_trial_race;
 			if (solo && phase == 0x14 && no_limit) {
 				if (!state->clock_held) state->clock_held = machine.read32(0x50116c);
 				else if (machine.read32(0x50116c) != state->clock_held) machine.write32(0x50116c, state->clock_held);
@@ -1084,6 +1109,11 @@ void set_test_car_count(model1 &machine, int count)
 }
 
 bool has_room_for_cars(model1 &machine) { return machine.read32(0xfd26e0) == 221; }
+
+void set_time_trial(model1 &machine, bool on)
+{
+	std::static_pointer_cast<gameplay_state>(machine.game_state())->time_trial = on;
+}
 
 void set_car(model1 &machine, int car)
 {

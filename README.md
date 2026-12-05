@@ -153,6 +153,22 @@ The map data is © OpenStreetMap contributors, under the [Open Database License]
 
 Leave the two arcade archives zipped.
 
+### The course sets are for this program, not for MAME
+
+The program builds each course set to play in this program. These sets use ROM room past the sizes of the arcade board, so MAME cannot run them:
+
+- the Saturn courses
+- the Arcade, Saturn, PS2 and 32X courses
+- the Arcade and 32X courses
+- the custom tracks
+
+The extra room gives these sets 40 cars, the time trial, the course vote of a linked race, and the cars of the discs and the 32X ROM.
+The Saturn set was full at the board's sizes, with no room for these features.
+
+Only the PS2 set stays at the board's sizes.
+For a Saturn set that MAME can run, use the builder on the command line: `vrtools-builder build --saturn DISC.cue --roms ROMS --out OUT`.
+That set has the Saturn courses only, with none of the features above.
+
 ## How to start
 
 The easy way: download the package for your system from the [releases](https://github.com/brunodpoliveira/vr-complete/releases), extract it, and start `VirtuaRacing.exe` (Windows) or `VirtuaRacing.sh` (Linux). Then do the steps 5 to 8 below.

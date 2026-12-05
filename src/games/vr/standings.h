@@ -23,6 +23,9 @@ public:
 	// On each race frame. place: the place of each car record (from 0). show: false puts the game's words back.
 	void frame(model1 &machine, int player, const std::array<int, MOST_CARS> &place, bool show);
 	void restore(model1 &machine);
+	// A line of the program in place of the battle (the time trial): the same row, and the same rule for the game's text.
+	// green: the game's green font, else the white font.
+	void show(model1 &machine, const std::string &text, bool green);
 
 	const std::string &text() const { return m_text; }   // the line on the screen now (empty: no line)
 	int opponent() const { return m_text.empty() ? -1 : m_opponent; }
@@ -56,6 +59,7 @@ private:
 	int m_quiet = 0;         // the frames that the line stays away after game text in its row
 	std::unordered_map<uint16_t, bool> m_blank;   // by tile word: no pixel other than the pixels of the space
 	std::string m_text;
+	uint16_t m_font = 0x8000;   // (the white font; 0xC000 the green font)
 	std::vector<uint16_t> m_game, m_written;   // (as race_standings: the game's words and the words of the line)
 
 	bool signed_gap(model1 &machine, int player, int other, bool behind, float &gap) const;
@@ -75,6 +79,23 @@ class race_standings
 {
 public:
 	bool enabled = true;
+	// The time trial (docs/ROADMAP.md, "A time trial"): the player races alone, so the game's own lap time box stays, with no
+	// list and no battle line. A line under the TIME counter gives the best lap of this course. For 4 seconds after each lap
+	// it gives the time of that lap and its gap to the best lap, in green for a new best lap. The host sets trial_best before
+	// the race and keeps the times of trial_now (times in frames of the game's clock; -1: none).
+	bool time_trial = false;
+	struct trial_times
+	{
+		int lap = -1;    // the best lap
+		int race = -1;   // the race time of a race to its end
+	};
+	trial_times trial_best, trial_now;
+	int trial_laps() const { return m_trial_laps; }       // the laps of this race to their end
+	const std::string &trial_text() const { return m_trial_text; }   // the line on the screen now (empty: none)
+	static std::string format_lap(int frames);              // "0'25.31": hundredths of a second
+	static std::string format_lap_gap(int frames);          // "+0.71", "-0.21"
+	static constexpr int TRIAL_HOLD = 4 * 64;               // the frames that the time of a lap stays
+
 	// The names of the drivers 1 to 39 (the other car records in their order, as in championship.h). Names that the
 	// player gives (the setting driver_names) come first. The names of the game's ranking table fill the rest.
 	std::vector<std::string> custom_names;
@@ -136,6 +157,13 @@ private:
 	// 11, the level at 51 to 58, and with the manual gearbox the gear at rows 44 to 46, columns 14 to 17 (a note on row 44
 	// cut the top of the gear, found by the battle-line session on 2026-12-02).
 	tile_patch m_note_patch{ 47, 13, 38, 1, tile_patch::WHITE };
+	// The time trial: the line in the row of the battle line, the lap of the player's car at the last frame, the race frame
+	// where the lap started, and the lap time on the screen with the frames that it stays.
+	battle_line m_trial_line;
+	int m_trial_lap = -1, m_trial_start = 0, m_trial_laps = 0, m_trial_hold = 0;
+	std::string m_trial_text, m_trial_shown;
+	bool m_trial_green = false;
+	void trial_frame(model1 &machine);
 
 	void start(model1 &machine);
 	void read(model1 &machine);

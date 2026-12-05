@@ -399,7 +399,10 @@ def backdrop_line(count: int) -> str:
 def run_line(out: Path, pack: str = "saturn") -> str:
     """The report's `run:` line. Fix round 1, I3: a pack other than pack 1 runs with its own battery RAM folder (each pack's tag
     clears the other's memory at boot, and MAME's default folder is shared), so its line names `-nvram_directory <out>/nvram`;
-    pack 1's line is as released."""
+    pack 1's line is as released. vr-complete (2026-12-04): a pack with ROM room past the board's sizes runs only in vr-native."""
+    from vrtools.arcade import pack as packs
+    if pack in packs.PACKS and packs.PACKS[pack].room:
+        return "run: build/bin/vr-native (MAME does not run this set: it needs the extension files past the board's ROM sizes)"
     return f"run: mame vr -rompath {out}" + ("" if pack == "saturn" else f" -nvram_directory {Path(out) / 'nvram'}")
 
 
@@ -460,7 +463,7 @@ def _parser() -> argparse.ArgumentParser:
                                                    ".bin beside it (default: $VR_SATURN_CUE)")
         s.add_argument("--custom", type=Path, help="the custom pack only (--pack custom): the folder with the custom tracks, a "
                                                    "folder for each track (docs/CUSTOM-TRACKS.md)")
-        s.add_argument("--pack", choices=("saturn", "ps2", "mixed", "unified", "deluxe-test", "custom", "arcade32x"), default="saturn",
+        s.add_argument("--pack", choices=("saturn", "ps2", "mixed", "unified", "deluxe-test", "custom", "arcade32x", "saturn-room"), default="saturn",
                        help="which set: saturn (the Saturn courses' set, the default) or ps2 (the PS2 courses' set: Island, "
                             "Mountain and Beltway with the arcade's three; needs --ps2, not --saturn)")
         s.add_argument("--ps2", type=Path, help="the PS2 courses' set only: the PS2 disc 'Sega Ages 2500 Series Vol. 8: Virtua "
@@ -546,7 +549,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--smoke drives the Saturn courses' set's first course; drive the PS2 courses' set with the project's run scripts")
     from vrtools.ps2.disc import ps2_disc
     return build(roms, saturn, out, tune, smoke=args.smoke, seconds=args.seconds, weather=not args.no_weather, pack=args.pack,
-                 ps2=(args.ps2 or ps2_disc()) if args.pack != "saturn" else None, cars=not args.no_cars, car=args.car)
+                 ps2=(args.ps2 or ps2_disc()) if args.pack not in ("saturn", "saturn-room") else None, cars=not args.no_cars, car=args.car)
 
 
 if __name__ == "__main__":

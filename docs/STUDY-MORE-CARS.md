@@ -263,6 +263,34 @@ The result with the correction (pack `mc-e`):
 
 The two exceptions are a rule of the arcade: on Big Forest and on Alpine in the normal direction, the game puts the other cars behind the start line, by their numbers (FE8C63: the road point E3 - (count - car number) x 3), and the player near the front. With 16 cars the player starts 8th on Big Forest. With 40 cars the player is about 10th at frame 200. This study keeps the rule of the arcade. His answer of 2026-12-02: "Keep arcade rule".
 
+## Small counts: the time trial (2026-12-04)
+
+The time trial (docs/ROADMAP.md, "A time trial") needs a race with the player alone. Measured with `VR_TEST_CARS` on copies of
+pack 22, on Big Forest, Bay Bridge and Acropolis:
+
+| Count | Result |
+| --- | --- |
+| 1 | The race did not start. About 28 places read 501118 (the count less one), and a `dbr` loop with 0 runs 2^32 times. |
+| 2 | The game jumped to B86140F3 and stopped ("CPU - AM1 - 1"). |
+| 3 and 4 | The race runs. |
+
+A trace of the last 256 instructions in the interpreter and a watch of the writes found the cause for 2 cars. The main loop
+calls the pointer at 40DF20 (`jsr [R0]` at FFE2A8). The rank sort FEA4A0 links the cars between the first and the last
+(FEA646: `mov.w 501118, R0`, `dec.w R0`, then the loop to the `dbr R0` at FEA664). With 2 cars R0 is 0, and the loop ran
+2^32 times: its writes of the +198 and +19C links went over the battery RAM up to 40DF20. The builder now puts `br FEA664` in
+the place of the `dec.w R0` (`morecars.py`, step 5). The loop then runs count - 2 times: the same as before for 3 cars and
+more, and 0 times for 2 cars. A count of 1 needs a change at each of the 28 places. So the time trial races 2 cars and parks the
+second one (`gameplay.cpp`).
+
+The second car, tested in races of 2 cars:
+
+- Off (bit 31 of its first word) on each frame: the game does not draw it. It stays on its grid slot, and the course map
+  still shows its mark there.
+- Off and at the player's x and z on each frame: the mark goes under the player's mark. But the game reacts to the car. A
+  drive with fixed inputs ended with another speed and road cell, also with the car 500 units above or below the player.
+- Off and at x = z = 50000: no mark on the map and nothing on the road. The lap times are the same as with the car off on
+  its grid slot (Big Forest 2648 and 2520 frames, Bay Bridge 2682 and 2532 frames).
+
 ## Step 5: the drive of the project owner (a guide)
 
 His word of 2026-12-02: "you may start on non RAM heavy tasks on step 5 in the meantime". The tests of steps 1 to 4 use the test driver. Only a person can say if a race of 40 cars is good to play. This guide is for that drive.
