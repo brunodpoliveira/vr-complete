@@ -513,6 +513,28 @@ def saturn_wheel_places(disc, file: str, row: int) -> tuple[tuple[float, float, 
             (-rx, rbox[0], rear[2] + shift), (rx, rbox[0], rear[2] + shift))
 
 
+# The Saturn cars with an open frame: their body is made of single plates, not of a closed shell (GitHub issue 4).
+SATURN_OPEN_FRAME = ("Saturn GOCART00",)
+
+
+def open_edge_faces(quads: list[WorldQuad]) -> set[int]:
+    """The faces (by index) with an edge that no other face shares: single plates, as a GO KART's bumper and seat back.
+    vr-complete, GitHub issue 4: the Saturn draws such a plate from both sides, so the GO KART of the directory draws it
+    from both sides too. Drawn from one side only, the bumper and the seat of an opponent's GO KART were gone from behind,
+    and the road showed through the car. The faces of a closed part share each edge, and they stay one-sided (report 4).
+    Only for the cars in SATURN_OPEN_FRAME: the closed cars (the GTP, the Coupe) have open edges too, and a dark plate of
+    theirs drawn from both sides covers the body in the per-face sort, the fault of report 4."""
+    key = lambda p: (round(p[0], 3), round(p[1], 3), round(p[2], 3))
+    def edges(q):
+        ids = list(dict.fromkeys(key(p) for p in q.p))
+        return [frozenset((ids[i], ids[(i + 1) % len(ids)])) for i in range(len(ids))] if len(ids) > 2 else []
+    count: dict = {}
+    for q in quads:
+        for e in edges(q):
+            count[e] = count.get(e, 0) + 1
+    return {n for n, q in enumerate(quads) if any(count[e] == 1 for e in edges(q))}
+
+
 def saturn_car_quads(disc, file: str, row: int) -> list[WorldQuad]:
     """The body of a Saturn car (its most detailed mesh) as coloured faces in the arcade car's frame."""
     from vrtools.convert.geometry import rgb555
@@ -798,6 +820,8 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
         raise PatchError(f"the wheel table's site at {WHEEL_SITE:#x} is not the arcade's")
     lines = []
     for k, (name, origin, faces_of, places_of, rival_of, cockpit_of) in enumerate(sources):
+        plates = origin in SATURN_OPEN_FRAME                                 # (issue 4: a plate of the GO KART, both sides)
+
         def write_object(quads, one_sided=True):
             """The faces as one object in free polygon ROM, with their colour entries: its record (word, colours, count, 0)."""
             need = len({q.rgb for q in quads}) + 8
@@ -810,7 +834,8 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
             # Saturn and the 32X cars), so a face on the inner side of the body does not paint over the outer faces.
             # And each face sorts at its nearest corner, as the arcade's cars. Before, the wheels and the inner faces
             # painted over large faces, such as the wheel covers of the Prototype.
-            quads = [dataclasses.replace(q, one_sided=one_sided) for q in quads]
+            two = open_edge_faces(quads) if one_sided and plates else set()
+            quads = [dataclasses.replace(q, one_sided=one_sided and n not in two) for n, q in enumerate(quads)]
             coloured, words = assign_colours(quads, pal, tex_start=tex)
             blob, layout = encode_object(coloured, tex_start=tex, no_cull=True, max_records=MAX_RECORDS, z_mode=Z_MODE_NEAR)
             write_colour_entries(out, words)
