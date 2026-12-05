@@ -33,6 +33,12 @@
 -- (nothing steered: the F-1). VR_CAR_PATH on a run whose CAR SELECT will not be answered is an error (it would race the F-1).
 -- Fix round 1: on a set without the weather (`--no-weather`) CAR SELECT follows COURSE DIRECTION: the direction (REVERSE from C_DSTEER)
 -- is pressed at C_WPRESS, the wheel centred from C_WLIFT, the rest as above.
+-- Linked play, stage A0: VR_LINK_DRIVER=1 hands everything before the race's start to the linked driver (link_cab.lua, loaded
+-- through VR_EXTRA_LUA): nothing is pressed or steered here before the race's start (no coin, no START, no wheel, no screen answered,
+-- no pedal floored at 1400), and a course load counts as the race's start only once the driver has coined (_G.vr_link_coined)
+-- instead of after frame 800 (a linked cabinet coins some 700 frames after its link-up: an attract load can come after 800). From
+-- the race's start on, everything below runs as without the switch. Unset, nothing changes.
+local link_driver = os.getenv("VR_LINK_DRIVER") == "1"
 local course = tonumber(os.getenv("VR_COURSE") or "0")
 local manual = os.getenv("VR_MANUAL") == "1"
 local lua_dir = os.getenv("VR_LUA_DIR")
@@ -84,7 +90,10 @@ _G.vr_autoplay_taps = {prog:install_write_tap(0xd80010, 0xd80013, "ap_fifo", fun
   elseif offset == 0xd80012 and fifo_lo then
     local w = ((data & 0xffff) << 16) | fifo_lo; fifo_lo = nil
     -- the course load sends 0x0680 <slot>: the race starts there (the attract demo sends it too, before the coin)
-    if fifo_want then fifo_want = false; if frame > 800 and not race_start then race_start = frame end
+    if fifo_want then
+      fifo_want = false
+      local gate = (link_driver and _G.vr_link_coined == true) or (not link_driver and frame > 800)
+      if gate and not race_start then race_start = frame end
     elseif w == 0x06800000 then fifo_want = true end
     for _, fn in ipairs(fifo_listeners) do fn(w, frame) end
   end
@@ -167,9 +176,11 @@ local snap_n = 0
 emu.register_frame_done(function()
   frame = frame + 1
   if frame < 600 then for _, p in ipairs(pokes) do mem:write_u8(p[1], p[2]) end end
-  if frame == 600 then coin:set_value(1) elseif frame == 610 then coin:set_value(0) end
-  if frame == start_at then start:set_value(1) elseif frame == start_at + 10 then start:set_value(0) end
-  if frame == DIR_PRESS and dir_answer and mem:read_u8(0xFC2788) == 0xE8 then     -- the set has the screen: will it open (see the top)?
+  if not link_driver then
+    if frame == 600 then coin:set_value(1) elseif frame == 610 then coin:set_value(0) end
+    if frame == start_at then start:set_value(1) elseif frame == start_at + 10 then start:set_value(0) end
+  end
+  if not link_driver and frame == DIR_PRESS and dir_answer and mem:read_u8(0xFC2788) == 0xE8 then     -- the set has the screen: will it open (see the top)?
     local entry, e = mem:read_u8(0x501940), mem:read_u32(0x501318)
     local why = nil
     if sweep_late then why = string.format("the wheel sweep (VR_WHEEL_FROM %d + %d frames) is still moving at frame %d", wheel_from, sweep.frames, DIR_PRESS)
@@ -209,7 +220,7 @@ emu.register_frame_done(function()
       os.exit(3)
     end
   end
-  if frame >= wheel_from and not race_start then                                   -- held from VR_WHEEL_FROM: the filtered wheel value needs ~50 frames, START can then confirm the choice
+  if not link_driver and frame >= wheel_from and not race_start then               -- held from VR_WHEEL_FROM: the filtered wheel value needs ~50 frames, START can then confirm the choice
     local v = wheel_pos
     if sweep then
       local t = math.min(1, (frame - wheel_from) / sweep.frames)
@@ -254,7 +265,7 @@ emu.register_frame_done(function()
     snap_n = snap_n + 1
     if snap_log then snap_log:write(string.format("S %d %d %d\n", snap_n, frame, race_start and frame - race_start or -1)); snap_log:flush() end
   end
-  if frame >= 1400 or (race_start and frame > race_start) then      -- floor the pedal from the race start (or 1400 at the latest)
+  if (not link_driver and frame >= 1400) or (race_start and frame > race_start) then      -- floor the pedal from the race start (or 1400 at the latest)
     local throttle = 255
     if race_start and type(_G.vr_autopilot_throttle) == "function" then throttle = _G.vr_autopilot_throttle() end   -- the autopilot lifts in hairpins
     accel:set_value(throttle)

@@ -2,6 +2,8 @@
 
     vrtools check --roms DIR --saturn CUE --out DIR
     vrtools build --roms DIR --saturn CUE --out DIR [--tune "AMAZON FALLS:pace=0.9,laps=4"] [--smoke] [--seconds 60]
+    vrtools link --set DIR --cabinet HOST[:PORT][,SYSTEM[,FOLDER]] --cabinet ... [--out DIR] [--mame NAME]
+    vrtools link --set DIR --off [FOLDER ...]
 
 The three paths default to VR_ROMDIR, VR_SATURN_CUE and VR_OUT (`vrtools.config`). Nothing is read from or written
 to the repository: the inputs are the user's, the output goes under --out, and the input set is never overwritten.
@@ -177,7 +179,7 @@ def tune_plans(pack: str = "saturn") -> list:
 
 def build(roms: Path, saturn: Path, out: Path, tune: dict[str, dict[str, float | int]] | None = None,
           smoke: bool = False, seconds: int = SMOKE_SECONDS, weather: bool = True, weather_tunes=None,
-          pack: str = "saturn", ps2: Path | None = None, cars: bool = True, car: str | None = None) -> int:
+          pack: str = "saturn", ps2: Path | None = None, cars: bool = True, car: str | None = None, link: bool = True) -> int:
     """Check the inputs, convert the seven courses into the user's set, write out/vr.zip (the input set's extra
     members copied through), copy the two extra zips, write out/build-report.txt. 0 when done; 1 when the inputs
     fail the check (its lines printed); 2 when a course does not fit (PatchError names it); 3 when the smoke test
@@ -185,9 +187,11 @@ def build(roms: Path, saturn: Path, out: Path, tune: dict[str, dict[str, float |
     `weather_tunes` (a weather.tune.Tunes; the design's defaults when None: the command line sets none): the weather's tunes.
     Phase 90: `pack` "ps2" (--pack ps2) builds pack 2 (`arcade.pack`): the PS2 disc `ps2` (--ps2) checked too, the set written to
     `out` like pack 1's; pack 1 ("saturn", the default) is built exactly as before. `cars` False (--no-cars): pack 2 without the
-    PS2's four other cars (`arcade.cars`), the v0.5 PS2 Tracks set; pack 1 never has them, whatever `cars` says."""
+    PS2's four other cars (`arcade.cars`), the v0.5 PS2 Tracks set; pack 1 never has them, whatever `cars` says. Linked play: `link`
+    False (--no-link): pack 2 without the link layer, the v0.6.1 PS2 Tracks set; pack 1 is built as before, whatever `link` says."""
     if pack != "saturn":
-        return build_pack_set(roms, saturn, out, pack, ps2, tune, weather=weather, weather_tunes=weather_tunes, cars=cars, car=car)
+        return build_pack_set(roms, saturn, out, pack, ps2, tune, weather=weather, weather_tunes=weather_tunes, cars=cars, car=car,
+                              link=link)
     report = check_inputs(roms, saturn, out)
     if not report.ok:
         print("\n".join(report.lines))
@@ -245,7 +249,7 @@ def build(roms: Path, saturn: Path, out: Path, tune: dict[str, dict[str, float |
 
 
 def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | None, tune=None, weather: bool = True,
-                   weather_tunes=None, cars: bool = True, car: str | None = None) -> int:
+                   weather_tunes=None, cars: bool = True, car: str | None = None, link: bool = True) -> int:
     """Phase 90: another pack than pack 1 (`arcade.pack.PACKS`), as `build` does pack 1: 1 when an input fails its check (the PS2
     disc too), 2 when a course does not fit. `cars` goes to `pack.pack_set`; with the cars on, pack 2's four cars are read and
     converted (`cars.convert_cars`) after the courses and before anything is written: a car that does not convert stops the build
@@ -253,7 +257,9 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
     with that car (cars stage 2a, until CAR SELECT); refused (1, before anything is read) with --no-cars, on another pack, for a name
     that is no car, and for the F-1, which the normal set already offers. Every failure of the cars' conversion or installation
     (`cars.CarsError`) ends with `cars.NO_CARS`, the way to build the set without them. The report names each car's converted
-    objects' digest and how the set's car is chosen (`cars.report_lines`)."""
+    objects' digest and how the set's car is chosen (`cars.report_lines`). `link` goes to `pack.pack_set` (which installs the link
+    layer on the standard build only), False with `tune`: a tuned set carries no link layer (design section 4). Linked play A1: a set
+    with the link layer gets one more report line, its signature (`link.signature.text`), so two machines can compare theirs."""
     from vrtools.arcade import pack as packs
     from vrtools.convert.geometry import ConvertError
     from vrtools.ps2 import Ps2ReadError
@@ -345,7 +351,7 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                 from vrtools.arcade.cars import report_lines as cars_report   # stage 2b: the cockpits (CarsError before any write)
                 cars_lines = cars_report(patched, arcade_cars, fixed)
             patched = packs.pack_set(patched, converted, plan, weather=weather, tunes=weather_tunes, cars=cars,
-                                     arcade_cars=arcade_cars, fixed_car=fixed)
+                                     arcade_cars=arcade_cars, fixed_car=fixed, link=link and not tune)
             car_lines = list(cars_lines)
             if plan.cars:                                            # vr-complete (M7): the PS2 cars, after each course writer
                 from vrtools.arcade import cardir
@@ -384,6 +390,10 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
                  f"tag {plan.magic.rstrip(bytes(1)).decode('ascii')!r}"] + report_lines(before, tgp_budget(patched), converted, list(plan.slots), poly_left=poly_budget(patched),
                                                 directory=decode_directory(patched))
         lines += car_lines
+        from vrtools.arcade.link import signature
+        sig = signature.read(patched) if name == packs.PS2.name else None
+        if sig is not None:                             # linked play A1: the set's signature, so two machines can compare theirs
+            lines.append(signature.text(sig))
         lines.append(backdrop_line(write_backdrops(out, converted)))   # vr-complete (report 20)
         lines.append(run_line(out, name))
         (out / "build-report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -482,13 +492,69 @@ def _parser() -> argparse.ArgumentParser:
             s.add_argument("--no-cars", action="store_true",
                            help="the PS2 courses' set only: build without the PS2's four other cars (the v0.5 PS2 Tracks set, "
                                 "for comparisons)")
+            s.add_argument("--no-link", action="store_true",
+                           help="the PS2 courses' set only: build without the linked-play layer (the v0.6.1 PS2 Tracks set, for "
+                                "comparisons; it plays linked as v0.6.1 does)")
             s.add_argument("--car", metavar="NAME",
                            help="the PS2 courses' set only: every game starts with this car (\"F-1 70'S\", PROTOTYPE, COUPE, "
                                 "CLASSIC; a test option: such a set has no CAR SELECT screen); the attract stays on the F-1. The F-1 "
                                 "is refused: the set built without --car already starts with it")
             s.add_argument("--seconds", type=int, default=SMOKE_SECONDS,
                            help=f"length of the smoke test in emulated seconds (default {SMOKE_SECONDS}, at least {SMOKE_MIN_SECONDS}: the race starts about 28 s in)")
+    s = sub.add_parser("link", help="linked play (the PS2 courses' set): prepare two to four cabinets, each MAME on its own "
+                                    "computer, from one built set; or put a folder back to one-cabinet play (--off)")
+    s.add_argument("--set", type=Path, required=True, help="the built set's folder (the --out of the build), copied to every "
+                                                           "cabinet: every computer must run a copy of this one set")
+    s.add_argument("--cabinet", action="append", default=[], metavar="HOST[:PORT][,SYSTEM[,FOLDER]]",
+                   help="a cabinet, two to four times, the first the master: HOST that computer's address on the local network, "
+                        "PORT the port its MAME listens on (default 15112, MAME's own), SYSTEM windows, macos or linux (default: "
+                        "this machine's), FOLDER that player's own set folder, prepared in place (its best times kept; default: "
+                        "a copy of --set under --out/cabinet<n>)")
+    s.add_argument("--out", type=Path, help="where the copies go (default: <set>-linked beside the set)")
+    s.add_argument("--mame", default="mame", help="the MAME every cabinet's start file runs (default: mame, found on the PATH "
+                                                   "of each computer); written into every start file, so leave it out for a "
+                                                   "group of different systems and edit the one start file that needs it")
+    s.add_argument("--off", nargs="*", type=Path, metavar="FOLDER",
+                   help="write LINK ID NO LINK back into these folders (default: --set) for one-cabinet play")
     return p
+
+
+def link(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """`vrtools link`: the folders prepared and every cabinet's line printed (`session.prepare`), or put back (`session.unlink`);
+    0 done, 1 refused (the problem printed, nothing written)."""
+    from vrtools.arcade.link import signature
+    from vrtools.mame import ring, session
+    if args.off is not None and args.cabinet:
+        parser.error("--off and --cabinet: one or the other")
+    if args.off is None and not session.MIN_CABINETS <= len(args.cabinet) <= ring.MAX_CABINETS:
+        parser.error(f"--cabinet: two to four cabinets ({session.MIN_CABINETS}..{ring.MAX_CABINETS}), {len(args.cabinet)} given")
+    try:
+        if args.off is not None:
+            folders = args.off or [args.set]
+            session.unlink(args.set, folders)
+            for folder in folders:
+                print(f"{folder}: LINK ID NO LINK (one-cabinet play)")
+            return 0
+        cabs = [session.parse_cabinet(c) for c in args.cabinet]
+        whole = args.set.resolve()                                  # `--set .` puts the copies beside the set, not in it
+        out = args.out or whole.parent / f"{whole.name}-linked"
+        folders = session.prepare(args.set, cabs, out, mame=args.mame)
+    except (session.SessionError, ring.RingError, OSError) as e:
+        print(f"problem: {e}")
+        return 1
+    sig = signature.read(RomSet.from_zip(args.set / "vr.zip", verify=False))
+    print(signature.text(sig) if sig is not None else
+          "this set has no link layer (built with --no-link, --no-cars, --no-weather, --car or --tune): its cabinets race the "
+          "arcade's own linked game")
+    for k, (cab, folder) in enumerate(zip(cabs, folders)):
+        name, _ = session.start_file(k, cabs, mame=args.mame)
+        system = cab.system or session.this_system()
+        print(f"cabinet {k + 1} of {len(cabs)}, {'MASTER' if k == 0 else 'SLAVE'}, {cab.host}:{cab.port}, {system}: "
+              f"{folder / name}")
+        print(f"  {session.line(session.start_command(folder), system)}")
+    print("Copy each folder to its computer and start its file there. Every computer must run a copy of this one set: the "
+          "signature above is the one in the set's build-report.txt.")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -497,6 +563,8 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="replace")
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.command == "link":
+        return link(args, parser)
     if getattr(args, "deluxe", None):                          # vr-complete (M13): the car step of the build reads it
         os.environ["VR_DELUXE_ROM"] = str(args.deluxe)
     if getattr(args, "pack", "saturn") == "custom":             # vr-complete (M11): the plan comes from the folder of tracks
@@ -545,11 +613,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--car is the PS2 courses' set's (--pack ps2): the Saturn courses' set has no other cars")
     if args.pack == "saturn" and args.no_cars:
         print("note: --no-cars is read only for the PS2 courses' set (the Saturn courses' set has no other cars)")
+    if args.pack == "saturn" and args.no_link:
+        print("note: --no-link is read only for the PS2 courses' set (the Saturn courses' set has no linked-play layer yet)")
     if args.pack != "saturn" and args.smoke:
         parser.error("--smoke drives the Saturn courses' set's first course; drive the PS2 courses' set with the project's run scripts")
     from vrtools.ps2.disc import ps2_disc
     return build(roms, saturn, out, tune, smoke=args.smoke, seconds=args.seconds, weather=not args.no_weather, pack=args.pack,
-                 ps2=(args.ps2 or ps2_disc()) if args.pack not in ("saturn", "saturn-room") else None, cars=not args.no_cars, car=args.car)
+                 ps2=(args.ps2 or ps2_disc()) if args.pack not in ("saturn", "saturn-room") else None, cars=not args.no_cars, car=args.car,
+                 link=not args.no_link)
 
 
 if __name__ == "__main__":

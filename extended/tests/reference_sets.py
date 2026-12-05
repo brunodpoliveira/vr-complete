@@ -24,6 +24,9 @@ REFERENCE_SETS = {
                    "`python -m vrtools build` from a checkout of v0.4's source, 19ac53c (main at 8798404 builds the same set)"),
     "VR_V05_PS2_SET": ("the released v0.5's PS2 Tracks set (the cars' `cars=False` identity and their spike's reference races)",
                        "`python -m vrtools build --pack ps2` with the PS2 disc from a checkout of v0.5's source (the public tag v0.5)"),
+    "VR_V061_PS2_SET": ("the released v0.6.1's PS2 Tracks set (linked play's `--no-link` identity)",
+                        "`python -m vrtools build --pack ps2` with the PS2 disc from a checkout of v0.6.1's source (main at 2b76e0d "
+                        "builds the same set; ours: a copy of the release's set)"),
 }
 
 

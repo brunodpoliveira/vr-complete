@@ -421,12 +421,14 @@ def two_row_grid(rs, converted) -> None:
 
 
 def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None, cars: bool = True, arcade_cars=None,
-             fixed_car: int | None = None):
+             fixed_car: int | None = None, link: bool = True):
     """`tencourse.ten_course_set` with the pack's wheel, battery RAM magic and the storm's blocks reserved as the pack says; then,
     for pack 2 with `cars` (--no-cars: False), the cars (`cars.install_cars`, the last writer): `arcade_cars` (the four converted
     cars, `cars.convert_cars`; the build converts them before it writes anything) with the index fixed to `fixed_car` (--car) at
     every select screen's start, or 0. Pack 1 never gets the cars: `cars` changes nothing there. PackError when pack 2 with the
-    cars has no `arcade_cars`, or a car is fixed without the cars.
+    cars has no `arcade_cars`, or a car is fixed without the cars. Linked play (stage A0): the standard build alone (pack 2 with
+    `link`, `weather` and `cars`, no car fixed) then gets the link layer (`link.install_link`, the last writer); `link` False
+    (--no-link) and every other build have none.
 
     vr-complete: the unified packs get their cars from `cardir` (Pack.cars, M7), not from this step, which is for pack 2 only."""
     from vrtools.arcade import tencourse as T
@@ -454,7 +456,11 @@ def pack_set(rs, converted, pack: Pack, weather: bool = True, tunes=None, cars: 
     if arcade_cars is None:
         raise PackError(f"{pack.name}: the cars are on but no converted cars were given (cars.convert_cars)")
     from vrtools.arcade.cars import install_cars
-    return install_cars(out, arcade_cars, fixed_car=fixed_car, handling=wtunes.handling)     # stage 4: the driving's RAIN patches
+    out = install_cars(out, arcade_cars, fixed_car=fixed_car, handling=wtunes.handling)      # stage 4: the driving's RAIN patches
+    if not (link and weather and fixed_car is None):
+        return out
+    from vrtools.arcade.link import install_link
+    return install_link(out, pack=pack.name)
 
 
 PS2_EXECUTABLE = "SLPM_624.43"      # Sega Ages 2500 Vol. 8: Virtua Racing FlatOut (Japan): the one release this build reads

@@ -13,6 +13,7 @@ local out = os.getenv("VR_POKE_LOG") and assert(io.open(os.getenv("VR_POKE_LOG")
 local frame = 0
 emu.register_frame_done(function()
   frame = frame + 1
+  _G.vr_harness = (_G.vr_harness or 0) + 1                   -- the harness's own accesses (byte_taps.lua leaves them out)
   for _, w in ipairs(wins) do
     if frame == w.from then
       w.saved = mem:read_u8(w.addr)
@@ -24,4 +25,5 @@ emu.register_frame_done(function()
       if out then out:write(string.format("Q %d %x %d\n", frame, w.addr, w.saved)); out:flush() end
     end
   end
+  _G.vr_harness = _G.vr_harness - 1
 end)

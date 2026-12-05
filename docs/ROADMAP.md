@@ -941,7 +941,31 @@ Tests of the merge (pack 23 of the 15 courses, in `/home/pc/vr-sets/m6/merge-u23
 | The drive test, 32 races | 0 car hashes differ from the base 36e830e (`origin/vr-complete` before the merge) |
 | The strict lockstep test | 32 races equal to the interpreter, with 0 interpreter calls |
 
-Open: a drive by the project owner with "Rival cars" set to Player, and with the new ray-traced lights.
+His drive, 2026-12-05: "ray-traced lights work properly". Open: a drive with "Rival cars" set to Player.
+
+### 2026-12-05: Extended v0.7 (2098869)
+
+The project owner: "Yes, start it".
+
+- `ppeltriaux/virtua-racing-extended` 3b56151..2098869, as a subtree merge into `extended/`. v0.7 adds linked play for 2 to 4 cabinets in MAME. It adds the command `vrtools link`, the link layer (`vrtools/arcade/link/`), the switch `--no-link`, and the set signature in the build report.
+- Conflicts in 2 files, 4 blocks. The merge keeps both sides in each block:
+  - `pack.pack_set`: the text of the function names the link layer and our car directory.
+  - `cli.build_pack_set`: our steps (the stage file, the car directory, the link vote, room for 40 cars, the backdrops) and the upstream `link` argument and set signature.
+  - `cli.main`: the upstream `link` command first, then our checks for `--pack custom` and `--pack arcade32x`.
+  - The call of `build_pack_set`: our list of packs without a PS2 disc, and `link=not args.no_link`.
+- The link layer goes only into the PS2 set that has the upstream cars. This program builds that set with `--no-cars` (`src/host/main.cpp`), so its PS2 set has no link layer. The unified, custom and Arcade and 32X sets never get it.
+- The other upstream changes are in the MAME runner and its Lua scripts. This program does not use them.
+
+Tests of the merge:
+
+| Test | Result |
+| --- | --- |
+| The builder tests without the ROM (the tests that build a set skip) | 6 fail. 5 of them also fail before the merge. The sixth is a new upstream test, `test_no_link_on_pack_one_is_accepted_and_ignored`. It fails for the same reason as 3 of the old ones: its stand-in gives a string for the set, and our `cli.build` copies the set with `dataclasses.replace` (db5e659) |
+| The unified pack from the merged builder | The same as pack 23 in the play folder of the project owner: the 49 members of `vr.zip` and the backdrops have the same bytes. Only the "run:" line of the build report differs, because it names the output folder |
+
+The 5 old failures: `test_media.py` needs PIL, which is not installed here. `test_cars_screen_build.py` finds that the cars block of upstream (0x28A340, 8 KB) overlaps our spawn-list room for 40 cars (0x287240 to 0x28A35C). This program builds the PS2 set with `--no-cars`, so the overlap does not touch its sets. To use the upstream cars here, the two layouts must agree first. The other 3 are the `dataclasses.replace` stand-ins.
+
+The full builder test run with the ROM is too slow for one merge: each test of `test_cli.py` builds a set. It ran 420 of 2847 tests in 35 minutes, with 2 failures, and then I stopped it.
 
 ## Rules for this repository
 

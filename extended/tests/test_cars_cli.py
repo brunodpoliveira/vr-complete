@@ -157,8 +157,14 @@ def test_the_report_says_how_the_car_is_chosen(monkeypatch):
 
 def test_a_build_with_the_cars_writes_their_lines_in_the_report(monkeypatch, tmp_path):
     """The whole path of `build_pack_set` for pack 2 on stand-ins, to its report: the courses' report lines (tencourse's, not the
-    cars' function of the same name) then the cars' lines (`cars.report_lines`), 0. The --no-cars build's report says it has none."""
+    cars' function of the same name) then the cars' lines (`cars.report_lines`), 0. The --no-cars build's report says it has none.
+    The stand-in set carries a link signature in its program, as a built pack 2 set does, so the report's signature line is
+    written from it (linked play A1)."""
+    from vrtools.arcade.link import signature
+
     class Set:
+        program = bytes(signature._at()) + signature.Signature(2, 1, 0x12345678).encode()
+
         def to_zip(self, path, source):
             path.write_bytes(b"a set")
     for cars, want in ((True, "the cars' lines"), (False, "the cars: none (--no-cars: the v0.5 PS2 Tracks set)")):
@@ -172,3 +178,4 @@ def test_a_build_with_the_cars_writes_their_lines_in_the_report(monkeypatch, tmp
         lines = (out / "build-report.txt").read_text().splitlines()
         assert "the courses' lines" in lines and want in lines, lines
         assert lines.index(want) > lines.index("the courses' lines"), lines
+        assert "link signature: ps2 layer 1 checksum 12345678" in lines, lines

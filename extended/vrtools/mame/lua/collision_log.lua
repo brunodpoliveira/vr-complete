@@ -2,7 +2,11 @@
 -- The player's car makes five calls per logic frame (centre, then four wheels within a few units); opponents
 -- make one call each on the other frames. A frame is logged when its first five calls are that cluster.
 -- Env: VR_COLLISION_LOG (absolute path). Lines: C <frame> <y> <id> <x> <z> <result_y> <quad>, END <frame>.
+-- Linked stage A4, ruling A4-R8: with VR_PLAYER_RECORD=1 a logic pass whose first five calls are not the player's cluster (linked on
+-- Big Forest that runs for hundreds of frames: the autopilot would steer on a stale place) gives the autopilot the player's own
+-- recorded place instead (entity 0x400d00 +0x1e/+0x26, race_log.lua's x and z), logged as R <frame> <x> <z>. Unset: as before.
 local out = assert(io.open(os.getenv("VR_COLLISION_LOG"), "w"))
+local player_record = os.getenv("VR_PLAYER_RECORD") == "1"
 local v60 = manager.machine.devices[":maincpu"]
 local prog, iosp = v60.spaces["program"], v60.spaces["io"]
 local frame, lo, pending, got = 0, nil, nil, nil
@@ -26,7 +30,15 @@ local function flush_frame()
     if cluster then
       out:write(string.format("C %d %.3f %x %.3f %.3f %.3f %x\n", frame, f32(c[1]), c[2], x, z, f32(c[5]), c[6]))
       _G.vr_player = {frame = frame, x = x, z = z}            -- the player's position this logic frame (autopilot)
+    elseif player_record then
+      local rx, rz = f32(prog:read_u32(0x400d1e)), f32(prog:read_u32(0x400d26))
+      out:write(string.format("R %d %.3f %.3f\n", frame, rx, rz))
+      _G.vr_player = {frame = frame, x = rx, z = rz}
     end
+  elseif player_record and #calls >= 1 then
+    local rx, rz = f32(prog:read_u32(0x400d1e)), f32(prog:read_u32(0x400d26))
+    out:write(string.format("R %d %.3f %.3f\n", frame, rx, rz))
+    _G.vr_player = {frame = frame, x = rx, z = rz}
   end
   calls = {}
 end

@@ -1,4 +1,4 @@
-# Virtua Racing Extended v0.6.1
+# Virtua Racing Extended v0.7
 
 Virtua Racing Extended is the 1992 Sega Model 1 arcade Virtua Racing with more courses, in two separate sets that the same
 tool builds. The first set has ten courses: the arcade's own three (Big Forest, Bay Bridge, Acropolis) and the seven the 1995
@@ -18,18 +18,25 @@ every view and your fifteen opponents' too, and each drives in its own way (see 
 With the F-1 a race is v0.5's (the ranking pages gain each entry's car). The first set has no new cars and is still byte
 for byte v0.4.1's. v0.6.1 corrects how the four new cars look from behind (see "What's new in v0.6.1").
 
+New in v0.7, the second set can be **played linked: two to four players, each on their own computer** running
+MAME, race each other on any of its courses, in either direction, DRY or RAIN, in any of the five cars, each choice voted (see
+"Linked play: two to four cabinets"). It has not been run by us on Windows, on Linux or over a real network yet. The first
+set has no linked additions yet.
+
 The project page, with videos and screenshots: https://continuearcade.com/virtua-racing-extended/
 
 This repository is a patch: one command builds the game on your machine from your own copies of the
 arcade game and of the Saturn port (and, for the second set, of the PS2 release). It holds none of them (see "What is in
 the patch").
 
-> **v0.6.1 is an early release, not a finished one.** In both sets every course loads and races, with opponents,
+> **v0.7 is an early release, not a finished one.** In both sets every course loads and races, with opponents,
 > walls, checkpoints, the in-race map and a best-time table per course (and a pit lane wherever the course has one: all of the first set's but Bay Bridge; Big Forest, Acropolis and Island in the second), and every course can be raced in reverse and in the rain, but the tuning and the finish
 > are still being worked on (the PS2 courses' pace, time limits and race lengths are not tuned yet; **the four new cars were
 > measured with the test autopilot and driven by the project's owner for a few minutes only, and their driving, their
 > opponents' pace and their clock are early values**). **A set built on another kind of machine than ours (an Apple
-> silicon Mac) differs in some files from the one we tested.** See "Known issues in v0.6.1" and "Planned".
+> silicon Mac) differs in some files from the one we tested.** **Linked play (new in v0.7) was tested only in MAME on one
+> Mac, two to four instances on that computer with the test autopilot: not on Windows or Linux, not over a real network
+> and not by a person.** See "Known issues in v0.7" and "Planned".
 
 ## What you need
 
@@ -48,7 +55,7 @@ the patch").
 - **Systems:** built and played on macOS (Apple silicon) with Homebrew's MAME 0.289. On **Windows** and Linux the
   tool installs and passes its tests that need no game data (run on each release by GitHub Actions on Windows, macOS
   and Ubuntu); a full build has not been run by us on Windows or Linux yet, and a build on another kind of machine gives
-  files that differ from the tested ones (see "Known issues in v0.6.1"). If you build there, an issue saying how it went is
+  files that differ from the tested ones (see "Known issues in v0.7"). If you build there, an issue saying how it went is
   welcome.
 
 None of the game is included here, linked to, or sent on request.
@@ -191,7 +198,7 @@ screen shows a turning car and five names: F-1, F-1 70'S, PROTOTYPE (the PS2 dis
   autopilot (F-1 / F-1 70'S / PROTOTYPE / COUPE / CLASSIC): top speed 328 / 313 / 338 / 328 / 305 km/h; 0 to 200 km/h in 3.6 /
   1.8 / 4.9 / 3.5 / 3.5 seconds. In RAIN each car loses grip as the F-1 does.
 - **The opponents and the clock follow the car:** the field runs at the car's own pace and the race clock (the start time and
-  every checkpoint's extension) is scaled for it, one pair of factors a car. They are first values: see "Known issues in v0.6.1".
+  every checkpoint's extension) is scaled for it, one pair of factors a car. They are first values: see "Known issues in v0.7".
 - **Best times:** the tables are v0.5's (one per course and direction; a RAIN race saves none). An entry now remembers its car,
   and the ranking pages show two letters between the time and the view's picture: F1, 70, PR, CP, CL. Every row has them, the
   F-1's too. A battery RAM written by v0.5's PS2 Tracks set keeps its best times (they show as F1), and the new one still loads
@@ -218,8 +225,8 @@ screen shows a turning car and five names: F-1, F-1 70'S, PROTOTYPE (the PS2 dis
   small lamps of its own body are drawn as they are).
 - **No visible damage** on a new car after a crash (the F-1 keeps its own).
 - **No new sounds:** every car sounds as the arcade's F-1.
-- **Not in the first set,** not in the attract mode, not in linked play and not when the operator's settings fix the
-  course: those stay on the F-1.
+- **Not in the first set,** not in the attract mode and not when the operator's settings fix the course: those stay on the
+  F-1. In linked play the car is voted with the other choices (see "Linked play: two to four cabinets").
 
 **What a PS2 course has:**
 
@@ -250,7 +257,170 @@ screen shows a turning car and five names: F-1, F-1 70'S, PROTOTYPE (the PS2 dis
   side the PS2's racing line takes; you can take either side.
 - **The select pictures:** their colours are the PS2's own, darker and less saturated than the Saturn courses' pictures; where
   the PS2 models no land, the fill is this project's choice.
-- **No linked play** (two cabinets), as in the first set.
+- **Linked play** is in its own section below ("Linked play: two to four cabinets"). The first set has none yet.
+
+## Linked play: two to four cabinets
+
+New in v0.7, in the second set (PS2 Tracks) only. Two to four players race each other, each on their own computer
+running MAME 0.289, joined by a local network. MAME emulates the arcade's link board; each computer is a cabinet.
+
+**How a linked game goes:**
+
+- Each player coins up and goes through COURSE SELECT, COURSE DIRECTION, COURSE WEATHER and CAR SELECT on their own cabinet, at
+  their own pace, as in a one-cabinet game. Nobody sees the others' picks. Then WAITING FOR CHALLENGERS.
+- **The vote:** each of the four choices is settled on its own. The pick most players made wins; when picks tie, one of them is
+  drawn at random. With two players any disagreement is a draw. A player who lets the time run out votes for the cursor's place.
+- **One result screen,** the same on every cabinet: COURSE IS SELECTED! READY TO GO!, the course highlighted, and one line naming
+  the direction, the weather and the car. Then the race.
+- **The race** is the one-cabinet race of that course, direction, weather and car on every cabinet: its laps, its clock, the
+  storm, the car for every player and every opponent. The arcade's rule ends it: the first cabinet across the line ends the race
+  for everyone. The winner's best time goes into the raced course's table for the raced direction, with the car's mark; a RAIN
+  race saves none, as alone.
+- Each cabinet runs its own computer-driven cars, as the arcade does: the traffic differs from screen to screen.
+
+**What you need:**
+
+- MAME 0.289 on every computer (Windows, macOS or Linux, in any mix). Each start file runs `mame` from that computer's `PATH`.
+  If MAME is not on the `PATH` there (usual on Windows), edit one line of that cabinet's start file (see `--mame` below).
+- **One built set, copied to every computer.** Build the second set once, on one machine. Do not build it again on the other
+  computer: a set built on another kind of machine differs in some files (issue #5), and cabinets whose sets differ do not get
+  linked play: they race the arcade's own linked game (one of its three original courses, NORMAL, DRY, the F-1, four laps).
+- **A wired local network.** Each cabinet waits for the others every frame.
+- This repository's tool on the machine that built the set (it prepares the folders). The other computers need no Python.
+
+**Step by step** (macOS or Linux shown; on Windows use `.venv\Scripts\vrtools` as in "How to use it"):
+
+1. Build the second set (see "How to build and run it" above). Say it is in `~/vr-ps2-tracks`.
+2. Find each computer's address on your network (for example `192.168.1.10` and `192.168.1.11`). Run, on the machine that built
+   the set, one `--cabinet` per computer, the first one the master:
+
+   ```sh
+   .venv/bin/vrtools link --set ~/vr-ps2-tracks --cabinet 192.168.1.10,macos --cabinet 192.168.1.11,windows
+   ```
+
+   It writes `~/vr-ps2-tracks-linked/cabinet1` and `cabinet2`: each a copy of the set with its link role written into its
+   settings and a start file for its system. It prints the set's link signature and each cabinet's MAME command. If the set
+   has never been run, the command runs it once in MAME, headless (MAME must be on that machine's `PATH`), to make its settings.
+3. Copy each folder to its computer (any place: the start file finds its own folder).
+4. Start each cabinet with its start file. Each shows NETWORK CHECKING until all the cabinets are up. We always started the
+   cabinets within a few seconds of each other; one started long after the other was not run by us.
+   - **Windows:** double-click `start-linked.bat`. If it says MAME is not recognized, edit its MAME line (see `--mame` below).
+     Keep the folder on that computer's own disk: opened from a network share, the file cannot enter its folder (cmd does not
+     take a share as its folder) and MAME does not find the set. MAME starts in the cabinet's
+     folder, so on Windows it reads `mame.ini` and the controls (`cfg`) there, not from MAME's own folder: set the controls
+     once in that cabinet, or copy your `mame.ini` into the folder (from MAME's source; not run by us).
+   - **macOS:** double-click `start-linked.command`. If macOS refuses it, right-click it and choose Open, or run
+     `chmod +x start-linked.command` in Terminal (the copy may have lost the file's execute bit).
+   - **Linux:** run `sh start-linked.sh` in its folder (or `chmod +x start-linked.sh` once, then run it).
+5. **Everyone coins together:** coin up on every cabinet within about 20 seconds of the first one's COURSE SELECT appearing
+   (see "When a cabinet coins late"). Then each player chooses on their own cabinet.
+
+**The command's options:**
+
+- `--cabinet HOST[:PORT][,SYSTEM[,FOLDER]]`, two to four times. `PORT`: the port that cabinet's MAME listens on (default
+  15112, MAME's own). `SYSTEM`: `windows`, `macos` or `linux` (default: the system the command runs on). `FOLDER`: that
+  player's own set folder, used in place of a copy: its best times stay, only its link role is written, and its earlier
+  settings file is kept beside the new one (`nvram/vr/ioboard_eeprom.before-link`). The folder must hold the same `vr.zip` as
+  `--set`; the command refuses it otherwise.
+- `--out DIR`: where the copies go (default: beside the set, `<set>-linked`).
+- `--mame PATH`: the MAME the start files run, in place of `mame`. It is written into **every** cabinet's start file, so use it
+  only when every computer has MAME at that same path, quoted so the shell keeps it whole: `--mame '/opt/mame/mame'`. For a
+  group of different systems (a Mac and a Windows PC), leave `--mame` out and edit the start file of the computer where MAME
+  is not on the `PATH`. On Windows, open `start-linked.bat` in Notepad and change the first word of line 4, the MAME line.
+  Before:
+
+  ```bat
+  mame vr -rompath . -nvram_directory nvram -comm_localhost 192.168.1.11 -comm_localport 15112 -comm_remotehost 192.168.1.10 -comm_remoteport 15112 -comm_framesync
+  ```
+
+  After (MAME in `C:\mame`):
+
+  ```bat
+  "C:\mame\mame.exe" vr -rompath . -nvram_directory nvram -comm_localhost 192.168.1.11 -comm_localport 15112 -comm_remotehost 192.168.1.10 -comm_remoteport 15112 -comm_framesync
+  ```
+
+  On macOS or Linux, the same word after `exec` in the last line. A MAME path for Windows must be plain ASCII (cmd reads the
+  file in the computer's own code page): the command refuses another.
+- **Back to one cabinet:**
+  - On the machine with this tool: `vrtools link --set ~/vr-ps2-tracks --off FOLDER ...` writes the link role "NO LINK" back
+    into those folders (without `FOLDER`, into the set's own folder). Run it before you copy a folder to its computer, or
+    copy the folder back first.
+  - On a computer without the tool: in the cabinet's folder, copy `nvram/vr/ioboard_eeprom.before-link` over
+    `nvram/vr/ioboard_eeprom`. That is the settings file as it was before the folder was first linked: LINK ID "NO LINK", and
+    any setting changed since then goes back too. Your best times are in another file and stay.
+  - Or in the game's own test mode (MAME's service mode key, F2 by default): set LINK ID to NO LINK on the page with CAR
+    COLOR, COURSE SELECT and RACE MODE. Read from the game's code; not run by us.
+
+  Then run the set as usual.
+
+**The network and the firewall:** each cabinet listens on its port (TCP 15112 by default) and connects to the next cabinet's.
+Allow MAME to accept incoming connections on that port on every computer. Windows asks the first time MAME listens: allow it on
+private networks. macOS asks if its firewall is on.
+
+**A slow link makes the game slower, never out of step.** Every cabinet waits for the others each frame. Measured on one
+computer through a relay that delays the link: a round trip of 8 ms runs at full speed, 16 ms at 80 % speed, 32 ms at 48 %,
+66 ms at 26 %. A wired local network is far under 8 ms. Not for play over the internet.
+
+**When a cabinet quits** (what we measured, with two cabinets on one Mac):
+
+- **One of two quits after the result screen, before the race loads:** the other loads the race and races on alone for the rest
+  of our 150 s test run. Its MAME stays up. The link is not made again.
+- **If that one was the master,** the other's race clock reads 0 and its race does not end by time. The arcade's own linked
+  game does the same (measured on its unmodified set).
+- **The connection lost during a race** (closed between two cabinets, neither MAME quitting; measured on the v0.6.1 set): both
+  raced on alone.
+- **Not tested:** a cabinet quitting during the select or during the race; any quit with three or four cabinets. With four, one
+  cabinet is not next to the one that quit; each cabinet waits for the link every frame, with no time limit. What it does then
+  has not been seen.
+- **On macOS and Linux, start each cabinet with its start file.** It tells MAME to ignore the signal a broken connection sends,
+  as in our tests. In an early test on macOS, a MAME that did not ignore it was closed by that signal when the connection it
+  sent to closed.
+
+Quit every cabinet and start again.
+
+**When a cabinet coins late:** coin on every cabinet within about 20 seconds of the first cabinet's COURSE SELECT appearing.
+That is COURSE SELECT's own countdown, fixed in the game's code, and it keeps running while the first player goes through the
+other screens. A cabinet that coins later does not join, even while the others are still choosing: it waits until their
+select is over, then plays its own game. A cabinet that coins during the others' race plays its own game too. To race together
+again, let every game end and coin together.
+
+**Every computer must run a copy of ONE built set.** To check: each set's `build-report.txt` has a line
+`link signature: ps2 layer 1 checksum ...`, also printed by `vrtools link`. The lines must be equal on every computer. If they
+differ, the group races the arcade's own linked game. A set built with `--no-link`, `--no-cars`, `--no-weather`, `--car` or
+`--tune` has no link layer: it plays linked as v0.6.1 does (the arcade's own linked game).
+
+**What stays the arcade's in a linked game:**
+
+- The race clock's starting time follows the master's DIFFICULTY setting, as in the arcade's linked game. Alone, the game picks
+  its level by itself, so the same race can start with a different time.
+- On the three original courses the computer-driven cars use the arcade's table for linked races, not the one-cabinet table.
+- With RACE MODE on GRANDPRIX a linked race has the arcade's twenty laps and saves no best time; the four choices still apply.
+- With the operator's settings fixing the course, the group races the arcade's own linked game.
+
+**Tested by us:** in MAME 0.289 on one Mac, two to four cabinets on that computer's own loopback network (no real network). The
+vote, its draws and ties at two, three and four cabinets; every choice applied on every cabinet; a cabinet joining during the
+select (coined within the window), one coining during the race, one of two cabinets quitting before the race, GRANDPRIX, a fixed
+course, a group clock running out; mixed groups (another build, the arcade's own set); the frame rate at two and four cabinets
+on the heaviest courses, DRY and RAIN, the F-1 and each new car, in the chase view and the cockpit; the one-cabinet game (LINK
+ID "NO LINK") frame for frame as v0.6.1's; folders prepared by `vrtools link` linking and racing. **Not run by us:** the link on
+Windows, on Linux, or over a real network between two computers; cabinets started long apart. MAME's link emulation lets the
+cabinets run a few frames apart (measured -4 to +4, once -14 on a heavily loaded test machine; the arcade's own set does the
+same).
+
+## What's new in v0.7
+
+An early release. Everything new is in the second set; with LINK ID "NO LINK" (one cabinet) the second set plays as
+v0.6.1's, frame for frame in our tests. The first set is byte for byte v0.4.1's and has no linked additions yet.
+
+- **Linked play, two to four cabinets** (see "Linked play: two to four cabinets"): every course of the set in either
+  direction, DRY or RAIN, in any of the five cars. Each player chooses on their own cabinet; each of the four choices is voted,
+  a tie drawn at random; one result screen; the course's own laps and clock; the winner's best time filed under the raced
+  course and direction.
+- **`vrtools link`:** prepares a folder for each computer (the link role and a start file for Windows, macOS or Linux) from one
+  built set, and puts a folder back to one-cabinet play (`--off`).
+- **`--no-link`** builds v0.6.1's PS2 Tracks set, file for file.
+- **Not run by us on Windows, on Linux or over a real network, and not yet driven by a person.** See "Known issues in v0.7",
+  linked play.
 
 ## What's new in v0.6.1
 
@@ -268,7 +438,7 @@ byte v0.4.1's and a set built with `--no-cars` is file for file v0.5's, as befor
 - **Tested as v0.6's cars were:** each car's races in MAME with the test autopilot, DRY and RAIN, in the default chase view
   and in the cockpit view, at the arcade's rate with no stale picture; with the F-1 chosen a recorded race is still v0.5's
   frame for frame. The new look was checked on frames taken from the running game, not on a drive.
-- **The cars' digests changed** with their models: the tested ones are in "Known issues in v0.6.1".
+- **The cars' digests changed** with their models: the tested ones are in "Known issues in v0.7".
 
 ## What's new in v0.6
 
@@ -284,7 +454,7 @@ Tracks**, and with the F-1 chosen a race in that set is v0.5's.
   and right reaches all five. The course wheel is as before.
 - **`--no-cars`** builds v0.5's PS2 Tracks set, file for file.
 - **An early release of the cars:** they were measured with the test autopilot and driven by a person for a few minutes only.
-  What that means for the driving, the pace and the clock is in "Known issues in v0.6.1".
+  What that means for the driving, the pace and the clock is in "Known issues in v0.7".
 
 ## What's new in v0.5
 
@@ -296,7 +466,7 @@ it, best times included. Everything new is the second set.
   the Japanese release, SLPM-62443) with `vrtools build --pack ps2 --ps2 <disc>`. No Saturn disc is needed for it.
 - **Each PS2 course** has the arcade's fifteen opponents, checkpoints, the in-race map and its own best-time table, both
   directions (Island's pit stop in both), and DRY or RAIN with the storm as in the first set. What it has, what it is not and
-  how it was tested: "The second set: Virtua Racing Extended: PS2 Tracks"; its known issues: "Known issues in v0.6.1".
+  how it was tested: "The second set: Virtua Racing Extended: PS2 Tracks"; its known issues: "Known issues in v0.7".
 - **The PS2 disc in three forms:** its `.cue` with the `.bin` beside it, the `.bin` itself, or a plain `.iso` of 2048-byte
   sectors. The tool tells them apart by what is in the file.
 - **Each set its own battery-RAM folder:** build the second set into a folder of its own and run it with the `run:` line the
@@ -344,7 +514,7 @@ Each item says how it was tested. Upgrading from v0.3 keeps every best time alre
 ## What's new in v0.3
 
 Each item says how it was tested. The release build itself was tested in MAME with the test autopilot and has not
-been played by hand (see "Known issues in v0.6.1"). Upgrading from v0.2 or v0.2.1 keeps every best time already saved.
+been played by hand (see "Known issues in v0.7"). Upgrading from v0.2 or v0.2.1 keeps every best time already saved.
 
 - **The table you just raced comes first:** after a race you finish, the attract mode's first ranking page now shows
   the best-time table of the course and direction you just raced (normal or reverse, with or without a new best time),
@@ -385,7 +555,7 @@ The trees, the far buildings and the palms were tested in MAME with the test aut
 
 ## What's new in v0.2.1
 
-Built and tested with the test autopilot in MAME; not yet played by hand (see "Known issues in v0.6.1").
+Built and tested with the test autopilot in MAME; not yet played by hand (see "Known issues in v0.7").
 
 - **Best times for reverse races:** each of the seven converted courses keeps its four best reverse times, apart from
   its normal table. A reverse race that finishes at or under the fourth time asks for your name, as a normal race does,
@@ -455,7 +625,7 @@ Built and tested with the test autopilot in MAME; not yet played by hand (see "K
 
 The game the patch builds changes on those four courses only. v0.1.1 changed the tests only.
 
-## Known issues in v0.6.1
+## Known issues in v0.7
 
 **The first set** (v0.4.1's, unchanged):
 
@@ -463,8 +633,8 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
   two can reach into the opening just before the exit (more than in v0.4, since the streaks are long now); the other exits show
   fewer stray drops than v0.4. On Metropolis the buildings still hide much of the lightning bolt on about half the strikes (the
   sky flash and the thunder still come). The rain's look, sound and handling were tuned by play on a few courses, not on all ten.
-- **Linked play (two cabinets):** not supported yet. A linked game cannot race a converted course, and has no COURSE WEATHER
-  screen. The patch is for one cabinet.
+- **Linked play (two cabinets):** not supported yet in the first set (the second set has it: see "Linked play: two to four
+  cabinets"). A linked game of the first set cannot race a converted course, and has no COURSE WEATHER screen.
 - **Not yet played by hand:** the reverse best times (the seven converted courses' since
   v0.2.1, the three original courses' new in v0.3) and the table-you-just-raced page were tested with the test autopilot
   in one-lap races; a full five-lap reverse race to a record and a typed name were not run.
@@ -501,11 +671,11 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
 **The second set, Virtua Racing Extended: PS2 Tracks** (since v0.5):
 
 - **The built files differ from one machine to another, and only ours were tested** (issue #5 of this repository, known
-  since v0.5 and not fixed in v0.6 or v0.6.1). The conversion of the PS2 courses uses floating-point arithmetic whose last digits
+  since v0.5 and not fixed in v0.6, v0.6.1 or v0.7). The conversion of the PS2 courses uses floating-point arithmetic whose last digits
   depend on the processor and the system's libraries, and the rounding that follows turns that into different bytes.
   People who built v0.5's PS2 Tracks set on x86-64 Linux, on ARM Linux and on Windows each got a different pair of files
   for `mpr-14894.30` and `mpr-14896.32`, and none got our pair (built on an Apple silicon Mac; our CRCs, for v0.5's set,
-  v0.6's and v0.6.1's: `10b3ac58` and `b7134b3a`; the Windows build's first file is ours, its second is not). Every test and every
+  v0.6's, v0.6.1's and v0.7's: `10b3ac58` and `b7134b3a`; the Windows build's first file is ours, its second is not). Every test and every
   drive this README reports was made on our files. Whether the other machines' files differ in anything a player can see
   is not known. A soft-lock on Island was reported with a set built on x86-64 Linux and run in another emulator (FBNeo);
   it has been neither reproduced nor ruled out in MAME 0.289. The same holds for the four new cars (below) and may hold
@@ -524,7 +694,7 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
 - **Driven by a person only briefly in its last form:** the project's owner drove earlier test builds of this set and, for
   v0.6, a build identical to v0.6's for a few minutes (with the new cars; v0.6.1 changes only how those cars look). v0.5's last changes (the select pictures
   in colour, Island's pit stop in reverse) are checked by the tests (Island's reverse pit stop in MAME; the pictures'
-  colours on the built pictures), not judged by a person's drive.
+  colours on the built pictures), not judged by a person's drive. Linked play (v0.7) has not been driven by a person.
 
 **The four new cars** (new in v0.6, the second set):
 
@@ -569,13 +739,41 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
   room; the fall-back to the F-1 was checked in the code of a build made to force it, not seen in a run.
 - **The looks:** see "What the cars are not". On CAR SELECT the row has no arrows at its ends.
 
+**Linked play** (new in v0.7, the second set):
+
+- **Not run by us on Windows, on Linux or over a real network, and not driven by a person.** Every linked test ran on one
+  Mac, two to four MAME instances on its loopback network, driven by the test autopilot. How MAME's link behaves through a
+  Windows or Linux firewall, or over Wi-Fi or a switch, is not known yet. Cabinets started long apart were not run by us.
+- **A cabinet quitting** was tested with two cabinets, one quitting before the race: the other races alone. A quit during the
+  select or the race, and any quit with three or four cabinets, were not tested.
+- **The cabinets drift a little.** MAME's link emulation lets them run a few frames apart during a race (measured -4 to +4,
+  once -14 on a heavily loaded test machine; the arcade's own set, unmodified, the same).
+- In linked races in the rain, the rain can thin for a few frames at the heaviest spots; on Big Forest a
+  far piece of scenery can be left out for one frame. The frame rate is not affected.
+- **When the master of two quits before the race,** the other cabinet's race clock reads 0 and its race does not end by time.
+  The original arcade game does the same (measured on the unmodified set too).
+- **Start each cabinet with its start file** on macOS and Linux: started another way, a MAME may close when the connection it
+  sends to closes.
+- **Coin on every cabinet within about 20 seconds of the first one's COURSE SELECT appearing.** A cabinet that coins later
+  does not join, even while the others are still choosing: it waits until their select is over and plays its own game. The
+  arcade's own rule.
+- **If one cabinet had no room to load the voted car,** it would race the F-1 while the others race the voted car. Never
+  reached in our runs: the car list uses 40 bytes then, against 4 564 of room.
+- **Every computer must run a copy of one built set** (issue #5): cabinets whose sets differ race the arcade's own linked
+  game. Compare the `link signature:` lines of the sets' `build-report.txt`.
+- **At the load of a linked race** each cabinet repeats one picture, about two seconds before the green, as the arcade's own
+  linked game does.
+- **The race clock's starting time** follows the master's DIFFICULTY setting (the arcade's linked rule), so it can differ
+  from the same race alone. On the three original courses the computer-driven cars use the arcade's linked table, not the
+  one-cabinet one.
+
 ## Planned
 
 - **The same built files on every machine** (issue #5): the courses' and the cars' conversion made independent of the
   processor and the system's libraries. This comes first.
 - **The Saturn port's other releases:** the **US** and **Japanese** discs (they lay their files out
   differently from the European one). The arcade side needs nothing: its one ROM set covers every region.
-- The course direction and the weather in linked play, chosen by both players as the course is.
+- Linked play in the first set: the course, the direction and the weather voted, as in the second set.
 - The Saturn's music on each converted course.
 - The remaining wall spots, and the difficulty per course from playtesting.
 - Diablo Canyon's colours.
@@ -593,6 +791,8 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
   (in the second set, since v0.6) converts the PS2 release's four other cars into the arcade's car objects and adds CAR SELECT; it
   adds "Extended" to the attract logo; since v0.4 it also writes the weather: its code for the main CPU and the sound
   board, its 3D objects, and the rain and thunder sounds, which it generates;
+- the session tool for linked play (`vrtools link`, new in v0.7): it writes each cabinet's link role into a copy of
+  your built set and a start file beside it (the settings' checksum table is read from your own set);
 - the MAME Lua scripts the tests drive the game with (`vrtools/mame/lua/`);
 - the tests (`tests/`): most need your ROM set and disc (`VR_ROMDIR`, `VR_SATURN_CUE`, and `VR_PS2_DISC` for the second set, see
   `local.env.example`) and skip without them; the race tests need MAME 0.289;

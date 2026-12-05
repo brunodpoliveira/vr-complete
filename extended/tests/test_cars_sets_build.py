@@ -16,12 +16,16 @@ DISC = os.environ.get("VR_PS2_DISC")
 
 @pytest.fixture(scope="module")
 def sets(tmp_path_factory):
-    """(the normal build's folder, the --no-cars build's), built from the tree once a session (tests/pack_sets.py)."""
+    """(the cars build's folder, the --no-cars build's), built from the tree once a session (tests/pack_sets.py). Linked play A1: the
+    cars build is the --no-link one (the cars and no link layer), so that "the cars change only what they declare" compares the cars
+    alone, as before the layer existed (the standard build adds the link layer after the cars; tests/test_link_sets_build.py proves the
+    layer against this same --no-link build)."""
     from tests.pack_sets import built
     from tests.reference_sets import required_ps2_disc, required_romset_zip
     required_ps2_disc()
     zip_ = required_romset_zip()
-    return built("ps2", zip_, tmp_path_factory, ps2_disc=DISC), built("ps2", zip_, tmp_path_factory, ps2_disc=DISC, cars=False)
+    return (built("ps2", zip_, tmp_path_factory, ps2_disc=DISC, link=False),
+            built("ps2", zip_, tmp_path_factory, ps2_disc=DISC, cars=False))
 
 
 def _members(folder) -> dict[str, dict[str, bytes]]:

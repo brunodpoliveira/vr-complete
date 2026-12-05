@@ -7,7 +7,7 @@ import os
 import struct
 import subprocess
 import threading
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -42,24 +42,86 @@ def mame_command(rom_dir: Path, seconds: int, script: Path, workdir: Path, extra
              "-cfg_directory", str(workdir / "cfg")] + list(extra_args or []))
 
 
-_SLOTS: dict[int, threading.BoundedSemaphore] = {}
+class _Slots:
+    """VR_MAME_JOBS's k slots: `take(n)` holds n of them at once or waits, the waiters served in their order of arrival (a ring of
+    four is not starved by single runs taking each slot as it frees)."""
+
+    def __init__(self, k: int):
+        self.k, self.free, self.cond = k, k, threading.Condition()
+        self.tickets, self.serving, self.given_up = __import__("itertools").count(), 0, set()
+
+    def _next(self) -> None:
+        """Serve the next ticket, past every one its waiter gave up (under the condition's lock)."""
+        self.serving += 1
+        while self.serving in self.given_up:
+            self.given_up.discard(self.serving)
+            self.serving += 1
+
+    @contextmanager
+    def take(self, n: int):
+        with self.cond:
+            ticket = next(self.tickets)
+            try:
+                self.cond.wait_for(lambda: self.serving == ticket and self.free >= n)
+            except BaseException:                       # a waiter stopped while waiting gives its ticket up: the queue goes on
+                if self.serving == ticket:
+                    self._next()
+                else:
+                    self.given_up.add(ticket)
+                self.cond.notify_all()
+                raise
+            self.free -= n
+            self._next()
+            self.cond.notify_all()
+        try:
+            yield
+        finally:
+            with self.cond:
+                self.free += n
+                self.cond.notify_all()
+
+
+_SLOTS: dict[int, _Slots] = {}
 _SLOTS_LOCK = threading.Lock()
+_RINGS = threading.Lock()                        # VR_MAME_JOBS unset: one ring at a time
 
 
-def _slot():
-    """VR_MAME_JOBS=n: at most n MAME processes of this Python process run at once (the test sessions start theirs in parallel
-    threads); unset, no limit."""
+def _jobs() -> int | None:
+    """VR_MAME_JOBS as a positive integer, None when unset; MameError for anything else."""
     n = os.environ.get("VR_MAME_JOBS")
     if not n:
-        return nullcontext()
+        return None
     try:
         k = int(n)
     except ValueError:
         k = 0
     if k <= 0:
         raise MameError(f"VR_MAME_JOBS must be a positive integer, not {n!r}")
+    return k
+
+
+def _pool(k: int) -> _Slots:
     with _SLOTS_LOCK:
-        return _SLOTS.setdefault(k, threading.BoundedSemaphore(k))
+        return _SLOTS.setdefault(k, _Slots(k))
+
+
+def slots(n: int):
+    """Linked play, stage A0: n MAME instances at once (a ring of n cabinets), all n of the VR_MAME_JOBS slots taken together or
+    none (waiting in arrival order); MameError when n is above VR_MAME_JOBS (such a ring could never start). Unset: one ring at a
+    time, single runs as today (`_slot`, which counts on the same slots)."""
+    k = _jobs()
+    if k is None:
+        return _RINGS
+    if n > k:
+        raise MameError(f"a ring of {n} MAME instances needs VR_MAME_JOBS of at least {n} (it is {k})")
+    return _pool(k).take(n)
+
+
+def _slot():
+    """VR_MAME_JOBS=n: at most n MAME processes of this Python process run at once (the test sessions start theirs in parallel
+    threads; a ring's instances count, `slots`); unset, no limit."""
+    k = _jobs()
+    return nullcontext() if k is None else _pool(k).take(1)
 
 
 _SNAP_SEQ = __import__("itertools").count()      # the safety copies' numbers in this process (thread-safe enough: next() under the GIL)
@@ -114,6 +176,21 @@ def _sweep_once(d: Path) -> None:
             shutil.rmtree(p, ignore_errors=True)
 
 
+def script_env(env: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment a run's scripts get (`run_mame`'s docstring): this process's, VR_LUA_DIR, VR_REVERSE_TABLE, the COURSE
+    WEATHER and CAR SELECT screens' places and first words; `env` overrides any of them (linked play: `ring.run_ring` gives every
+    cabinet the same)."""
+    from vrtools.arcade.cars import layout as cars_layout, screen as cars_screen
+    from vrtools.arcade.directory import directory_layout
+    from vrtools.arcade.weather import screen as weather_screen
+    from vrtools.arcade.weather.layout import block as weather_block
+    return {**os.environ, "VR_LUA_DIR": str(LUA_DIR), "VR_REVERSE_TABLE": f"{directory_layout()['reverse']:x}",
+            "VR_WEATHER_SELECT": f"{weather_block('screen code').start:x}",
+            "VR_WEATHER_WORD": f"{int.from_bytes(weather_screen.SIGNATURE, 'little'):x}",
+            "VR_CARSEL_SELECT": f"{cars_layout.block('cars screen').start:x}",
+            "VR_CARSEL_WORD": f"{int.from_bytes(cars_screen.SIGNATURE, 'little'):x}", **(env or {})}
+
+
 def run_mame(script: Path, seconds: int, workdir: Path, rom_dir: Path, env: dict[str, str] | None = None,
              mame: str = "mame", timeout: float | None = None, extra_args: list[str] | None = None) -> subprocess.CompletedProcess:
     """Run MAME headless for `seconds` emulated seconds with the Lua `script`; MameError when it fails or, with
@@ -135,20 +212,12 @@ def run_mame(script: Path, seconds: int, workdir: Path, rom_dir: Path, env: dict
     import shutil
     import signal
     import warnings
-    from vrtools.arcade.directory import directory_layout
     killed = getattr(signal, "SIGKILL", None)           # absent on Windows: no status there counts as "killed from outside"
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
     _sweep_once(workdir.parent)
     cmd = mame_command(rom_dir, seconds, script, workdir, extra_args, mame)
-    from vrtools.arcade.cars import layout as cars_layout, screen as cars_screen
-    from vrtools.arcade.weather import screen as weather_screen
-    from vrtools.arcade.weather.layout import block as weather_block
-    full_env = {**os.environ, "VR_LUA_DIR": str(LUA_DIR), "VR_REVERSE_TABLE": f"{directory_layout()['reverse']:x}",
-                "VR_WEATHER_SELECT": f"{weather_block('screen code').start:x}",
-                "VR_WEATHER_WORD": f"{int.from_bytes(weather_screen.SIGNATURE, 'little'):x}",
-                "VR_CARSEL_SELECT": f"{cars_layout.block('cars screen').start:x}",
-                "VR_CARSEL_WORD": f"{int.from_bytes(cars_screen.SIGNATURE, 'little'):x}", **(env or {})}
+    full_env = script_env(env)
     before = workdir.parent / f".{workdir.name}.snap-{os.getpid()}-{next(_SNAP_SEQ)}"
     try:
         shutil.copytree(workdir, before, symlinks=True)          # the work directory as the caller left it (a retry starts from it)

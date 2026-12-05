@@ -728,3 +728,45 @@ Status: **open** (still in the build), **fixed** (was a deviation, no longer), *
   rain mode whatever the guard says, an
   allowed unguarded unit of 7 us idle and 25-32 us when it sends a thunder and a rain word on one pass, so every word reaches the
   board on the pass it is due (round 1 reported them up to about 1 s late on Metropolis and Bay Bridge).
+
+## Linked play (the PS2 Tracks set, stage A; built 2-5 Dec 2026, released in v0.7)
+
+What a linked game of this set keeps of the arcade's own linked game, and where it departs from the one-cabinet game or from the
+design (`docs/superpowers/specs/2026-12-02-linked-play-design.md`). Findings: `docs/spike/2026-12-phase100-link-ground-findings.md`,
+`docs/spike/2026-12-phase100-link-gates-findings.md`.
+
+- **The race clock's level is the arcade's linked one** (by design; ruling of stage A1): the start time follows the master's
+  operator DIFFICULTY, the same on every cabinet; one cabinet alone follows an automatic difficulty that differs by cabinet and
+  session. The laps and the checkpoints' extensions are the one-cabinet race's (Pascal: "Same laps, record").
+- **The three original courses keep the arcade's linked table of computer-driven cars** (by design; ruling of stage A1): it
+  differs from the one-cabinet table in performance for 14 of 16 cars and in every model pointer. The converted courses have one
+  table, the same linked or not.
+- **One stale picture at a linked race's load** (by design, the arcade's own; stage A0): each linked cabinet repeats one picture on
+  the first or second pass after the course load, about two seconds before the green. The arcade's original set does the same
+  (24 linked cabinets measured: 21 on the first pass, 3 on the second); this set more often on the second (13 of 26).
+- **The direction and weather screens open one frame later on a linked cabinet** (by design; stage A2): their opening draw is
+  split over two passes on linked cabinets only (it took 19.0-19.1 ms on linked leaders, over the 18.9 ms limit); the extra frame
+  shows the checker background alone, and the cursor box starts with its blink off. One cabinet alone is unchanged to the
+  instruction.
+- **A converted entry's COURSE DIRECTION screen** shows one half-drawn frame on one cabinet in v0.6.1; linked, the cut falls
+  elsewhere, and every cell shown is one a one-cabinet frame of that transition holds (open, the released game's; stage A2).
+- **CAR SELECT's instruction disappears two video frames before WAITING FOR CHALLENGERS** on a linked cabinet (open; stage A3).
+- **Joining:** a cabinet joins the group's select only while the leader's countdown is above 8 logic frames (the arcade's rule,
+  0xfe38eb, kept). That countdown is COURSE SELECT's own (21 s), started at the leader's select and running through its screens,
+  so a cabinet must coin within about 20 s of the first cabinet's COURSE SELECT; one that coins later, even while the others are
+  still choosing, waits for the group's select to end in the attract and plays its own game.
+- **GRANDPRIX when linked:** the arcade's twenty laps and no record; the four choices apply (by design, D6.8).
+- **The operator's fixed course when linked:** the arcade's own linked game (the original course, NORMAL, DRY, the F-1, four laps;
+  by design).
+- **A group that is not all ours** (another build, another set, the arcade's own set) races the arcade's own linked game (by design,
+  D6.6; Pascal: "Arcade's linked race"); a patched cabinet still shows its result screen's redraw (the arcade's highlight was the
+  wrong slot with broken colours on these sets).
+- **The master quitting:** the other cabinet's race clock reads 0 and its race does not end by time (the arcade's own; measured
+  on the original set, the `--no-link` set and this set alike, two cabinets, the master quitting before the load; stage A4,
+  findings section 14). A quit during the select or the race, or at three or four cabinets: not tested.
+- **The frame in linked RAIN races** (by design; Pascal's decisions of 4 Dec and ruling A4-R6): at the heaviest spots the rain can
+  thin for a few frames (the line's room is reported on linked cabinets, not asserted); on Big Forest a far scenery list can be
+  skipped on a pass (never a car's), and the need over 10 100 is reported there. No picture is repeated, the logic pass keeps its
+  caps.
+- **A cabinet whose car list had no room** would race the F-1 while its group races the voted car (open, never reached: 40 bytes
+  used against 4 564; stage A4, findings section 5).

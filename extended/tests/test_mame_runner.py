@@ -493,7 +493,8 @@ def test_a_missing_reference_set_skips_or_fails(tmp_path, monkeypatch):
     from _pytest.outcomes import Failed, Skipped
     from tests.reference_sets import REFERENCE_SETS, reference_set
     assert set(REFERENCE_SETS) == {"VR_PRE_WEATHER_SET", "VR_RELEASED_SET", "VR_P75_SET", "VR_MAIN_SET", "VR_V04_SET",
-                                   "VR_V05_PS2_SET"}                   # cars stage 0: v0.5's PS2 Tracks set
+                                   "VR_V05_PS2_SET",                   # cars stage 0: v0.5's PS2 Tracks set
+                                   "VR_V061_PS2_SET"}                  # linked play A0: v0.6.1's PS2 Tracks set
     monkeypatch.delenv("VR_REQUIRE_REFERENCE_SETS", raising=False)
     monkeypatch.delenv("VR_P75_SET", raising=False)
     with pytest.raises(Skipped, match=r"VR_P75_SET is not set: .*LOCAL ONLY"):
