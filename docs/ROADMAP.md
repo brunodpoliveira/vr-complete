@@ -938,7 +938,7 @@ Tests of the merge (pack 23 of the 15 courses, in `/home/pc/vr-sets/m6/merge-u23
 | `vr_gameplay_test` | Pass |
 | `model1_video_test` | Pass, with the fix of `has_room_for_cars` |
 | `vr_course_pack_test` | Pass, 15 courses |
-| The drive test, 32 races | 0 car hashes differ from the base 795e404 |
+| The drive test, 32 races | 0 car hashes differ from the base 36e830e (`origin/vr-complete` before the merge) |
 | The strict lockstep test | 32 races equal to the interpreter, with 0 interpreter calls |
 
 Open: a drive by the project owner with "Rival cars" set to Player, and with the new ray-traced lights.
