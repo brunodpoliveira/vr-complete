@@ -97,7 +97,8 @@ public:
 	static constexpr int TRIAL_HOLD = 4 * 64;               // the frames that the time of a lap stays
 
 	// The names of the drivers 1 to 39 (the other car records in their order, as in championship.h). Names that the
-	// player gives (the setting driver_names) come first. The names of the game's ranking table fill the rest.
+	// player gives (the setting driver_names) come first. The names of the game's ranking table and the program's own names
+	// fill the rest (driver_name_list).
 	std::vector<std::string> custom_names;
 
 	// At the end of each frame of the machine (before the screen is drawn).
@@ -175,5 +176,10 @@ private:
 
 // The names of the game's ranking table in the battery RAM (docs/STUDY-4B.md, 1.6): distinct, with no blank name.
 std::vector<std::string> ranking_names(model1 &machine);
+
+// The names of the drivers 1 to 39, with no name two times: the names that the player gives (the setting driver_names),
+// then the names of the ranking table, then (with `extras`) the program's own names (EXTRA_DRIVER_NAMES in standings.cpp).
+// With `extras` the list has at least 39 names.
+std::vector<std::string> driver_name_list(model1 &machine, const std::vector<std::string> &custom, bool extras = true);
 
 }

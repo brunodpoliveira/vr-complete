@@ -11,7 +11,8 @@ namespace game::vr {
 
 // The names of three letters of the drivers of a race (docs/STUDY-4B.md, 1.6), by the driver numbers of the championship
 // (championship.h): 0 is the player ("YOU"), 1 to 39 the other car records in their order. The names that the player gives
-// (the setting driver_names) come first, then the names of the game's ranking table, then "#02" to "#40".
+// (the setting driver_names) come first, then the names of the game's ranking table, then the program's own names
+// (driver_name_list). "#02" to "#40" only when a name is missing.
 std::array<std::string, MOST_CARS> short_driver_names(model1 &machine, const std::vector<std::string> &custom);
 
 // The lines of the cup table: a title ("ARCADE CUP  RACE 2 OF 3", "PRESS START" at the right with `press_start`), a header,

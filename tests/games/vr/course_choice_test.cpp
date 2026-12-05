@@ -727,6 +727,13 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				result->finished ? "at the finish" : "at the end of the time");
 			for (int place : result->places) printf(" %d", place + 1);
 			printf("\n");
+			// VR_LOG_NAMES=1: the names of the drivers of this race, as the list in the race and the cup table give them
+			if (getenv("VR_LOG_NAMES")) {
+				const auto driver_names = game::vr::short_driver_names(m, {});
+				printf("%-14s: the names of the %d drivers:", names[size_t(course)].c_str(), int(result->places.size()));
+				for (size_t d = 0; d < result->places.size() && d < driver_names.size(); d++) printf(" %s", driver_names[d].c_str());
+				printf("\n");
+			}
 		}
 		if (m.work_ram()[0x1138] == 0x10) selecting++;
 		if (m.work_ram()[0x1138] == 0x14) {
