@@ -64,6 +64,33 @@ std::vector<std::string> ranking_names(model1 &machine)
 }
 
 namespace {
+// Names for the drivers that the settings and the ranking table do not name: the ranking table has about 16 distinct
+// names, and a race can have 40 cars (the project owner, 2026-12-04: "we can add more names to fill up all 40 slots").
+// Three letters each, in the letters of the game's font. A name that is already in the list is not used again.
+constexpr std::array<const char *, MOST_CARS - 1> EXTRA_DRIVER_NAMES{
+	"ACE", "BOB", "CAT", "DAX", "EVE", "FOX", "GUY", "HAN", "IVO", "JAN", "KIM", "LEX", "MIA", "NIL", "OTO", "PIA",
+	"QUI", "RIO", "SAL", "TOM", "UGO", "VAL", "WIL", "XIA", "YAN", "ZED", "ARI", "BEN", "CRU", "DON", "ELI", "FAB",
+	"GIO", "HUE", "ISA", "JOY", "KAZ", "LOU", "MAX" };
+}
+
+std::vector<std::string> driver_name_list(model1 &machine, const std::vector<std::string> &custom, bool extras)
+{
+	std::vector<std::string> list;
+	const auto add = [&list](const std::string &name) {
+		if (name.size() == 3 && std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
+	};
+	for (const auto &raw : custom) {
+		// (custom names keep their order and can repeat: the player's list is the player's)
+		const std::string name = clean_name(raw);
+		if (name.size() == 3) list.push_back(name);
+	}
+	for (const auto &name : ranking_names(machine)) add(name);
+	if (extras)
+		for (const char *name : EXTRA_DRIVER_NAMES) add(name);
+	return list;
+}
+
+namespace {
 constexpr uint32_t CAR_SPEED = 0x14, CAR_X = 0x1e, CAR_Z = 0x26;   // docs/OPTION-B.md, "Cars and opponents"
 constexpr uint32_t CAR_FRONT = 0x198, CAR_BEHIND = 0x19c;           // docs/STUDY-4B.md, 1.1
 
@@ -321,14 +348,8 @@ void race_standings::start(model1 &machine)
 	m_game.clear();
 	m_written.clear();
 	m_battle.reset();
-	// the names: the player's own, then the custom names and the ranking names for the drivers 1 to 39
-	std::vector<std::string> list;
-	for (const auto &raw : custom_names) {
-		const std::string name = clean_name(raw);
-		if (name.size() == 3) list.push_back(name);
-	}
-	for (const auto &name : ranking_names(machine))
-		if (std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
+	// the names: the player's own, then the names of the drivers 1 to 39 (driver_name_list)
+	const std::vector<std::string> list = driver_name_list(machine, custom_names);
 	m_count = race_car_count(machine);
 	m_key.fill(-1);
 	m_place.fill(MOST_CARS);

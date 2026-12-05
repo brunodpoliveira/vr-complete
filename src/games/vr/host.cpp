@@ -538,7 +538,8 @@ private:
 			items.push_back({ "Standings",
 				"In a race of one cabinet, five lines in place of the lap times: the leader with the race time, the car in front "
 				"of you, you, the car behind and the last car, each with the gap to the leader. Your line also shows the gap to "
-				"the car in front. The names come from the ranking table of the game the first time, and then stay in settings.ini "
+				"the car in front. The names come from the ranking table of the game the first time (and a list of the program for "
+				"the drivers after it), and then stay in settings.ini "
 				"(driver_names = ABC,DEF,...), where you can change them. The RELODY and Championship pages use the same names.",
 				[this] { return std::string(standings_on ? "On" : "Off"); },
 				[this](int) {
@@ -870,14 +871,14 @@ private:
 	// pages all use these names.
 	bool standings_on = true;
 	std::vector<std::string> driver_names;
-	bool roster_complete() const { return driver_names.size() >= 15; }
+	// (39 names since 2026-12-05, for a race of 40 cars: a list of 15 names from before gets 24 more)
+	bool roster_complete() const { return driver_names.size() >= size_t(MOST_CARS - 1); }
 	void fill_roster()
 	{
 		if (roster_complete() || ctx->machine.frame_number() < 600 || ctx->machine.frame_number() % 600) return;
+		if (driver_name_list(ctx->machine, driver_names, false).size() < size_t(ARCADE_CARS - 1)) return;   // (the game's ranking table is not ready yet)
 		const auto names = short_driver_names(ctx->machine, driver_names);
-		for (int driver = 1; driver < 16; driver++)
-			if (names[size_t(driver)].empty() || names[size_t(driver)][0] == '#') return;   // (the game's ranking table is not ready yet)
-		driver_names.assign(names.begin() + 1, names.begin() + ARCADE_CARS);   // (15 names: a race of more cars takes the next names of the ranking table)
+		driver_names.assign(names.begin() + 1, names.end());
 		std::string text;
 		for (const auto &name : driver_names) text += (text.empty() ? "" : ",") + name;
 		fprintf(stderr, "driver names: %s (kept in settings.ini)\n", text.c_str());
@@ -888,7 +889,7 @@ private:
 	{
 		if (driver == 0) return "YOU";
 		if (driver >= 1 && size_t(driver - 1) < driver_names.size()) return driver_names[size_t(driver - 1)];
-		// (a driver after the roster, in a race of more than 16 cars: the next name of the game's ranking table)
+		// (a driver after the roster, before the roster has 39 names: the name of driver_name_list)
 		if (ctx && driver < MOST_CARS) {
 			const std::string name = short_driver_names(ctx->machine, driver_names)[size_t(driver)];
 			if (!name.empty() && name[0] != '#') return name;

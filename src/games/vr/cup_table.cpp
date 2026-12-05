@@ -20,17 +20,7 @@ constexpr uint32_t WIN_RECORD = 0x501330, WIN_BIT = 0x40000000;
 
 std::array<std::string, MOST_CARS> short_driver_names(model1 &machine, const std::vector<std::string> &custom)
 {
-	std::vector<std::string> list;
-	for (const auto &raw : custom) {
-		std::string name;
-		for (char c : raw) {
-			if (c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
-			if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.') name += c;
-		}
-		if (name.size() >= 3) list.push_back(name.substr(0, 3));
-	}
-	for (const auto &name : ranking_names(machine))
-		if (std::find(list.begin(), list.end(), name) == list.end()) list.push_back(name);
+	const std::vector<std::string> list = driver_name_list(machine, custom);
 	std::array<std::string, MOST_CARS> names;
 	names[0] = "YOU";
 	for (int driver = 1; driver < MOST_CARS; driver++) {

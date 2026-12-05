@@ -623,8 +623,19 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				m.write32(record + 0x3c, bits);
 			}
 		}
+		// VR_LOG_CLOCK (docs/ROADMAP.md, the test driver's pace): each rise of the race clock (a checkpoint), with the time left
+		// before it. With VR_TEST_TIME also the time left without the steps that the test added (below 0: the car was late).
+		static int clock_added = 0, clock_last = 0;
+		if (getenv("VR_LOG_CLOCK") && m.work_ram()[0x1138] == 0x14) {
+			const int clock = int(int32_t(m.read32(0x50116c)));
+			if (racing <= 1) clock_added = 0;
+			else if (clock > clock_last + 2)
+				fprintf(stderr, "clock: race frame %d: %d to %d, without the added steps %d\n", racing, clock_last, clock, clock_last - clock_added);
+			clock_last = clock;
+		}
 		// VR_TEST_TIME: the race clock never ends the race (the time left stays at 600 steps or more)
 		if (endless_time && m.work_ram()[0x1138] == 0x14 && int32_t(m.read32(0x50116c)) < 600) {
+			clock_added += 600 - int(int32_t(m.read32(0x50116c)));
 			m.write32(0x50116c, 600);
 			if (reference) reference->write32(0x50116c, 600);   // (the same write on the interpreter's machine, for --lockstep)
 		}
@@ -716,6 +727,13 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				result->finished ? "at the finish" : "at the end of the time");
 			for (int place : result->places) printf(" %d", place + 1);
 			printf("\n");
+			// VR_LOG_NAMES=1: the names of the drivers of this race, as the list in the race and the cup table give them
+			if (getenv("VR_LOG_NAMES")) {
+				const auto driver_names = game::vr::short_driver_names(m, {});
+				printf("%-14s: the names of the %d drivers:", names[size_t(course)].c_str(), int(result->places.size()));
+				for (size_t d = 0; d < result->places.size() && d < driver_names.size(); d++) printf(" %s", driver_names[d].c_str());
+				printf("\n");
+			}
 		}
 		if (m.work_ram()[0x1138] == 0x10) selecting++;
 		if (m.work_ram()[0x1138] == 0x14) {
