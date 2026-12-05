@@ -1339,7 +1339,11 @@ void set_test_car_count(model1 &machine, int count)
 	std::static_pointer_cast<gameplay_state>(machine.game_state())->car_count = std::clamp(count, 1, MOST_CARS);
 }
 
-bool has_room_for_cars(model1 &machine) { return machine.read32(0xfd26e0) == 221; }
+// (A machine with a short program ROM, as in model1_video_test, has no count at FD26E0.)
+bool has_room_for_cars(model1 &machine)
+{
+	return machine.program_rom().size() >= 0xfd26e4 && machine.read32(0xfd26e0) == 221;
+}
 
 void set_time_trial(model1 &machine, bool on)
 {
