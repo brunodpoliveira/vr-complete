@@ -907,6 +907,42 @@ The 8 builder test failures, corrected after the merge:
 
 The 8 tests and the 16 test files that write sets pass.
 
+### 2026-12-05: model1-recomps e6c4eac (v0.11.0)
+
+The project owner asked: "is it possible to merge with the upstream model 1 recomp and vr extended", then "Yes, start merge".
+
+- `svera/model1-recomps` 88d38bf..e6c4eac, 6 commits:
+  - Our pull request 67: the game RAM stays the same with Full draw distance.
+  - Ray-traced lights in the tunnels of the medium course, and on the sparks and the backfire.
+  - The shadow of a car at the pit start, and the light of the arrow board.
+  - One settings key `raytracing` (off, half or full). The program still reads the old keys.
+  - The row "Rival cars" in **Menu > Display > Quality**, settings key `rival_cars` (arcade or player).
+  - The new name "Virtua Racing Refueled".
+- Conflicts in 4 files, 9 blocks:
+  - `copro_result` keeps the tyre wear of report 12.1. The old Full draw distance code goes, as pull request 67 removes it.
+  - `rom_word` reads to 0x400000, because the program ROM of a course pack ends there.
+  - `host.cpp` keeps our setup of the packs, the cars and the courses.
+  - `README.md` keeps our text.
+- The new name: this project keeps its names. These are `VirtuaRacing.exe`, `VirtuaRacing.sh`, the window title "Virtua Racing" and the menu footer "Virtua Racing Recomp". The release scripts and `release.yml` also keep their old names. One function, `host_window_title` in `src/host/main.cpp`, sets the window name.
+- "Rival cars" of upstream and our "Other cars" are two settings:
+  - "Rival cars" draws the arcade car of each other driver with the more detailed model of the player's arcade car.
+  - "Other cars" selects the cars of the directory for the other drivers.
+  - The upstream swap acts only on the 16 arcade car records (400D00 to 403280) and on the arcade models. Our directory cars and cars 17 to 40 keep their own models.
+
+A fault that the tests found, not caused by the merge: `model1_video_test` stopped with a segmentation fault. `has_room_for_cars` read the count at FD26E0, and the test machine has a short program ROM. The fault came with 25c3979 (room for 40 cars). The test was not built after that commit. Now the function first checks the size of the ROM.
+
+Tests of the merge (pack 23 of the 15 courses, in `/home/pc/vr-sets/m6/merge-u23`):
+
+| Test | Result |
+| --- | --- |
+| `vr_gameplay_test` | Pass |
+| `model1_video_test` | Pass, with the fix of `has_room_for_cars` |
+| `vr_course_pack_test` | Pass, 15 courses |
+| The drive test, 32 races | 0 car hashes differ from the base 795e404 |
+| The strict lockstep test | 32 races equal to the interpreter, with 0 interpreter calls |
+
+Open: a drive by the project owner with "Rival cars" set to Player, and with the new ray-traced lights.
+
 ## Rules for this repository
 
 - No game data in the repository. The builder and the program read the player's own files.
