@@ -91,6 +91,7 @@ private:
 	std::vector<std::pair<float, float>> road;   // with `even`: the line with a point each `even` units
 	std::vector<int> road_at;                    // with `even`: the point of `road` at each point of the line
 	int at = -1, lap_start = 0, m_laps = 0, last_report = 0;
+	int back_crossings = 0; // the crossings of the start line backward that a crossing ahead did not undo yet
 	bool blocked = false;  // a barrier between the car and the line: see `unstick_frames`
 	int blocked_at = 0, mark_frame = 0;  // the frame of `blocked` and of `mark_off`
 	float mark_off = 0.0f, last_yaw = 0.0f;  // the distance to the line at `mark_frame`; the heading in the last frame

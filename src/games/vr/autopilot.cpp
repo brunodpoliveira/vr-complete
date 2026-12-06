@@ -110,10 +110,19 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 		const float dx = line[size_t(k)].first - x, dz = line[size_t(k)].second - z, d = dx * dx + dz * dz;
 		if (d < best_d) { best_d = d; best = k; }
 	}
-	if (at >= 0 && best < at - n / 2) {   // the line's end to its start: a lap
-		m_lap_frames.push_back(racing - lap_start);
-		lap_start = racing;
-		m_laps++;
+	// The line's end to its start: a lap. The line's start to its end: the car is back over the start line (the game put it
+	// back, or it drove back), and the next crossing ahead is the same lap again, not a new one (report 32: on Monaco the
+	// game put the car back 70 units over the line after the pit wall, and a lap of 352 frames was counted).
+	if (at >= 0 && best < at - n / 2) {
+		if (back_crossings > 0) {
+			back_crossings--;
+		} else {
+			m_lap_frames.push_back(racing - lap_start);
+			lap_start = racing;
+			m_laps++;
+		}
+	} else if (at >= 0 && best > at + n / 2) {
+		back_crossings++;
 	}
 	at = best;
 	const int wn = int(way.size()), wb = on_road ? road_at[size_t(best)] : best;   // `way` and the nearest point on it
