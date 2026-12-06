@@ -97,6 +97,10 @@ class PitLane:
     entry_separate: bool = False   # v0.1.1 (Pascal, rec118: Surfers Road's pit stop did not trigger): the entry quad goes where the
                                    # lane runs separate from the race lane (`collision.pit_lane_run`), not in the open tarmac the
                                    # mouth shares with it, where a car from the race side cut into the lane past the entry
+    entry_off_road: bool = False   # vr-complete (issue 4 item 7): the derived entry quad skips the lane points nearer the race line
+                                   # than collision.PIT_ENTRY_ROAD_GAP: on Pacific Coast's arrows' lap the lane's line follows the
+                                   # race road for 104 units from the mouth (0.8-4.3 off the race line), and the entry there, 3 units
+                                   # off it, took every car into the pit
 
 
 # Keyed by the TRCK file's SHA-1 prefix; only the courses Pascal named (he stopped in front of each pit entry, 4 Nov).
@@ -111,7 +115,8 @@ PIT_LANES = {
     "362930359a24fa05": PitLane(None, (                             # Amazon Falls: 36 units right of race-line points
         302, 303, 304, 305, 306, 307, 309, 315, 317, 319, 321, 323, 325, 327, 329, 331, 332, 334, 336, 338, 340, 342,
         344, 346, 348, 350, 357, 359, 361, 362, 363, 364, 366)),      # 193-228, by the Saturn's START gate (Pascal's stop)
-    "605058cec7430b9d": PitLane(None, tuple(range(44, 88))),          # Pacific Coast: 13-30 units right of points 160-210
+    "605058cec7430b9d": PitLane(None, tuple(range(44, 88)), entry_off_road=True),   # Pacific Coast: 13-30 units right of points
+                                                                     # 160-210 of 0.4.0's lap (the lap against the arrows)
     "d797f625f129ff8f": PitLane(None, (                             # Surfers Oval: 15-45 units left of the start straight
         105, 106, 107, 108, 109, 110, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 174, 175, 177, 178,
         180, 182, 183, 185, 186, 188, 190, 191, 194, 195, 196, 198, 200, 203, 204, 221, 223, 230, 362, 363, 364)),

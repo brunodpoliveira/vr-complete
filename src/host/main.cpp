@@ -863,7 +863,7 @@ inline constexpr const char *UNIFIED = "unified";
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
-inline constexpr int UNIFIED_VERSION = 24;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
+inline constexpr int UNIFIED_VERSION = 25;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
                                             // 8: the lanes of the 32X courses join the ground as verges, report D6. 9: the sign
                                             // of Bay Bridge's pit, report 26. 10: the line and the brackets of that pit. 11: the
                                             // faces of the cars draw from one side and sort at their nearest corner, report 4.
@@ -880,7 +880,8 @@ inline constexpr int UNIFIED_VERSION = 24;  // (6: the start jingle by the level
                                             // 22: the cockpits in the wide view, the 32X cockpit models of the ROM,
                                             // docs/STUDY-COCKPITS.md. 23: a race of 2 cars for the time trial,
                                             // morecars.py step 5. 24: the open plates of the GO KART draw from
-                                            // both sides, GitHub issue 4)
+                                            // both sides, GitHub issue 4. 25: Alpine and Pacific Coast run the
+                                            // way of their road arrows, issue 4 item 7)
 // The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack).
 // 3: Bay Bridge's pit stop, and the pit lane of a track (report 12). 4: the sign of Bay Bridge's pit (report 26). 5: the
 // line and the brackets of that pit. 6: the fork of a track, and the lap credits of its road (report 24). 7: the faces of
@@ -911,8 +912,9 @@ inline constexpr int ARCADE32X_VERSION = 7;
 // cars, the time trial, the course vote and the cars of the Saturn disc. MAME does not run it. Its version file: 1, the
 // first, with " 32x" when the build had the 32X ROM (its two cars). A Saturn pack with no version file is the set at the
 // board's sizes: the program builds it again by itself, from the disc that it has a record of (saturn_wanted).
+// 2: Alpine and Pacific Coast run the way of their road arrows (GitHub issue 4, item 7).
 inline constexpr const char *SATURN = "saturn";
-inline constexpr int SATURN_VERSION = 1;
+inline constexpr int SATURN_VERSION = 2;
 inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", ARCADE32X, CUSTOM };
 
 std::vector<std::string> built(const std::string &data)

@@ -7,7 +7,7 @@ the reset 8100 clear. Needs VR_ROMDIR and VR_SATURN_CUE; two conversions of the 
 
 Weather Task 6J round 2 (the whole suite): both sets are built with the weather switch off (`ten_course_set(..., weather=False)`,
 tests.test_weather_dry's `_seven_dry`): the comparison set without the stretches cannot carry the weather (the cover refuses a
-course whose cover stretches are not tunnel-flagged: Alpine's 108-146), and the switch-off set is the game this module tested;
+course whose cover stretches are not tunnel-flagged: Alpine's 136-174, 108-146 before issue 4 item 7), and the switch-off set is the game this module tested;
 the weather set's DRY game is the switch-off set's, pass for pass (tests/test_weather_dry.py::test_dry_is_mains_race_pass_for_pass)
 and the V60's sound words exactly, the tunnel's C201 / C200 among them, on Metropolis both ways
 (tests/test_weather_dry.py::test_dry_sends_mains_sound_words, entry 6: the standing gate of the tunnel words on the WEATHER set),
@@ -34,7 +34,7 @@ from vrtools.mame.runner import (LUA_DIR, PIT_HANDLER, PLAYER_HANDLER, RACE_MODE
                                  parse_pit_log, parse_sound_log, run_mame, write_centreline)
 
 BAY_BRIDGE, ALPINE, METROPOLIS = 1, 3, 6
-STRETCHES = {ALPINE: ((108, 146),), METROPOLIS: ((50, 62), (251, 311))}     # what Pascal agreed (16 Nov), as the plans carry it
+STRETCHES = {ALPINE: ((136, 174),), METROPOLIS: ((50, 62), (251, 311))}     # what Pascal agreed (16 Nov), as the plans carry it
 RACES = [(ALPINE, False), (ALPINE, True), (METROPOLIS, False), (METROPOLIS, True)]
 SECONDS = 150               # a race: every stretch passed at least once in both directions
 BAY_SECONDS = 60            # Bay Bridge: its tunnel (quads 69-88) lies 16 s after the green

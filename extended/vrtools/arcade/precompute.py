@@ -114,7 +114,7 @@ def heavy_saturn(rs, saturn_cue: Path, plan) -> Heavy:
         backdrop = None
         if plan.backdrop:
             backdrop = tc.backdrop_for(rs, plan.bank, tc.load_saturn_backdrop(saturn_cue, plan.name),
-                                       tc.column_offset_for(cc.sat, plan.min_coverage))
+                                       tc.column_offset_for(cc.sat, plan.min_coverage, plan.backdrop_align))
     return Heavy((cc.col, cc.cells), backdrop)
 
 

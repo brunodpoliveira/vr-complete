@@ -1,5 +1,5 @@
 """Weather stage 3: where the cover is, from the set's own drawn faces (spec 5.4). For every flagged stretch (the arcade's tunnel flag,
-bit 7 of a road quad's segment flag: Metropolis 251-311 and 50-62 with its pit lane, Alpine 108-146, Bay Bridge's own quads 69-88)
+bit 7 of a road quad's segment flag: Metropolis 251-311 and 50-62 with its pit lane, Alpine 136-174, Bay Bridge's own quads 69-88)
 a `Stretch`: road-line chords ("boxes": origin, axis, length, the roof's lateral extent, the walls) and its two mouths (where the
 roof ends on the centreline: the position at road height, the outward direction, the opening between the walls, the roof's height),
 and per box which mouth can be seen from inside it. One table serves both directions (the reverse variants draw the same faces).
@@ -42,7 +42,7 @@ BAY_QUADS = (69, 88)                    # Bay Bridge's own tunnel (the game's fl
 # only along sight lines through the end opening, drop by drop at its edges, no splashes); OPEN (spike 57, unused since spike 61)
 SEE0, SEE1, OPEN, ROOFED = 1, 2, 4, 8
 # The flagged stretches: (entry, first, last, ang, ext_split) marched from the faces; the pits roof (Metropolis 50-62) is measured
-MARCHED = ((METROPOLIS, 251, 311, 4.0, True), (ALPINE, 108, 146, 4.0, True), (BAY_BRIDGE, BAY_QUADS[0], BAY_QUADS[1], 4.0, True))
+MARCHED = ((METROPOLIS, 251, 311, 4.0, True), (ALPINE, 136, 174, 4.0, True), (BAY_BRIDGE, BAY_QUADS[0], BAY_QUADS[1], 4.0, True))
 PITS_ROOF = (50, 62)
 # Phase 90 (packs): the tables are the course's, not the menu entry's: MARCHED's entries are pack 1's, read as the names below, so a
 # course keeps its table wherever a pack puts it. A course of no Saturn or arcade name (a PS2 course of pack 2) is marched along its

@@ -100,7 +100,11 @@ TABLE = (
     # stage 4: the lightning (weather/lightning.py)
     Block("lightning objects", "polygon", 0xFEF200, 0x10DE0, "lightning"),  # 12 bolts packed, at the end of the run from 0xfda424
     Block("lightning colours", "program", 0x28FFE0, 0x10, "lightning"),   # 8 colour words, after the rain's (spike 70's place)
-    Block("lightning data", "bank3", 0x174000, 0x32000, "lightning"),     # the white-out table; per course 3 flash skies, the grids
+    Block("lightning data", "bank3", 0x174000, 0x33000, "lightning"),     # the white-out table; per course 3 flash skies, the grids
+                                                                          # (vr-complete, GitHub issue 4 item 7: from 0x32000, the
+                                                                          # grids of Alpine and Pacific Coast on their new laps
+                                                                          # were 120 bytes over in the 4 MB set; the run is free
+                                                                          # up to 0x1c0000)
     # stage 5: the wet handling (weather/handling.py): its eight sites' stubs, at the top of the boot ROM's erased run 0xfff120..0xfffff0
     # (the run's start is the storm stub's; the room between is left for the other stages)
     Block("handling stubs", "boot", 0xFFFEA0, 0x150, "handling"),

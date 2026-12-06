@@ -274,7 +274,7 @@ def test_big_forests_tree_is_read_from_the_rom(romset_zip):
 
 
 def test_alpines_trees_are_in_its_cells(romset_zip, saturn_cue):
-    """The build plants every Alpine site (report "props"), each over road points 400-449, and the cell its foot lies in carries
+    """The build plants every Alpine site (report "props"), each over road points 276-325 (issue 4 item 7: 400-449 on the old lap), and the cell its foot lies in carries
     the tree's faces exactly; no other course has any."""
     from tests.test_tgp_build import _built
     from vrtools.arcade.tencourse import ALPINE_TREES
@@ -284,17 +284,18 @@ def test_alpines_trees_are_in_its_cells(romset_zip, saturn_cue):
     out, conv = _built(romset_zip, saturn_cue)
     alpine = conv[0]
     sites = alpine.report["props"]
-    assert len(sites) == len(ALPINE_TREES) == 21
-    assert all(400 <= s.point <= 449 for s in sites)
+    assert len(sites) == len(ALPINE_TREES) == 20                                # (issue 4 item 7: 21 before)
+    assert all(276 <= s.point <= 325 for s in sites)
     assert all(not c.report.get("props") for c in conv[1:6])                  # (Phase 34: Surfers Road, the seventh, has its palms)
     prop = prop_from_cell(RomSet.from_zip(romset_zip), BIG_FOREST_TREE)
     table = tile_table_at(out, alpine.entry.tile_table)
     for s in sites:
         t = table[TILE_GRID.cell_of(s.x, s.z)]
-        got = {tuple(round(v, 2) for p in q.p for v in p) for q in poly_quads(decode_object(out.polygons, t.poly_adr, t.size))}
-        for q in baked(prop, s.x, s.y, s.z, s.heading):
-            a, d, c, b = q.p
-            assert any(tuple(round(v, 2) for p in r for v in p) in got for r in _rotations((a, b, c, d))), s
+        got = [[v for p in q.p for v in p] for q in poly_quads(decode_object(out.polygons, t.poly_adr, t.size))]
+        for q in baked(prop, s.x, s.y, s.z, s.heading):           # (within 0.01: a set rounded to 2 places split a tree at a
+            a, d, c, b = q.p                                      # rounding edge, issue 4 item 7's lap, point 279)
+            assert any(max(abs(u - v) for u, v in zip([v for p in r for v in p], g)) < 0.01
+                       for r in _rotations((a, b, c, d)) for g in got), s
 
 
 def _rotations(p):
@@ -350,7 +351,7 @@ def test_the_props_change_only_the_tree_cells(romset_zip, saturn_cue):
             if t.size:
                 assert _cell(out, t) == _cell(bare, t) == _cell(rs, t), (course, t.cell)
     trees = Counter(TILE_GRID.cell_of(s.x, s.z) for s in conv[0].report["props"])
-    assert sum(trees.values()) == 21 and len(trees) == 4
+    assert sum(trees.values()) == 20 and len(trees) == 5                         # (issue 4 item 7: 21 trees in 4 cells before)
     assert not bare_conv[0].report.get("props")
     moved = 0
     for k, (c, b) in enumerate(zip(conv, bare_conv)):
@@ -394,13 +395,14 @@ def test_trees_stay_clear_of_alpines_collision(romset_zip, saturn_cue):
 # ---- MAME: the trees are drawn and the arcade's rate holds ----
 
 TREE_SECONDS = 130          # the autopilot (the standing test's line) reaches road points 400-449 at about 92-99 s of the run, and in reverse passes them twice
-TREE_WINDOW = [k % 452 for k in range(380, 452 + 15)]   # Alpine's road points from 20 before the stretch to 15 past the line
+                            # (issue 4 item 7: the trees are now at 276-325 of the new lap, earlier in the run)
+TREE_WINDOW = list(range(256, 341))   # Alpine's road points from 20 before the stretch to 15 past it (issue 4 item 7: 380-466 before)
 
 
 @pytest.mark.parametrize("reverse", [False, True], ids=["normal", "reverse"])
 def test_alpines_trees_are_drawn_and_the_rate_holds(tmp_path, romset_zip, saturn_cue, reverse):
     """An Alpine race on the built set (the standing rate test's autopilot line, the clock held), the display list dumped every 20
-    frames: while the player is on the approach to and along road points 400-449 (TREE_WINDOW, in the run's own numbering in
+    frames: while the player is on the approach to and along road points 276-325 (TREE_WINDOW, in the run's own numbering in
     reverse), every cell that carries trees is drawn on some dumped frame, and on at least 10 dumped frames some tree cell is. The
     display list's command names the cell's object and a record limit (the frame's draw budget, not the object's size); the object
     there runs to its end marker in fewer records than that limit, and those records are the with-trees count, 14 a tree more than
@@ -582,7 +584,7 @@ def test_the_palms_change_only_the_palm_cells(romset_zip, saturn_cue):
     palms = _palm_cells(conv)
     assert sum(palms.values()) == 13 and sorted(palms.values()) == [1, 2, 2, 8]
     assert not bare_conv[SURFERS].report.get("props")
-    assert len(conv[0].report["props"]) == len(bare_conv[0].report["props"]) == 21          # Alpine's trees: in both
+    assert len(conv[0].report["props"]) == len(bare_conv[0].report["props"]) == 20          # Alpine's trees: in both (issue 4 item 7: 21 before)
     (prop,) = conv[SURFERS].report["prop_models"]
     pal = palette_from_rom(rs, 0)
     palm_words = {(nearest(pal, f.rgb) - PALETTE_BASE) & 0x3FF for f in prop.faces}        # the palette indices its faces take

@@ -107,7 +107,21 @@ def edge_overlap(a: tuple[Point2, Point2], b: tuple[Point2, Point2], tolerance: 
 TOUCH = 0.5          # Saturn units: polygons this close are adjacent even without a shared edge (T-junctions, overlaps)
 
 
-def order_slices(sat: SaturnCourse, start_slice: int = 0, tolerance: float = 0.35, forward: bool = True,
+# vr-complete, GitHub issue 4, item 7 (and Extended issue 7): the Saturn files whose slice order runs against the direction of
+# travel, keyed by the TRCK file's SHA-1 prefix (as place.PIT_LANES). On these two courses the road's own arrows and its PIT marks
+# point against the slice order, and the reporter's video of the Saturn shows Alpine driven the arrows' way. Driven by the slice
+# order, both ran anticlockwise, the reverse of the Saturn's race. Now they run clockwise, as the other courses.
+BACKWARD_FILES = {"f6f11957be802bd9": "Alpine", "605058cec7430b9d": "Pacific Coast"}
+
+
+def stored_backward(sat: SaturnCourse) -> bool:
+    """True when the course's file stores its slices against the direction of travel (BACKWARD_FILES)."""
+    import hashlib
+    trck = getattr(sat, "trck", None)
+    return trck is not None and hashlib.sha1(trck.data).hexdigest()[:16] in BACKWARD_FILES
+
+
+def order_slices(sat: SaturnCourse, start_slice: int = 0, tolerance: float = 0.35, forward: bool | None = None,
                  min_coverage: float = 0.98, gap_reach: float = 8.0, cut_width: float = 8.0,
                  report: dict | None = None, direction: tuple[float, float] | None = None) -> Lap:
     """Order the slices by road distance from the start.
@@ -124,11 +138,13 @@ def order_slices(sat: SaturnCourse, start_slice: int = 0, tolerance: float = 0.3
     (Amazon Falls, Bay Bridge) follows the shorter branch — the arcade has no forks — and which the height profile
     and the road tables follow: every slice of the road, side lanes included, gets a position, and the order is
     the sort by that distance. Direction of travel: toward the slice with the next index (forward=True) or away
-    from it; on every Saturn course inspected slice 0 → slice 1 heads the direction of travel. The start slice is
+    from it; None: away from it for the files in BACKWARD_FILES (Alpine, Pacific Coast), else toward it. The start slice is
     moved to the first run of 5 or more slices when its own run is shorter (Bay Bridge's slice 0 is a side slice).
     Fewer than min_coverage of the usable slices reachable from the start, or no slice just behind the start line
     reachable (the lap does not close), is a ConvertError naming the longest disconnected run of slices."""
     import heapq
+    if forward is None:
+        forward = not stored_backward(sat)
     segs = {s.index: s for s in sat.segments if s.corners() is not None}
     if start_slice not in segs:
         raise ConvertError(f"start slice {start_slice} has no polygon")

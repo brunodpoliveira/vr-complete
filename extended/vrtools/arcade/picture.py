@@ -51,11 +51,12 @@ def _rgb(w: int) -> np.ndarray:
     return np.array([(w & 31) * 8, ((w >> 5) & 31) * 8, ((w >> 10) & 31) * 8], float)
 
 
-def quantise(rgb: np.ndarray, max_chars: int = PICTURE_CHARS) -> Picture:
+def quantise(rgb: np.ndarray, max_chars: int = PICTURE_CHARS, keep: np.ndarray | None = None) -> Picture:
     """Tiles grouped into three palettes (k-means on their mean and spread), fifteen colours per palette (k-means on its
     tiles' pixels), each tile moved to the palette that draws it best (twice), identical tiles shared, then similar
     tiles merged per palette (k-means, the member nearest each centre kept) until the picture holds at most `max_chars`
-    characters and each palette at most 128."""
+    characters and each palette at most 128. `keep` (vr-complete, issue 4 item 7; 336 booleans, row-major): tiles never
+    merged, as the course name's (Pacific Coast's turned picture needed more tiles, and its S was drawn with the C tile)."""
     px = rgb.astype(float)
     tiles = px.reshape(21, 8, 16, 8, 3).transpose(0, 2, 1, 3, 4).reshape(336, 64, 3)
     _, group = _kmeans(np.concatenate([tiles.mean(1), tiles.std(1)], 1), PALETTES, seed=SEED)
@@ -81,13 +82,15 @@ def quantise(rgb: np.ndarray, max_chars: int = PICTURE_CHARS) -> Picture:
     for g, (pats, inv) in uniq.items():
         inv = inv.ravel()
         q = quota[g]
-        if len(pats) > q:
-            vec = colours[g][pats - 1].reshape(len(pats), -1)
-            centres, lab = _kmeans(vec, q, weights=np.bincount(inv, minlength=len(pats)).astype(float), seed=SEED)
-            keep = {j: np.flatnonzero(lab == j)[((vec[lab == j] - centres[j]) ** 2).sum(1).argmin()] for j in set(lab.tolist())}
-            rep = np.array([keep[j] for j in lab])
-        else:
-            rep = np.arange(len(pats))
+        fixed = set(inv[keep[group == g]].tolist()) if keep is not None else set()
+        free = np.array([j for j in range(len(pats)) if j not in fixed], np.int64)
+        rep = np.arange(len(pats))
+        if len(fixed) + len(free) > q and len(free) > max(1, q - len(fixed)):
+            vec = colours[g][pats[free] - 1].reshape(len(free), -1)
+            weights = np.bincount(inv, minlength=len(pats)).astype(float)[free]
+            centres, lab = _kmeans(vec, max(1, q - len(fixed)), weights=weights, seed=SEED)
+            chosen = {j: np.flatnonzero(lab == j)[((vec[lab == j] - centres[j]) ** 2).sum(1).argmin()] for j in set(lab.tolist())}
+            rep[free] = free[[chosen[j] for j in lab]]
         slot = {r: 128 * g + k for k, r in enumerate(sorted(set(rep.tolist())))}
         for r, local in slot.items():
             chars[local] = char_bytes(pats[r].reshape(8, 8).tolist())

@@ -17,7 +17,7 @@ flag and the screen's three cells, the gas edge and the transmission at every ch
 dirscreen_drive.lua sets the pedal and the wheel by hand.
 
 Task 5: the arrows and the SELECT DIRECTION caption (dirgfx.py's block): on the drawn screen's dumps, layer 0's arrow cells
-name the clockwise / anticlockwise arrow's block as the entry's lap sense says (Alpine anticlockwise, Surfers Road clockwise),
+name the clockwise / anticlockwise arrow's block as the entry's lap sense says (Alpine and Surfers Road clockwise),
 character RAM holds the built set's block characters, the arrows' palettes are the white and red sets on the right sides (kept
 at the lock), the caption covers the wheel panel's lettering cells; and a second game's course select (after the reverse race
 of Task 1's run) shows its middle picture's own characters and palettes in the middle slot's blocks again.
@@ -869,7 +869,8 @@ def _pal(pal, palette):
 
 @pytest.mark.parametrize("entry", [ALPINE, SURFERS_ROAD])
 def test_the_arrows_show_each_direction(tmp_path_factory, romset_zip, saturn_cue, entry):
-    """Alpine's lap is anticlockwise, Surfers Road's clockwise (the load record's map_cross, which `dirdraw` reads, agrees with the
+    """Alpine's lap and Surfers Road's are clockwise (vr-complete, GitHub issue 4 item 7: Alpine was anticlockwise against its road
+    arrows; no converted course is anticlockwise now) (the load record's map_cross, which `dirdraw` reads, agrees with the
     centreline's signed area, tencourse.interior_on_the_left). At the screen's 20th frame (NORMAL shown) and just before the lock
     (LATE, REVERSE shown): layer 0's 12 x 12 cells at ARROW_CELLS[0] (NORMAL) are the map of the arrow of the entry's own lap, their
     characters in that arrow's block (clockwise 0x3480, anticlockwise 0x3500), and at ARROW_CELLS[1] the other arrow's, in the
@@ -883,7 +884,7 @@ def test_the_arrows_show_each_direction(tmp_path_factory, romset_zip, saturn_cue
     lines, wd = _drawn(tmp_path_factory, romset_zip, saturn_cue, entry)
     out, conv = _seven(romset_zip, saturn_cue)
     ccw = _anticlockwise(out, entry)
-    assert ccw == (entry == ALPINE) == interior_on_the_left(conv[entry - 3].centreline)
+    assert ccw is False and ccw == interior_on_the_left(conv[entry - 3].centreline)
     blk = _block(out)
     normal, other = ("ccw", "cw") if ccw else ("cw", "ccw")
     block = {"cw": BLOCKS[0], "ccw": BLOCKS[1]}

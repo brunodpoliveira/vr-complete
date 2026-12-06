@@ -55,7 +55,7 @@ def test_a_quad_index_outside_the_array_is_refused():
 
 def test_the_plans_name_the_three_stretches_pascal_agreed_and_no_other():
     from vrtools.arcade.tencourse import COURSES
-    assert {p.name: p.tunnels for p in COURSES if p.tunnels} == {"ALPINE": ((108, 146),), "METROPOLIS": ((50, 62), (251, 311))}
+    assert {p.name: p.tunnels for p in COURSES if p.tunnels} == {"ALPINE": ((136, 174),), "METROPOLIS": ((50, 62), (251, 311))}
 
 
 def test_the_sound_log_pairs_the_latch_bytes_and_models_the_board_s_bit(tmp_path):

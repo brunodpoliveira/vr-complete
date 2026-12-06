@@ -341,7 +341,7 @@ def test_bay_bridge_is_on_one_line_because_bank_one_is_full(romset_zip, saturn_c
     left = max(size for _, size in blob.free_runs(out, 1, min_size=16))
     before = max(size for _, size in blob.free_runs(plain, 1, min_size=16))
     print("BANK 1 free before", before, "after", left)
-    assert before - left == BLOB_BYTES[1] and left == BANK_ONE_FLOOR == 1_152
+    assert before - left == BLOB_BYTES[1] and left == BANK_ONE_FLOOR == 1_840
     assert left < POINT_BYTES * (POINTS[1] + WRAP_POINTS)
 
 

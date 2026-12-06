@@ -1572,6 +1572,8 @@ def _tarmac_quad_at(col, x: float, z: float) -> int | None:
 PIT_ENTRY_DEPTH = 40.0        # a derived entry quad lies this far into the lane: the mouth's quad can reach onto the main road
                               # (Pacific Coast's is 56 units across; Pascal, rec82: PIT WORK "far outside the pit lane")
 PIT_ENTRY_SPAN = 150.0        # ... and, failing a separated point, no farther than this
+PIT_ENTRY_ROAD_GAP = 10.0     # vr-complete (issue 4 item 7): with PitLane.entry_off_road, a lane point nearer the race line is on the
+                              # race road, not in the lane (Pacific Coast: 0.8-4.3 for 104 units from the mouth, then 30)
 PIT_ENTRY_COVER = 0.9         # the game checks the entry quad and the next: the pair must cover the lane's width (a lane two quads
                               # wide let the car pass beside them) and, where it can, all the tarmac across the lane (Surfers Road's
                               # lane shares open tarmac with the road for 110 units and the car cut in past the pair: rec84)
@@ -1769,9 +1771,12 @@ def pit_entry_quad(sat: SaturnCourse, col, centreline=None, require_pair: bool =
         for a, b_ in zip(line, line[1:]):
             cum.append(cum[-1] + math.dist(a, b_))
         far = max(PIT_ENTRY_SPAN, cum[-1] / 2 - PIT_BOX_MIN_RUN)          # short of the box (mid-lane) by the autopilot's run
+        def on_road(p) -> bool:
+            return pit.entry_off_road and float(np.sqrt(((pa[:, 0] - p[0]) ** 2 + (pa[:, 1] - p[1]) ** 2).min())) < PIT_ENTRY_ROAD_GAP
         points = []
         for i in range(1, len(line)):
-            if PIT_ENTRY_DEPTH <= cum[i] <= far and (k := _tarmac_quad_at(col, *line[i])) is not None and pair_in_lane(k):
+            if PIT_ENTRY_DEPTH <= cum[i] <= far and not on_road(line[i]) and (k := _tarmac_quad_at(col, *line[i])) is not None \
+                    and pair_in_lane(k):
                 a, b_ = line[max(0, i - 1)], line[min(len(line) - 1, i + 1)]
                 points.append((i, k, (b_[0] - a[0], b_[1] - a[1])))
         if not points:
@@ -1787,8 +1792,9 @@ def pit_entry_quad(sat: SaturnCourse, col, centreline=None, require_pair: bool =
             if pit_run_coverage(col, run, k, [k + 1] if require_pair else [k]) >= PIT_RUN_COVER:
                 return k
         best = None
+        base = cum[points[0][0]] if pit.entry_off_road else 0.0            # (entry_off_road: the span from the first point off the road)
         for i, k, d in points:                                             # else one where it spans the lane's width
-            if cum[i] > PIT_ENTRY_SPAN and best is not None:
+            if cum[i] - base > PIT_ENTRY_SPAN and best is not None:
                 break
             cover = pit_entry_coverage(sat, col, k, line[i], d)
             if best is None or cover > best[0]:
@@ -1832,9 +1838,21 @@ def pit_box(sat: SaturnCourse, col, centreline) -> tuple[float, float, float, in
         run = math.dist((ex, ez), (x, z))
         return run >= PIT_BOX_MIN_RUN and all(
             _tarmac_quad_at(col, ex + (x - ex) * t / run, ez + (z - ez) * t / run) is not None for t in range(0, int(run) + 1, 4))
-    for j in range(j0, 0, -1):
+
+    def on_the_pair(x, z) -> bool:
+        """vr-complete (issue 4 item 7): the box on the entry quad or its partner. The parked car then stood on the pit quad
+        with a stop left, and the game made a second stop at once (Alpine on the arrows' lap: its entry quad is 111 units long
+        and held the mid-lane box)."""
+        return any(_point_in_xz(col.quads[q].corners, x, z) for q in (k, k + 1) if q < col.n_tarmac)
+    # vr-complete (issue 4 item 7, the second check): the box is past the pair along the lane. A box behind it (Alpine: the
+    # search came back over the long pair to z 322) put the car before the entry quad, and the car made its second stop when
+    # it drove over that quad again. So the first lane point that the box may take is the one after the pair's last.
+    on_pair = [i for i, (x, z) in enumerate(line) if on_the_pair(x, z)]
+    first = 1 + (max(on_pair) if on_pair else min(range(len(line)), key=lambda i: math.dist(line[i], (ex, ez))))
+    # from mid-lane towards the entry, then (none past the pair there) deeper into the lane
+    for j in list(range(j0, first - 1, -1)) + list(range(max(j0 + 1, first), len(line))):
         x, z = line[j]
-        if straight_run_on_tarmac(x, z):
+        if straight_run_on_tarmac(x, z) and not on_the_pair(x, z):
             break
     else:
         raise ConvertError(f"no pit box reachable in a straight line from the pit entry ({ex:.0f}, {ez:.0f})")

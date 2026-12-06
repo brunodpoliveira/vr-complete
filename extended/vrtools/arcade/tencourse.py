@@ -86,6 +86,8 @@ class CoursePlan:
     pace: float = 1.0             # scales the opponents' performance floats (playtesting knob)
     banking: bool = False         # collision quads tilted by the ground mesh (Phase 9 A/B: see docs/spike/2026-11-balance.md)
     backdrop: bool = True         # Phase 18b: the course's own Saturn backdrop (False: the host bank's)
+    backdrop_align: bool = False  # vr-complete (issue 4 item 7): the backdrop's column offset rounded to a whole 8-column tile
+                                  # (column_offset_for); at most 4 columns, 0.7 deg: the encoded panorama can be 3.7 KB smaller
     camber: bool = True           # collision quads tilted by the slice normal's camber (profile.arc_height): the player's car banks with
                                   # the road (Phase 16 recon §2: its roll +0x2e followed a 13 deg tilt in the quads)
     lane_points: tuple = ()       # Phase 22c: (first, last) centreline points where the AI lines narrow and the walls may come in to a
@@ -136,21 +138,25 @@ BANK_ONE_GRID = (0,                              # the player
 METROPOLIS_PAIRS = (0, 7, 2, 3, 5, 5, 6, 7)
 
 # Phase 29 (docs/spike/2026-11-phase29-alpine-trees-findings.md): Big Forest's tree on Alpine
-# along road points 400-449, the recon's lightest stretch, only where the Saturn draws ground beyond the walls that `props.plant`
+# along road points 400-449 (276-325 on the lap of issue 4 item 7), the recon's lightest stretch, only where the Saturn draws ground beyond the walls that `props.plant`
 # accepts. Points 410-438 have none on either side (the road runs on a causeway over the backdrop's fill; the Saturn's own giant pines
 # there stand 25 units below the road over nothing), and the hillsides right of 400-418 are too steep: the trees stand on the snow
 # crests left of 406-408 and 439-449 (about 25 units above the road) and on the flat ground right of 448-449 (at the road's height or
 # 6-12 below it). Chosen by out/p29's picker (seed 38): every site 2.5 units along and 1 unit across that `props.plant` accepts,
 # visited in a random order biased towards the road, each kept when it stands a random 7.5-12 units (Big Forest's own trees: nearest
 # neighbour p5 7.4, median 9.3) from every tree kept before; headings random in 5-degree steps (seed 2029).
+# vr-complete, GitHub issue 4, item 7: the lap now runs the other way (lap.BACKWARD_FILES). The same sites, numbered on the new
+# lap (points 276-325, offset and along measured on it), each heading turned -90 degrees with the course's new placement. The
+# collision of the new lap differs a little: two sites (at 322 and 281) moved 0.75 and 2.25 units further from the road to keep
+# PROP_CLEAR, and the site at 284 (old 446) is gone: moved clear, it stood on a slope. 20 trees.
 ALPINE_TREES = (
-    Planting(406, -39.0, 315.0, along=0.0), Planting(408, -37.0, 305.0, along=0.0), Planting(439, -68.0, 110.0, along=7.5),
-    Planting(440, -75.0, 110.0, along=0.0), Planting(440, -59.0, 260.0, along=0.0), Planting(440, -50.0, 330.0, along=7.5),
-    Planting(446, -41.0, 335.0, along=7.5), Planting(447, -56.0, 85.0, along=5.0), Planting(447, -45.0, 180.0, along=7.5),
-    Planting(448, -66.0, 200.0, along=2.5), Planting(448, -73.0, 335.0, along=7.5), Planting(448, 57.0, 255.0, along=7.5),
-    Planting(448, 68.0, 295.0, along=7.5), Planting(448, 79.0, 250.0, along=7.5), Planting(449, 62.0, 315.0, along=0.0),
-    Planting(449, -67.0, 340.0, along=2.5), Planting(449, 52.0, 140.0, along=2.5), Planting(449, -58.0, 160.0, along=5.0),
-    Planting(449, 70.0, 15.0, along=5.0), Planting(449, 79.0, 325.0, along=5.0), Planting(449, 44.0, 60.0, along=7.5),
+    Planting(325, 39.0, 225.0, along=-2.3), Planting(322, 37.75, 215.0, along=3.8), Planting(290, 66.1, 20.0, along=-2.3),
+    Planting(289, 70.4, 20.0, along=-0.9), Planting(289, 54.8, 170.0, along=2.8), Planting(289, 44.3, 240.0, along=-2.5),
+    Planting(281, 42.1, 355.0, along=0.2), Planting(281, 33.45, 90.0, along=3.1), Planting(277, 37.9, 110.0, along=3.2),
+    Planting(276, 36.5, 245.0, along=1.7), Planting(284, -69.8, 165.0, along=-6.1), Planting(284, -80.5, 205.0, along=-3.5),
+    Planting(284, -91.2, 160.0, along=-0.9), Planting(283, -78.8, 225.0, along=-7.5), Planting(279, 45.5, 250.0, along=-1.3),
+    Planting(282, -69.0, 50.0, along=9.3), Planting(279, 36.6, 70.0, along=1.6), Planting(282, -87.1, 285.0, along=10.1),
+    Planting(282, -96.0, 235.0, along=11.8), Planting(282, -62.0, 330.0, along=2.9),
 )
 
 # Phase 34 (Pascal, 16 Nov, after one 28-s run of the set out/p34play3: "those ones are great keep saturn"; a keep, not the word to merge;
@@ -193,7 +199,8 @@ METROPOLIS_FAR = (FarCopy(215, (183,), 15.0, within=METROPOLIS_FRONT, faces=30),
 
 COURSES: list[CoursePlan] = [
     CoursePlan("ALPINE00/TRCKALPN", "ALPINE", 3, 3, 2, 0, reverse=True, props=((BIG_FOREST_TREE, ALPINE_TREES),),
-               tunnels=((108, 146),)),                                           # Phase 37: the mountain tunnel   # Phase 29 prototype
+               tunnels=((136, 174),)),                                           # Phase 37: the mountain tunnel   # Phase 29 prototype
+                                                                                 # (issue 4 item 7: 108-146 on the old lap; the roof's quads)
     CoursePlan("AMAZON00/TRCKAMAZ", "AMAZON FALLS", 1, 4, 0, 1, lane_points=((152, 191), (20, 37)), flag_start=0,   # first corner's curbs
                reverse=True, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID),                                        # (p22play29: 29-68 from the old start, 207 points
                                                                                                    # before the flag); v0.1.1 (Pascal, rec120): the pit
@@ -209,6 +216,9 @@ COURSES: list[CoursePlan] = [
                tunnels=((50, 62), (251, 311))),                 # Phase 37: the roofed road beside the pit lane (the lane's quads
                                                                 # under the same roof are credited to the same points), the long tunnel
     CoursePlan("PACCOAST/TRCKPACC", "PACIFIC COAST", 1, 7, 0, 1, time_factor=1.15,   # Phase 22p: the clock (128 units left, every
+               backdrop_align=True,     # vr-complete, issue 4 item 7: the lap now runs the arrows' way and starts at the START
+                                        # gate; its line cuts the road beside the pit lane into 728 quads (81 more), and bank 1
+                                        # was 624 bytes short of Bay Bridge's reverse block: the aligned backdrop is 2452 smaller
                reverse=True, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID),                       # other course 300-650; Metropolis 71)
     CoursePlan("SPEEDWAY/TRCKSPEE", "SURFERS OVAL", 1, 8, 0, 0, min_coverage=0.8, flag_start=5,   # the file carries an unused infield;
                reverse=True, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID),                                       # 22l: at the flag the road reaches 992 of 970 (5: 954; 6-7 re-aim to 1221)
@@ -261,12 +271,15 @@ BACKDROP_V_SCALE = 1.46
 BACKDROP_FILL_CODE = TOP_CODE + 1
 
 
-def column_offset_for(sat: SaturnCourse, min_coverage: float) -> int:
+def column_offset_for(sat: SaturnCourse, min_coverage: float, align: bool = False) -> int:
     """Arcade column of the Saturn panorama's x 0: the arcade heading of the Saturn lap's start direction (the lap
-    ordered from slice 0, under the current placement) / 32, less 8 to centre the two fields of view (496/2 − 1.6 × 160)."""
+    ordered from slice 0, under the current placement) / 32, less 8 to centre the two fields of view (496/2 − 1.6 × 160).
+    `align` (vr-complete, issue 4 item 7): rounded to the nearest multiple of 8, a whole tile. The encoded size repeats every 8
+    columns, and the aligned offset gave the smallest Pacific Coast panorama (87248 bytes; 89700-91300 at the other 7)."""
     cl = centreline(order_slices(sat, start_slice=0, min_coverage=min_coverage))
     heading = (heading_word(cl[1][0] - cl[0][0], cl[1][1] - cl[0][1]) >> 16) * 4
-    return heading // 32 - 8
+    offset = heading // 32 - 8
+    return (offset + 4) // 8 * 8 if align else offset
 
 
 def backdrop_for(rs: RomSet, bank: int, sat_pano: SaturnPanorama, column_offset: int) -> tuple[ArcadePanorama, dict]:
@@ -1007,7 +1020,7 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
                    min_coverage: float = 0.98, merge: bool = True, thin: float = 0.0, terrain_thin: float = 0.0, race_blob: int | None = None,
                    laps: int = 5, time_factor: float = 1.0, pace: float = 1.0, spawn_list: int | None = None,
                    banking: bool = False, camber: bool = True, backdrop: bool = True, saturn_cue: Path | None = None,
-                   lane_points: tuple = (), flag_start: int | None = None, reverse: bool = False,
+                   backdrop_align: bool = False, lane_points: tuple = (), flag_start: int | None = None, reverse: bool = False,
                    reverse_pairs: tuple[int, ...] = (0, 1, 2, 3, 4, 5, 6, 7),
                    reverse_grid: tuple[int, ...] | None = None, start_gantry_list: int | None = None,
                    props: tuple = (), far_copies: tuple = (), tunnels: tuple = ()) -> tuple[RomSet, Converted]:
@@ -1055,7 +1068,7 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
             gfx_dir, backdrop_report, backdrop_pic = None, None, None
             if backdrop and saturn_cue is not None:
                 pano, backdrop_report = heavy.backdrop if heavy and heavy.backdrop else \
-                    backdrop_for(rs, bank, load_saturn_backdrop(saturn_cue, name), column_offset_for(sat, min_coverage))
+                    backdrop_for(rs, bank, load_saturn_backdrop(saturn_cue, name), column_offset_for(sat, min_coverage, backdrop_align))
                 out, image = place_blob(out, bank, lambda b: encode_panorama(pano, b)[0])
                 blob, gfx_dir = encode_panorama(pano, image)                                # the directory follows GFX_MAGIC
                 backdrop_report["bytes"] = len(blob)
@@ -1192,7 +1205,7 @@ def convert_planned(rs: RomSet, saturn_cue: Path, p: CoursePlan, k: int, gantry_
     return convert_course(rs, sat, p.name, p.bank, p.tgp_slot, p.template, tile_table_address(k), label=p.label,
                           min_coverage=p.min_coverage, thin=p.thin, terrain_thin=p.terrain_thin, race_blob=race_blob_address(k), laps=p.laps,
                           time_factor=p.time_factor, pace=p.pace, spawn_list=spawn_list_address(k), banking=p.banking, camber=p.camber,
-                          backdrop=p.backdrop, saturn_cue=saturn_cue, lane_points=p.lane_points, flag_start=p.flag_start,
+                          backdrop=p.backdrop, saturn_cue=saturn_cue, backdrop_align=p.backdrop_align, lane_points=p.lane_points, flag_start=p.flag_start,
                           reverse=p.reverse, reverse_pairs=p.reverse_pairs, reverse_grid=p.reverse_grid,
                           start_gantry_list=gantry_list, props=p.props, far_copies=p.far_copies, tunnels=p.tunnels)
 
@@ -1606,8 +1619,11 @@ def install_pictures(rs: RomSet, names: list[str], bases: list, exclude=(), orde
         local = original_map(rs, art)
         at = place(lambda a: struct.pack("<336H", *local), 672)
         records.append(original_record(out, art, at))
-    pictures = [quantise(with_name(base, name, masks), **({} if max_chars is None else {"max_chars": max_chars}))
-                for name, base in zip(names, bases)]
+    def lettered(base, name):      # vr-complete (issue 4 item 7): the tiles of the name are kept whole (`quantise`'s keep)
+        named = with_name(base, name, masks)
+        keep = (named != base).any(2).reshape(21, 8, 16, 8).any((1, 3)).ravel()
+        return quantise(named, keep=keep, **({} if max_chars is None else {"max_chars": max_chars}))
+    pictures = [lettered(base, name) for name, base in zip(names, bases)]
     sizes = [len(picture_blob(p, 0)[0]) for p in pictures]
     if order_try is None:
         order = range(len(pictures))
