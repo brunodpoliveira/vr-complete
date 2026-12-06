@@ -116,7 +116,7 @@ def test_the_sample_track_with_a_fork(tmp_path):
     fork, col = conv.fork, conv.collision
     assert conv.report["fork_quads"] == len(fork.tarmac) > 60 and fork.walls
     # the road of the course keeps its width beside the fork: the road of the fork is not a part of its band
-    assert all(abs((s.right - s.left) - 12.0) < 0.6 for s in conv.sections)
+    assert all(abs((s.right - s.left) - 30.0) < 0.6 for s in conv.sections)
     # the credits go along the lap from the split to the join, and the other way in the reverse race
     n = len(conv.centreline)
     assert fork.credits == sorted(fork.credits) and fork.credits[-1] - fork.credits[0] > n // 8

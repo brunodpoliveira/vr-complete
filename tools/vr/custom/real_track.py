@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real circuits as custom tracks (docs/CUSTOM-TRACKS.md): the line of the circuit comes from OpenStreetMap, and the
 heights come from the SRTM elevation model. The script writes a track folder with track.obj, track.mtl, line.txt and
-track.ini. The model is made here from numbers: a road of the real width with kerbs and verges, walls where the circuit
+track.ini. The model is made here from numbers: a road as wide as the roads of the arcade courses, with kerbs and verges, walls where the circuit
 has walls, simple buildings, stands and trees, and the land. It has nothing from a game.
 
     python3 tools/vr/custom/real_track.py fetch CIRCUIT [SOURCE_FOLDER]
@@ -38,29 +38,33 @@ ELEVATION = "https://api.opentopodata.org/v1/srtm30m"
 AGENT = "vr-complete-real-track/1.0"
 
 # The circuits. relation: the OpenStreetMap relation of the circuit (type=circuit). ahead: a way whose direction is the
-# race direction. start: the node of the start line, or (way, part of the way). width: the road width for a way with no
-# width tag. walls: the circuit has walls at the edge of the road (a street circuit), not run-off areas. round: the
+# race direction. start: the node of the start line, or (way, part of the way). width: the real road width for a way with
+# no width tag. road: the width of the road in the game, in metres of the game, without the kerbs (the real widths of the
+# circuit are made wider to it: they keep their changes along the lap). walls: the circuit has walls at the edge of the road (a street circuit), not run-off areas. round: the
 # `round` setting of track.ini. grow: the course in the game is larger than the real one by this factor.
 # Measured with the test driver (vr_course_choice_test --autopilot, 20,000 frames, no time limit), the frames that the 15
 # other drivers stood: round 26 gave 4,418 on Interlagos and 57,763 on Suzuka, round 40 gave 0 and 21,459. Monaco at its
 # real size gave 157,956 (its hairpins are tighter than each arcade corner), a wider road 136,731, and 1.6 times its real
 # size with round 40 gave 12,200. A car that stands for the full race gives 20,000. So these numbers are coarse.
+# The road: the arcade courses have a road (tarmac and kerbs) of about 30 metres, measured across the collision quads on
+# the line: Big Forest 33, Acropolis 27, Bay Bridge 25 (the medians). At the real widths of 9 to 15 metres the road was
+# 14 to 18 metres in the game, and the cars did not have room to pass. Monaco stays narrower than the other two.
 # The four checkpoints give the race clock of the arcade game a little more time (an extension at each checkpoint).
 CIRCUITS = {
     "interlagos": dict(
         relation=6781071, ahead=138567001, start=13826424125, name="INTERLAGOS", host="bay bridge", level="medium", laps=4,
         pit=(-1, -250.0, -180.0, 120.0, 190.0),
-        width=13.0, verge=10.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="110 150 200 215 225 240",
+        width=13.0, road=30.0, verge=10.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="110 150 200 215 225 240",
         land=(0.36, 0.52, 0.26), town=0.45, trees=0.6),
     "monaco": dict(
         relation=148194, ahead=1081401616, start=4937755860, name="MONACO", host="acropolis", level="expert", laps=3,
         pit=(1, -220.0, -160.0, 80.0, 140.0),
-        width=9.0, verge=2.5, walls=True, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, grow=1.6, sky="95 150 215 205 225 245",
+        width=9.0, road=24.0, verge=2.5, walls=True, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, grow=1.6, sky="95 150 215 205 225 245",
         land=(0.62, 0.60, 0.55), town=1.0, trees=0.25, sea=True, smooth=60),
     "suzuka": dict(
         relation=284570, ahead=183391665, start=(183391665, 0.55), name="SUZUKA", host="acropolis", level="expert", laps=3,
         pit=(1, -260.0, -190.0, 120.0, 190.0),
-        width=13.0, verge=11.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="100 140 195 210 220 238",
+        width=13.0, road=30.0, verge=11.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="100 140 195 210 220 238",
         land=(0.30, 0.50, 0.24), town=0.25, trees=1.0),
 }
 EARTH = 6371008.8                  # metres, the mean radius
@@ -404,15 +408,22 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
     # the scale: the model and its land must fit in SIZE_MOST after the scale
     span_x, span_z = max(xs) - min(xs), max(zs) - min(zs)
     # (grow: the course in the game is larger than the real one by this factor, when the size permits it)
-    scale = max(1.0 / c.get("grow", 1.0), (max(span_x, span_z) + 80.0) / SIZE_MOST)
+    # (the road, its kerbs, its verges and the bank beside it go past the line at each side, and the land is the box: so
+    # the room is the span of the line, two reaches and 20 metres. The reach of the road grows with the scale.)
+    wide = max(widths) / _median(widths)
+    scale = max(1.0 / c.get("grow", 1.0),
+                (max(span_x, span_z) + 2 * (KERB + c["verge"] + SHOULDER) + 20.0) / (SIZE_MOST - c["road"] * wide))
+    # the road: c["road"] metres of the game wide at the median, so c["road"] * scale in the units of the model. Where
+    # another part of the circuit is near, the verge and then the road are narrower (`_room`)
+    near = Near(xs, zs)
+    widths, verges = _room(xs, zs, crossings, widths, [w * c["road"] * scale / _median(widths) for w in widths], c["verge"], near)
     room = SIZE_MOST * scale
     margin_x, margin_z = min(400.0, (room - span_x) / 2), min(400.0, (room - span_z) / 2)
     box = (min(xs) - margin_x, max(xs) + margin_x, min(zs) - margin_z, max(zs) + margin_z)
 
-    near = Near(xs, zs)
     m = Model()
     rows = _rows(xs, zs, widths)
-    half_reach = [w / 2 + KERB + c["verge"] for w in widths]
+    half_reach = [w / 2 + KERB + v for w, v in zip(widths, verges)]
     sea = c.get("sea", False)
     arc = [0.0]
     for k in range(1, n):
@@ -477,7 +488,7 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
             w = widths[k] / 2
             radius = 1.0 / max(abs(curve[k]), 1e-6)
             inner = 1 if curve[k] > 0 else -1          # the side of the centre of the corner: +1 right, -1 left
-            offsets = [-(w + KERB + c["verge"]), -(w + KERB), -w, w, w + KERB, w + KERB + c["verge"]]
+            offsets = [-(w + KERB + verges[k]), -(w + KERB), -w, w, w + KERB, w + KERB + verges[k]]
             lane = pit_side(k)
             if lane and lane[0]:                       # the mouth or the exit: no kerb and no verge on the side of the lane
                 if pit[0] > 0:
@@ -659,10 +670,46 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
                 (f"pit = {(pit[1] % lap_length) / lap_length:.4f} {pit[4] / lap_length:.4f} {'left' if pit[0] < 0 else 'right'}\n" if pit else ""))
     report = {"track": key, "triangles": m.triangles(), "materials": len(used), "scale": round(scale, 4),
               "lap_real": round(lap), "lap_game": round(lap / scale), "size_game": (round((box[1] - box[0]) / scale), round((box[3] - box[2]) / scale)),
-              "crossings": len(crossings), "rows": len(rows), "base_height": round(base, 1),
+              "road_game": (round(min(widths) / scale, 1), round(_median(widths) / scale, 1), round(max(widths) / scale, 1)), "crossings": len(crossings), "rows": len(rows), "base_height": round(base, 1),
               "road_heights": (round(min(road), 1), round(max(road), 1))}
     print(f"{out}: {report}")
     return report
+
+
+# Two parts of a circuit that come near each other (the two sides of a hairpin, two straights side by side): the verge
+# of one part must not lie on the road of the other part, or the ground of the cars has two kinds there.
+APART = 3.0                        # metres between the outer edges of the verges of two such parts
+VERGE_LEAST = 2.0                  # metres: the verge gets narrower down to this, then the road gets narrower
+TAPER = 0.25                       # a width that is less for a near part changes by this much for each metre of line
+BRIDGE_REACH = 250                 # line points: near a crossing, the upper and the lower road do not touch
+
+
+def _room(xs, zs, crossings, real, wide, verge: float, near: "Near") -> tuple[list[float], list[float]]:
+    """The width of the road and of the verge at each line point. `wide`: the widths that the road gets where no other
+    part of the circuit is near. `real`: the real widths, which the road keeps at least. A point of another part is a
+    line point that is near in the model and much farther along the line (more than 1.4 times the distance and 10
+    metres), and not the other road at a crossing (`crossings`: pairs of line points, as `_crossings` gives them)."""
+    n = len(xs)
+    along = lambda a, b: min(abs(a - b), n - abs(a - b))
+    bridge = lambda a, b: any(along(a, u) < BRIDGE_REACH and along(b, v) < BRIDGE_REACH for p in crossings for u, v in (p, p[::-1]))
+    room = [1e9] * n                   # the reach at each side of the line (half the road, the kerb, the verge) at most
+    for k in range(n):
+        for d, q in near.within(xs[k], zs[k], wide[k] + 2 * (KERB + verge) + APART):
+            if along(q, k) > 1.4 * d + 10 and not bridge(k, q):
+                room[k] = min(room[k], (d - APART) / 2)
+    reach = int(max(wide) / TAPER)
+    for k in [k for k in range(n) if room[k] < 1e9]:
+        for j in range(-reach, reach + 1):
+            q = (k + j) % n
+            room[q] = min(room[q], room[k] + TAPER * abs(j))
+    verges = [max(min(verge, VERGE_LEAST), min(verge, room[k] - wide[k] / 2 - KERB)) for k in range(n)]
+    widths = [max(real[k], min(wide[k], 2 * (room[k] - KERB - verges[k]))) for k in range(n)]
+    return widths, verges
+
+
+def _median(values: list[float]) -> float:
+    v = sorted(values)
+    return (v[(len(v) - 1) // 2] + v[len(v) // 2]) / 2
 
 
 def _right(xs, zs, k: int) -> tuple[float, float]:

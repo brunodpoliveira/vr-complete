@@ -30,6 +30,7 @@ When you change a file of a track, the program builds the set again at its next 
 - The model has no textures. The colour of a face is the diffuse colour of its material (`Kd` in the material file).
 - The model can have 14,000 triangles at most, 256 materials at most, and a size of 1,900 metres at most.
 - The lap must be 2,100 metres or longer. On a shorter lap the other drivers of the arcade game do not keep their line after their first lap.
+- Make the road about 30 metres wide. The roads of the arcade courses have this width: Big Forest 33 metres, Acropolis 27 and Bay Bridge 25, with their kerbs. A road of a real width (10 to 15 metres) is narrow in the game: the cars do not have room to pass.
 
 The name of a material says what a face is for the cars:
 
@@ -58,7 +59,7 @@ On the fork, the race counts the lap as on the road beside it. So the checkpoint
 
 The ground between the two routes can be grass: a car can drive on it from one route to the other. Or leave a gap in the ground there: then a wall stands at each edge of the gap.
 
-`tools/vr/custom/sample_track.py OUT_FOLDER "FORK LONG" 2.4 --fork` writes a sample track with a fork of 570 metres on the right of the road, with grass between the two routes.
+`tools/vr/custom/sample_track.py OUT_FOLDER "FORK LONG" 2.4 --fork` writes a sample track with a fork of 570 metres on the right of the road, with grass between the two routes. The road of the fork is 20 metres wide.
 
 Limits of this version:
 
@@ -136,7 +137,7 @@ The custom pack does not need the Saturn disc or the PS2 disc. With `--ps2` and 
 
 ## A sample
 
-`tools/vr/custom/sample_track.py OUT_FOLDER` writes a complete sample track: a road over low hills, with trees, three buildings and a ring of mountains. Its first corner is a right-hand corner, which shows that a model keeps its left and right in the game.
+`tools/vr/custom/sample_track.py OUT_FOLDER` writes a complete sample track: a road of 30 metres over low hills, with trees, three buildings and a ring of mountains. Its first corner is a right-hand corner, which shows that a model keeps its left and right in the game.
 
 ## Real circuits
 
@@ -156,20 +157,20 @@ The custom pack does not need the Saturn disc or the PS2 disc. With `--ps2` and 
    python3 tools/vr/custom/real_track.py all TRACKS_FOLDER SOURCE_FOLDER
    ```
 
-Each track has the road of the real width, kerbs in the corners, verges, a barrier at the edge, stands, a pit building, buildings and trees. Monaco has walls at the edge of the road, a tunnel and the harbour. Suzuka crosses itself on a bridge.
+Each track has a road of 30 metres (Monaco: 24 metres), kerbs in the corners, verges, a barrier at the edge, stands, a pit building, buildings and trees. The real roads are 9 to 15 metres wide: in the game the cars did not have room to pass on them. Where two parts of a circuit come near each other, first the verge and then the road get narrower, down to the real width. For example, the two sides of the hairpin of Monaco keep the real width. Monaco has walls at the edge of the road, a tunnel and the harbour. Suzuka crosses itself on a bridge.
 
 Each track has a pit lane beside its start straight, on the side of the real pit lane, with the pit building behind it. A race gives two pit stops. The lane is not the real lane of the map data: the real lanes do not keep to the rules in "A pit lane" (the lane of Interlagos is 1,430 metres long and goes across the start line).
 
 Two tracks have a scale in their `track.ini`:
 
-- Suzuka is larger than 1,900 metres. Its scale of 1.086 makes the lap 5,340 metres in the game.
+- Suzuka is larger than 1,900 metres. Its scale of 1.113 makes the lap 5,210 metres in the game.
 - Monaco is 1.6 times larger than the real circuit (scale 0.625). At its real size, the other drivers stopped in its hairpins for half of the race.
 
 | Track | Real lap | Lap in the game | Size in the game | Triangles |
 | --- | --- | --- | --- | --- |
-| INTERLAGOS | 4,301 m | 4,301 m | 1,466 by 1,850 m | 9,864 |
-| MONACO | 3,294 m | 5,271 m | 1,880 by 1,880 m | 7,997 |
-| SUZUKA | 5,798 m | 5,340 m | 1,880 by 1,702 m | 12,944 |
+| INTERLAGOS | 4,301 m | 4,301 m | 1,466 by 1,850 m | 9,726 |
+| MONACO | 3,294 m | 5,271 m | 1,880 by 1,880 m | 8,063 |
+| SUZUKA | 5,798 m | 5,210 m | 1,880 by 1,660 m | 12,732 |
 
 Known limits:
 

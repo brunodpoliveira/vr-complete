@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A sample custom track for the importer (docs/CUSTOM-TRACKS.md): it writes a folder with track.obj, track.mtl,
-line.txt and track.ini. The track is made here from numbers: a road of 12 metres with grass beside it, over low
+line.txt and track.ini. The track is made here from numbers: a road of 30 metres with grass beside it, over low
 hills, with trees, three buildings and a ring of mountains. It has nothing from a game.
 
     python3 tools/vr/custom/sample_track.py OUT_FOLDER [NAME [SIZE]] [--pit] [--fork]
@@ -30,7 +30,8 @@ out.mkdir(parents=True, exist_ok=True)
 # The course from above, as control points (x to the right, z ahead): the start is at the first point and goes ahead.
 CONTROL = [(0, 0), (0, 120), (40, 200), (130, 230), (210, 190), (230, 100), (300, 40), (330, -60), (270, -150), (160, -160),
            (110, -90), (60, -150), (-10, -190), (-60, -120), (-30, -60)]
-ROAD, VERGE = 6.0, 14.0             # half the width of the road, and the reach of the grass from the middle
+ROAD, VERGE = 15.0, 23.0            # half the width of the road, and the reach of the grass from the middle (the road of an
+                                    # arcade course is about 30 metres wide: tools/vr/custom/real_track.py, CIRCUITS)
 CONTROL = [(x * size, z * size) for x, z in CONTROL]
 
 
@@ -67,11 +68,11 @@ def face(material, *ids):
 
 # The pit lane (--pit): along the start straight on the left, from PIT[0] to PIT[3] metres after the line. The road widens to
 # the lane from PIT[0] to PIT[1], the pit wall stands between the road and the lane from PIT[1] to PIT[2], and the lane joins
-# the road again up to PIT[3]. The lane is 11 metres wide, its near edge 15 metres from the middle of the road. The pit wall
+# the road again up to PIT[3]. The lane is 11 metres wide, its near edge 24 metres from the middle of the road. The pit wall
 # is a gap of 3 metres in the ground (the builder puts a wall at the edge of the ground), with a face of concrete in it that
 # is a part of the picture only. The grass of the road ends at the pit wall, and the lane has no grass on its outer side there.
 PIT = (10.0, 55.0, 185.0, 230.0)
-LANE_OUT, LANE_IN, WALL_IN = 26.0, 15.0, 12.0
+LANE_OUT, LANE_IN, WALL_IN = 35.0, 24.0, 21.0
 arc = [0.0]
 for k in range(1, n):
     arc.append(arc[-1] + math.hypot(centre[k][0] - centre[k - 1][0], centre[k][1] - centre[k - 1][1]))
@@ -94,9 +95,9 @@ def left_side(s):
 
 # The fork (--fork): a second route on the right, from FORK[0] to FORK[1] of the lap. Its middle goes out from the middle of
 # the road to FORK_OUT metres in FORK_RAMP metres, stays there, and comes back in FORK_RAMP metres. The road of the fork is
-# 10 metres wide. Grass is between the two routes where they are apart.
+# 20 metres wide. Grass is between the two routes where they are apart.
 FORK = (0.25, 0.42)
-FORK_OUT, FORK_RAMP, FORK_HALF = 40.0, 90.0, 5.0
+FORK_OUT, FORK_RAMP, FORK_HALF = 40.0, 90.0, 10.0
 
 
 def fork_offset(s):
@@ -193,11 +194,11 @@ for k in range(0, n, 5):
     if side > 0 and fork_offset(arc[k]) is not None:   # (no tree on the fork)
         continue
     tree(x + rx * side * (VERGE + 6), z + rz * side * (VERGE + 6), 8.0 + (k % 3))
-box("building", -45, 30, 10, 22, 9)
-box("building_red", -45, 85, 8, 12, 14)
-box("building", 45, 60, 6, 10, 6)
+box("building", -54, 30, 10, 22, 9)
+box("building_red", -54, 85, 8, 12, 14)
+box("building", 54, 60, 6, 10, 6)
 if with_pit:                                          # the pit building, behind the lane
-    box("building", -42, 140, 6, 28, 7)
+    box("building", -51, 140, 6, 28, 7)
 # a ring of mountains far from the course
 cx, cz, reach = (x_lo + x_hi) / 2, (z_lo + z_hi) / 2, max(x_hi - x_lo, z_hi - z_lo) * 0.62
 for k in range(14):
