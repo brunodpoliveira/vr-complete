@@ -381,10 +381,42 @@ WHEEL_DRAW = 0xFF84A2               # the game's routine: draw the object record
 WHEEL_DRAW_SITES = (0xFF1165, 0xFF11AC, 0xFF1208, 0xFF1264, 0xFF12B8, 0xFF1310, 0xFF135D, 0xFF13AA)   # jsr WHEEL_DRAW[PC]
 TGP_SCALE = 0x09800000              # the TGP's scale command: three floats follow (the game's own, for the rear wheels)
 PLAYER_ROW = 0x2E0BC0               # the arcade player's row of object records
+# The shadow of a car (GitHub issue 4, item 1). The game draws the F-1's shadow (12A822: the outline of the F-1 with its wheels
+# seen from above) under each car. After each wheel table the pack writes the outline of its car with its wheels: the magic
+# word, the lowest and the highest z, and the half width of each eighth of the car's length, from back to front. The runtime
+# moves each corner of the F-1's shadow onto that outline (src/games/vr/gameplay.cpp, car_shadow).
+SHADOW_MAGIC = 0x57444853           # "SHDW"
+SHADOW_WIDTHS = 8
 ROW_RECORDS = 6
 COCKPIT_ROW = 0x2E9630              # the third model pointer of each car of the arcade's table: the cockpit camera's nose
 PS2_CARS = ((1, "F-1 70'S"), (2, "PROTOTYPE"), (3, "COUPE"), (4, "CLASSIC"))      # (the disc's car number, the name)
 MAX_RECORDS = 4000
+
+
+def shadow_outline(quads, places, sizes) -> tuple[float, float, list[float]]:
+    """The outline of a car seen from above, with its wheels: the lowest and the highest z, and SHADOW_WIDTHS half widths
+    from back to front (the largest |x| in each eighth of the length). `places` and `sizes` are the car's wheel table: a
+    wheel goes from its place to the car's outer side by its width, and its radius to the front and to the back."""
+    points = []
+    for q in quads:                                          # points along each edge: a large face has no corner in the middle
+        c = np.array(q.p, dtype=float)
+        for a, b in zip(c, np.roll(c, -1, axis=0)):
+            points.extend(a + (b - a) * f for f in np.linspace(0.0, 1.0, 8, endpoint=False))
+    xz = np.array(points)[:, [0, 2]]
+    wheels = [(p[2] - radius, p[2] + radius, abs(p[0]) + width)
+              for p, (radius, width) in zip(places, (sizes[0],) * 2 + (sizes[1],) * 2)]
+    low = float(min(xz[:, 1].min(), min(w[0] for w in wheels)))
+    high = float(max(xz[:, 1].max(), max(w[1] for w in wheels)))
+    edges = np.linspace(low, high, SHADOW_WIDTHS + 1)
+    halves = []
+    for a, b in zip(edges, edges[1:]):
+        inside = np.abs(xz[(xz[:, 1] >= a) & (xz[:, 1] <= b), 0])
+        half = float(inside.max()) if len(inside) else 0.0
+        halves.append(max([half] + [outer for back, front, outer in wheels if back <= b and front >= a]))
+    for i, half in enumerate(halves):                        # (an eighth with no point: the larger of its neighbours)
+        if half == 0.0:
+            halves[i] = max(halves[max(i - 1, 0)], halves[min(i + 1, len(halves) - 1)])
+    return low, high, halves
 
 
 def _car_files(disc, car: int) -> dict[str, bytes]:
@@ -883,6 +915,8 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
         tables += b"".join(struct.pack("<3f", *p) for p in places)
         for (radius, width), (radius0, width0) in ((sizes[0], ARCADE_WHEELS[0]),) * 2 + ((sizes[1], ARCADE_WHEELS[1]),) * 2:
             tables += struct.pack("<3f", width / width0, radius / radius0, radius / radius0)
+        low, high, halves = shadow_outline(quads, places, sizes)                  # (issue 4, item 1: the car's shadow)
+        tables += struct.pack("<I2f", SHADOW_MAGIC, low, high) + struct.pack(f"<{SHADOW_WIDTHS}f", *halves)
         drive = 0
         if name in HANDLING:
             drive = HANDLING_AT + len(handling)
@@ -895,7 +929,8 @@ def install_cars(rs: RomSet, ps2_disc=None, saturn_disc=None, deluxe: bytes | No
                      f"({seat_size} bytes{', its own cockpit moved by ' + ', '.join(f'{v:+.2f}' for v in move) if cockpit_of else ''})"
                      f"{rival_note}, wheels at "
                      + ", ".join(f"({p[0]:+.2f}, {p[2]:+.2f})" for p in places[1::2])
-                     + ", radius and width " + ", ".join(f"{r:.2f} and {w:.2f}" for r, w in sizes))
+                     + ", radius and width " + ", ".join(f"{r:.2f} and {w:.2f}" for r, w in sizes)
+                     + f", shadow from z {low:+.2f} to {high:+.2f}, up to {max(halves):.2f} to each side")
     image = bytes(block) + bytes(rows)
     if len(image) > CAR_DIRECTORY_BYTES:
         raise PatchError(f"the car directory ({len(image)} bytes) does not fit its block ({CAR_DIRECTORY_BYTES})")

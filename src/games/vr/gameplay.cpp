@@ -42,6 +42,16 @@ constexpr uint32_t ARCADE_BRAKE = 0x44e38000;  // 1820.0, the arcade's brake for
 constexpr uint32_t CAR_BRAKE_LIMIT_CELL = 0x411fbc;   // the same force with a minus sign: the limit of the net force
 constexpr uint32_t CAR_WHEEL_CELL = 0x411ff0;  // the wheel table's address for the game's wheel code (cars.py, WHEEL_CELL)
 constexpr uint32_t CAR_WHEEL_TABLE = 0xfd3856; // the arcade car's own table
+// The shadow of a car (GitHub issue 4, item 1). The game draws one shadow object under each car: 12A822, the outline of the
+// F-1 with its wheels seen from above (x from -1.1 to 1.1, z from -2.0 to 2.3: 0.1 behind the F-1, whose wheels and body go
+// from -1.86 to 2.4). A pack writes after each wheel table of its directory the outline of that car with its wheels
+// (cardir.py, SHADOW_MAGIC): the magic word, the lowest and the highest z, and 8 half widths from back to front. The runtime
+// moves each corner of the F-1's shadow onto that outline (car_shadow).
+constexpr uint32_t CAR_SHADOW = 96;            // in a wheel table: after the four places and the four scales
+constexpr uint32_t CAR_SHADOW_MAGIC = 0x57444853;   // "SHDW"
+constexpr uint32_t ARCADE_SHADOW = 0x12a822;   // the F-1's shadow object (racing; 12A927 is the one at the pit start)
+constexpr float ARCADE_SHADOW_BACK = -2.0f, ARCADE_SHADOW_FRONT = 2.3f, SHADOW_BEHIND = 0.1f;
+constexpr int SHADOW_WIDTHS = 8;
 // The cockpits (docs/STUDY-COCKPITS.md; cardir.py, COCKPIT_CELLS). A car with its own cockpit has D, its steering wheel's place
 // less the F-1's (y and z, two floats), at CAR_COCKPIT of its entry: 0 and 0 for a car that keeps the arcade's dashboard. The
 // pack's code reads the cockpit view's table, the dashboard's four places and the three damaged cockpit records from cells.
@@ -94,6 +104,28 @@ uint32_t rival_table(model1 &machine, const gameplay_state &state, uint32_t k)
 	if (state.rival_cars != 2 || state.car <= 0 || state.car > state.cars) return 0;
 	const uint32_t table = CAR_DIRECTORY + 16 + uint32_t(state.car_entry_bytes) * uint32_t(state.car - 1) + CAR_RIVAL_POINTERS;
 	return machine.read32(table) ? table : 0;
+}
+// Issue 4, item 1: for the directory car of `entry`, the shadow object takes the car's outline (see CAR_SHADOW). False when
+// the car has no outline (no wheel table, or a pack from before the outline): then the caller keeps its old rule.
+bool car_shadow(model1 &machine, uint32_t entry, object_effects &effect)
+{
+	const uint32_t table = machine.read32(entry + 40);
+	if (!table || machine.read32(table + CAR_SHADOW) != CAR_SHADOW_MAGIC) return false;
+	std::array<float, 2 + SHADOW_WIDTHS> outline;
+	for (size_t i = 0; i < outline.size(); i++) outline[i] = std::bit_cast<float>(machine.read32(table + CAR_SHADOW + 4 + 4 * uint32_t(i)));
+	effect.point = [outline](float &x, float &, float &z) {
+		// The place along the F-1's shadow (0 at its back, 1 at its front) is the same place along the car.
+		const float t = std::clamp((z - ARCADE_SHADOW_BACK) / (ARCADE_SHADOW_FRONT - ARCADE_SHADOW_BACK), 0.0f, 1.0f);
+		z = outline[0] + t * (outline[1] - outline[0]) - SHADOW_BEHIND;
+		// Each half width is the middle of one eighth of the car's length.
+		const float s = std::clamp(t * SHADOW_WIDTHS - 0.5f, 0.0f, float(SHADOW_WIDTHS - 1));
+		const int i = std::min(int(s), SHADOW_WIDTHS - 2);
+		const float half = outline[2 + i] + (s - float(i)) * (outline[3 + i] - outline[2 + i]);
+		// Each band of the F-1's shadow from back to front goes from its left side to its right side: each corner goes to
+		// the outline at its own side. (A face with all corners on one side becomes a line, and the game draws no area.)
+		if (x != 0.0f) x = std::copysign(half, x);
+	};
+	return true;
 }
 constexpr uint32_t SCENERY_READY_PC = 0xff7dc5;
 constexpr uint32_t TYRE_WEAR_PRODUCT = 0xfe907c;   // FE901E's `in.w [R23], R0`: the wear count times its rate, a float
@@ -1049,12 +1081,22 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				fprintf(stderr, "car objects: view %02x %s car %2u draws %06x\n", view,
 					owner == machine.read32(0x501320) ? "player" : "other ", car, polygon);
 		}
-		if (!state->standalone_car_color || (phase != 0x12 && phase != 0x14) || machine.read8(0x40dc8c)) return effect;
+		// (Issue 4, item 2: a car of the directory keeps its models in phases 15 to 1E, the GOAL camera and the RESULT screen.
+		// Its wheels and its shadow follow the same rule.)
+		const bool car_phase = phase == 0x12 || phase == 0x14 || (phase >= 0x15 && phase <= 0x1e);
+		if (!state->standalone_car_color || !car_phase || machine.read8(0x40dc8c)) return effect;
 		if (owner != machine.read32(0x501320)) {
 			// Another driver's car from the directory has its wheels in its own model: the
 			// arcade's wheel objects for the other cars are not drawn for it.
-			if (state->rival_cars && car_record_index(owner) >= 0 && rival_table(machine, *state, uint32_t(car_record_index(owner)))) {
-				for (const uint32_t wheel : { 0x129583u, 0x129ad5u, 0x12a027u, 0x12a579u, 0x12a822u })
+			const uint32_t rival = state->rival_cars && car_record_index(owner) >= 0
+				? rival_table(machine, *state, uint32_t(car_record_index(owner))) : 0;
+			if (rival) {
+				// Its shadow has the car's outline (issue 4, item 1), with the shadow's own colour. A pack with no outline: no shadow.
+				if (polygon == ARCADE_SHADOW) {
+					if (!car_shadow(machine, rival - CAR_RIVAL_POINTERS, effect)) effect.hidden = true;
+					return effect;
+				}
+				for (const uint32_t wheel : { 0x129583u, 0x129ad5u, 0x12a027u, 0x12a579u })
 					if (polygon == wheel) effect.hidden = true;
 				// The stretch goal of batch 9: each other driver's car of the directory has its own paint (rival_livery).
 				// Only the drawing changes: the colour pen of each face, after the colour table. The game's data stays.
@@ -1082,6 +1124,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			if (!machine.read32(entry + 40))
 				for (const uint32_t wheel : { 0x128794u, 0x128975u, 0x128b56u, 0x128d37u, 0x12a822u })
 					if (polygon == wheel) effect.hidden = true;
+			if (polygon == ARCADE_SHADOW && !effect.hidden) car_shadow(machine, entry, effect);   // (issue 4, item 1)
 			// The cockpit view (camera 1; report 16 of docs/ROADMAP.md): for a car with no cockpit of its own, its camera
 			// stands where the arcade F-1 has it. With such a car of the directory, the arcade's wheel objects (at the car's own wheel places) and the cockpit object that
 			// the builder makes from the car's body stood large and dark in front of the driver. Both are not drawn there:
