@@ -30,10 +30,11 @@ The tag name starts with `vr-complete-`, because the tags of the runtime (`v0.9.
 
 ## The notes of a release
 
-The notes say:
+From 0.5.0 the notes are short: a player reads only what is new (GitHub issue 4, the suggestion of its reporter). The notes say:
 
-- what the package is, and what the player needs (their own game files),
-- how to start,
-- the state of each part, and the known faults,
-- the credits and the licenses,
-- that the work was made with an AI coding assistant.
+- what is new since the last release, and the corrections, each in one or two lines,
+- that the program builds the packs again by itself, when a pack version goes up,
+- a link to README.md for how to play, what the player needs, the known faults and the credits,
+- that the work was made with an AI coding assistant, and that it is an unofficial fan project.
+
+README.md keeps the rest. Before a release, make sure that its "Known faults" list is current.

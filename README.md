@@ -282,3 +282,15 @@ No file of the two 32X projects is in this repository.
 vr-complete is a work in progress. Its releases are test releases.
 Most features are first versions that wait for a drive of the project owner.
 [docs/ROADMAP.md](docs/ROADMAP.md) has the plan, the state of each milestone and the open faults.
+
+### Known faults
+
+- The car shows below the road in some parts of Beltway.
+- At a scale of 1x in the 4:3 shape, the backgrounds of the Saturn and PS2 courses still have blotches.
+- No person tested a pit stop in linked play.
+- Long custom tracks need **Race clock: No time limit**.
+- On Pacific Coast, the pit lane starts before the START line, behind a raised island with a post at its front end.
+  To go into the pit lane, keep to the left of the road and pass to the left of the post.
+  A car that hits the post at speed turns over.
+
+Tell us about a new fault in the [issues](https://github.com/brunodpoliveira/vr-complete/issues) of the repository.
