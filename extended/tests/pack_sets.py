@@ -10,9 +10,16 @@ site) with that payload installed by `polyram.install_spike`. Cars stage 2a: the
 the index 0; `car` (a name of ps2.car.NAMES) is the session's pack 2 without the cars with the four cars installed by
 `cars.install_cars(fixed_car=...)`, the build path's last writer, so it is the set `vrtools build --pack ps2 --car NAME` makes. The
 four converted cars are made once a session (`arcade_cars`). Linked play, stage A0: `link=False` builds pack 2 without the link
-layer (--no-link: the v0.6.1 PS2 Tracks set), a set of its own (key suffix `_nolink`)."""
+layer (--no-link: the v0.6.1 PS2 Tracks set), a set of its own (key suffix `_nolink`).
+vr-complete (test speed): with $VR_TEST_SET_CACHE set to a folder, each built set and its storm layout are also kept in that
+folder, under a hash of the whole builder's source, this file, the build's switches, the inputs and the VR_ variables. A later
+session with the same hash copies the set from there and does not build it. Only the newest set of each variant stays."""
 from __future__ import annotations
 
+import hashlib
+import os
+import pickle
+import shutil
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -20,6 +27,77 @@ from pathlib import Path
 _SETS: dict[str, Path | BaseException] = {}
 _LAYOUTS: dict[str, object] = {}
 _LOCK = threading.Lock()                 # one build at a time (the layout's recorder is the module's)
+
+CACHE_ENV = "VR_TEST_SET_CACHE"
+# VR_ variables that do not change a built set (the processes of a build, the caches, the reference sets of the gates)
+_NOT_IN_KEY = {"VR_BUILD_JOBS", "VR_BUILD_CACHE", CACHE_ENV, "VR_REQUIRE_REFERENCE_SETS"}
+
+
+def _input_stats(*paths) -> list[str]:
+    """Name, size and change time of each input file: the arcade zips, and each file of a disc's folder (a .cue and its tracks)."""
+    out = []
+    for p in paths:
+        if p is None or not Path(p).exists():
+            continue
+        p = Path(p)
+        files = sorted(f for f in p.parent.iterdir() if f.is_file()) if p.suffix.lower() == ".cue" else [p]
+        for f in files:
+            st = f.stat()
+            out.append(f"{f.resolve()}\0{st.st_size}\0{st.st_mtime_ns}")
+    return out
+
+
+def _cache_hash(key: str, tunes, romset_zip: Path, saturn_cue, ps2_disc) -> str:
+    from tests.reference_sets import REFERENCE_SETS
+    from vrtools.arcade.precompute import code_id
+    from vrtools.cli import EXTRA_ZIPS
+    h = hashlib.sha256()
+    for part in (code_id(None), Path(__file__).read_text(), key, repr(tunes),
+                 *_input_stats(romset_zip, *(romset_zip.parent / z for z in EXTRA_ZIPS), saturn_cue, ps2_disc),
+                 *sorted(f"{k}={v}" for k, v in os.environ.items()
+                         if k.startswith("VR_") and k not in _NOT_IN_KEY and k not in REFERENCE_SETS)):
+        h.update(str(part).encode() + b"\0\0")
+    return h.hexdigest()[:32]
+
+
+def _from_cache(key: str, digest: str, tmp_path_factory) -> bool:
+    """Variant `key` copied from the cache into a new folder of the session (`_SETS` and `_LAYOUTS` set): True; not there: False."""
+    root = os.environ.get(CACHE_ENV)
+    kept = Path(root) / key / digest if root else None
+    if kept is None or not (kept / "complete").is_file():
+        return False
+    try:
+        layout = pickle.loads((kept / "layout.pickle").read_bytes())
+        out = tmp_path_factory.mktemp(f"pack_{key}")
+        shutil.copytree(kept / "set", out, dirs_exist_ok=True)
+    except Exception:                               # a damaged entry: the set is built again
+        return False
+    _LAYOUTS[key] = layout
+    _SETS[key] = out
+    return True
+
+
+def _to_cache(key: str, digest: str) -> None:
+    """Keeps the session's set `key` in the cache. Removes the older sets of the same variant. An error keeps nothing."""
+    root = os.environ.get(CACHE_ENV)
+    got = _SETS.get(key)
+    if not root or not isinstance(got, Path):
+        return
+    variant = Path(root) / key
+    tmp = variant / f"{digest}.tmp"
+    try:
+        layout = pickle.dumps(_LAYOUTS.get(key), protocol=pickle.HIGHEST_PROTOCOL)
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(got, tmp / "set")
+        (tmp / "layout.pickle").write_bytes(layout)
+        (tmp / "complete").write_text(key + "\n")
+        shutil.rmtree(variant / digest, ignore_errors=True)
+        tmp.rename(variant / digest)
+        for old in variant.iterdir():
+            if old.name != digest:
+                shutil.rmtree(old, ignore_errors=True)
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 @contextmanager
@@ -62,12 +140,18 @@ def built(name: str, romset_zip: Path, tmp_path_factory, saturn_cue: Path | None
         raise ValueError("a tuned build is pack 2's and needs a tag naming it")
     with _LOCK:
         if key not in _SETS:
-            if polyram_spike is not None:
-                _spike(key, base, tmp_path_factory, polyram_spike)
-            elif car is not None:
-                _fixed(key, base, tmp_path_factory, car, ps2_disc)
+            digest = _cache_hash(key, tunes, romset_zip, saturn_cue, ps2_disc) if os.environ.get(CACHE_ENV) else ""
+            if digest and _from_cache(key, digest, tmp_path_factory):
+                pass
             else:
-                _build(key, name, romset_zip, tmp_path_factory, saturn_cue, ps2_disc, weather, tunes, cars, link)
+                if polyram_spike is not None:
+                    _spike(key, base, tmp_path_factory, polyram_spike)
+                elif car is not None:
+                    _fixed(key, base, tmp_path_factory, car, ps2_disc)
+                else:
+                    _build(key, name, romset_zip, tmp_path_factory, saturn_cue, ps2_disc, weather, tunes, cars, link)
+                if digest:
+                    _to_cache(key, digest)
     got = _SETS[key]
     if isinstance(got, BaseException):
         raise got

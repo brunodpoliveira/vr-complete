@@ -8,7 +8,8 @@ other as before, taking each course's results from there. The set built is the s
 are the build's own.
 
 A result is also kept in a cache folder ($VR_BUILD_CACHE) under a key made of the converter's code, the course's plan and the
-course's own file, so that a build stopped half-way does not start from nothing.
+course's own file, so that a build stopped half-way does not start from nothing. The converter's code is the source of the
+modules that the heavy steps import (CONVERSION_MODULES and `source_closure`), not of the whole builder.
 
 Environment: VR_BUILD_JOBS (the processes at a time; 1: everything in this process, as before), VR_BUILD_CACHE (the folder).
 Lines starting with "progress: " on the standard output tell a program that started the build how far it is.
@@ -44,13 +45,69 @@ def jobs_for(n: int) -> int:
     return max(1, min(wanted or (os.cpu_count() or 1), MAX_JOBS, n))
 
 
-def code_id() -> str:
-    """What identifies the converter's code: its source files' contents where they are on disk (a source tree), else its
-    version and numpy's (a packed build, which is made from one version of the code)."""
+# The modules that the heavy steps run (heavy_saturn and its imports). The cache key hashes only these modules and the vrtools
+# modules that they import, so that a change to another part of the builder keeps the converted courses.
+CONVERSION_MODULES = ("vrtools.arcade.precompute", "vrtools.arcade.tencourse", "vrtools.convert.geometry")
+
+
+def source_closure(root: Path, modules) -> list[Path]:
+    """The source files of `modules` (dotted vrtools names) and of each vrtools module that they import, directly or through
+    another module, in path order. The scan reads all import statements of a file, also an import inside a function. The
+    __init__.py of each parent package is in the list too, because Python runs it on the import."""
+    import ast
+    top = root.name
+
+    def file_of(name: str) -> Path | None:
+        parts = name.split(".")[1:]
+        if not parts:
+            return root / "__init__.py" if (root / "__init__.py").is_file() else None
+        for f in (root.joinpath(*parts).with_suffix(".py"), root.joinpath(*parts, "__init__.py")):
+            if f.is_file():
+                return f
+        return None
+
+    def imported(f: Path, name: str):
+        package = name if f.name == "__init__.py" else name.rpartition(".")[0]
+        for node in ast.walk(ast.parse(f.read_bytes(), str(f))):
+            if isinstance(node, ast.Import):
+                yield from (a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                if node.level:
+                    keep = package.split(".")[:len(package.split(".")) - node.level + 1]
+                    base = ".".join(keep + ([node.module] if node.module else []))
+                yield base
+                yield from (f"{base}.{a.name}" for a in node.names)    # "from package import module"
+
+    seen: dict[str, Path] = {}
+    todo = list(modules)
+    while todo:
+        name = todo.pop()
+        if name != top and not name.startswith(top + "."):
+            continue
+        parts = name.split(".")
+        for i in range(1, len(parts) + 1):
+            sub = ".".join(parts[:i])
+            f = file_of(sub)
+            if f is not None and sub not in seen:
+                seen[sub] = f
+                todo.extend(imported(f, sub))
+    return sorted(set(seen.values()))
+
+
+def code_id(modules=CONVERSION_MODULES) -> str:
+    """What identifies the converter's code: the contents of the source files of `modules` and of the modules they import
+    (`source_closure`; None: all source files) where they are on disk (a source tree), else its version and numpy's (a
+    packed build, which is made from one version of the code)."""
     import numpy
     import vrtools
     root = Path(vrtools.__file__).resolve().parent
-    files = sorted(root.rglob("*.py")) if root.is_dir() else []
+    if not root.is_dir():
+        files = []
+    elif modules is None:
+        files = sorted(root.rglob("*.py"))
+    else:
+        files = source_closure(root, modules)
     h = hashlib.sha256(numpy.__version__.encode())
     if files:
         for f in files:
