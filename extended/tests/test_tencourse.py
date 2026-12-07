@@ -247,6 +247,11 @@ def test_the_direction_screens_block_tops_the_colour_run(romset_zip):
         install_dirscreen_block(RomSet(bytes(prog), rs.boot, rs.data, rs.polygons, rs.copro_data, rs.tgp_program))
 
 
+FAR_START = {"ALPINE", "DIABLO CANYON", "PACIFIC COAST"}
+# vr-complete report 15 (6f51898): on these courses the lap does not start at the Saturn's START gate, so
+# gates.far_start_as_checkpoint gives that gate the C.P. banner (C.P. lettering 7 faces, START 14)
+
+
 def test_the_ten_course_set_keeps_polygon_rom_free(romset_zip, saturn_cue):
     """Phase 18: with the Saturn's terrain, road paint and structures on all seven courses the polygon ROM keeps
     POLY_FLOOR_BYTES free; only small distant terrain is thinned, never half of a course's terrain. Weather Task 7 (the whole
@@ -270,10 +275,11 @@ def test_the_ten_course_set_keeps_polygon_rom_free(romset_zip, saturn_cue):
         if plan.terrain_thin == 0 and plan.thin == 0:                    # nothing thinned: every polygon of every layer is drawn
             hidden = 27 * c.report["hidden_gates"]                       # Phase 22t: a C.P. gate that is no checkpoint (27 faces) is left out
             copies = c.report["lettering_copies"]                         # Phase 26 stage 2: the gates' mirrored lettering
-            assert c.report["quads"] == sum(len(course_quads(sat, (g,))) for g in range(5)) - hidden + copies, plan.name   # (review: no verge holes)
+            far = 7 if plan.name in FAR_START else 0                      # report 15: the far START gate has the C.P. banner (7 faces less)
+            assert c.report["quads"] == sum(len(course_quads(sat, (g,))) for g in range(5)) - hidden - far + copies, plan.name   # (review: no verge holes)
     assert {plan.name: c.report["hidden_gates"] for plan, c in zip(COURSES, conv) if c.report["hidden_gates"]} == {"PACIFIC COAST": 1}
     assert {plan.name: c.report["lettering_copies"] for plan, c in zip(COURSES, conv)} == {   # START 14 faces, C.P. 7, each copied
-        plan.name: 21 if plan.name == "PACIFIC COAST" else 28 for plan in COURSES}
+        plan.name: 28 - 7 * (plan.name in FAR_START) - 7 * (plan.name == "PACIFIC COAST") for plan in COURSES}
 
 
 def test_every_course_has_its_own_backdrop(romset_zip, saturn_cue):
