@@ -84,9 +84,10 @@ def test_tgp_budget_counts_the_free_words(romset_zip):
     assert tgp_budget(replace_copro_free(rs, 0x8000)) == 0x8000
 
 
-SATURN_GATES = {"ALPINE": (65, 192, 333), "AMAZON FALLS": (0, 117, 237), "DIABLO CANYON": (179, 289, 421),   # 22h: Diablo's pit list (its lap
-                "METROPOLIS": (0, 126, 222), "PACIFIC COAST": (40, 186, 320), "SURFERS OVAL": (127, 299, 382),      # start at the mouth) moved its
+SATURN_GATES = {"ALPINE": (88, 215, 398), "AMAZON FALLS": (0, 117, 237), "DIABLO CANYON": (179, 289, 421),   # 22h: Diablo's pit list (its lap
+                "METROPOLIS": (0, 126, 222), "PACIFIC COAST": (13, 158, 289), "SURFERS OVAL": (127, 299, 382),      # start at the mouth) moved its
                 "SURFERS ROAD": (127, 299, 436)}   # points by 4-5; Phase 22l: Amazon and Metropolis start at their START gate, the Oval and Road 50-60 units after it
+# (GitHub issue 4 item 7: Alpine and Pacific Coast on their new laps; before 65, 192, 333 and 40, 186, 320)
 
 
 def _expected_checkpoints(c) -> tuple[int, ...]:
@@ -102,7 +103,7 @@ def test_build_all_fits_the_budgets(romset_zip, saturn_cue):
     assert [c.entry.name for c in conv] == [p.name for p in COURSES]
     assert [c.entry.tgp_slot for c in conv] == list(range(3, 10))
     assert 0 <= tgp_budget(out) < before
-    assert tgp_budget(out) >= 7_500                                      # Phase 25 (Pascal): the grass runs end where the road's slope changes, GRASS_CHORD_TOL 0.15 (7 651 left at p25play2; 9 864 before); Phase 22l: 9 500, the flag starts' split before the line (9 621 left at p22play90 with the apron's slices split too — to the road alone the Oval's field stalled); Phase 22k (Pascal): walls following the drawn faces, BARRIER_CHORD_TOL 2.0 (11 185 left at p22play80; 10 725 at p22play85 with the wall_min floor of the run's line); Phase 22j: 12 000 (15 681 left at p22play61); Phase 19 review: 30 000 -> 25 000 (Pascal), Phase 22: 17 500
+    assert tgp_budget(out) >= 4_900                                      # GitHub issue 4 item 7 (Bruno, 2026-12-06: lower the floor): Alpine and Pacific Coast on their new laps, Pacific Coast from its START gate (81 more road quads), leave 4 927 (7 651 before), the room kept for later scenery is smaller; Phase 25 (Pascal): the grass runs end where the road's slope changes, GRASS_CHORD_TOL 0.15 (7 651 left at p25play2; 9 864 before); Phase 22l: 9 500, the flag starts' split before the line (9 621 left at p22play90 with the apron's slices split too — to the road alone the Oval's field stalled); Phase 22k (Pascal): walls following the drawn faces, BARRIER_CHORD_TOL 2.0 (11 185 left at p22play80; 10 725 at p22play85 with the wall_min floor of the run's line); Phase 22j: 12 000 (15 681 left at p22play61); Phase 19 review: 30 000 -> 25 000 (Pascal), Phase 22: 17 500
     assert slot_table(out)[:3] == slot_table(rs)[:3]                      # the originals' slots untouched
     bases = sorted((c.entry.bank, c.entry.header_base) for c in conv)
     for (b1, h1), (b2, h2) in zip(bases, bases[1:]):

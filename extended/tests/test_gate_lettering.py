@@ -226,7 +226,8 @@ def test_only_the_gates_cells_change_and_convert_tiles_leaves_the_course_alone(s
         assert hashlib.sha256(pickle.dumps((sat.placements, sat.meshes, course_quads(sat)))).hexdigest() == before
         sizes = [len(sat.meshes[GATE_GROUP][p.mesh].vertices) for p in sat.placements[GATE_GROUP]]
     gates = {96: sizes.count(96), 68: sizes.count(68)}
-    assert gates == {96: 1, 68: 1 if plan.name == "PACIFIC COAST" else 2}, (plan.name, gates)     # the drawn gates
+    assert gates == {96: 1, 68: 2}, (plan.name, gates)     # the drawn gates (issue 4 item 7: on the new lap of Pacific Coast both C.P. gates are
+    # checkpoints of this test's lap; the build, after far_start_as_checkpoint, still hides one, as before)
     assert new_rep["lettering_copies"] == 14 * gates[96] + 7 * gates[68]
     changed = {c for c in old.keys() | new.keys() if old.get(c, (None,))[0] != new.get(c, (None,))[0]}
     assert old.keys() == new.keys() and changed == letter_cells and len(letter_cells) >= 1, (plan.name, changed, letter_cells)
