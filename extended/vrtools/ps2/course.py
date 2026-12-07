@@ -93,9 +93,20 @@ def load_course(index: int, cc: bytes, ccbin: bytes, ccdiv: bytes | None = None)
 
 
 def load_from_disc(disc, index: int, split: bool = True) -> Ps2Course:
-    """A course read from an open `disc.Ps2Disc`."""
-    cc, ccbin, ccdiv = (disc.read(f"DATA/COURSE/{n}") for n in archive_names(index))
-    return load_course(index, cc, ccbin, ccdiv if split else None)
+    """A course read from an open `disc.Ps2Disc`. vr-complete (test speed fix 3): kept in $VR_BUILD_CACHE under the disc image's
+    path, size and change time (the LZSS decoder is slow: about 15 s a course here, and a PS2 build reads each course two times)."""
+    from pathlib import Path
+    from vrtools.arcade.precompute import cached_step
+
+    def read() -> Ps2Course:
+        cc, ccbin, ccdiv = (disc.read(f"DATA/COURSE/{n}") for n in archive_names(index))
+        return load_course(index, cc, ccbin, ccdiv if split else None)
+    try:
+        st = Path(disc.path).stat()
+        image = (str(Path(disc.path).resolve()), st.st_size, st.st_mtime_ns)
+    except (AttributeError, TypeError, OSError):            # (a stand-in disc of a test: no image file)
+        return read()
+    return cached_step("ps2-course", ("vrtools.ps2.course",), None, (image, index, split), read)
 
 
 def swatch_colours(mesh: model.Mesh, atlas: picture.Picture, shade: bool = True) -> np.ndarray:

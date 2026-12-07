@@ -14,6 +14,7 @@ import numpy as np
 
 from vrtools.arcade import tencourse as T
 from vrtools.arcade.patch import PatchError
+from vrtools.arcade.precompute import cached_step
 from vrtools.arcade.romset import RomSet
 from vrtools.convert import ps2course as PC
 from vrtools.convert.geometry import ConvertError
@@ -24,6 +25,7 @@ from vrtools.convert.race import gate_checkpoints, lap_total
 from vrtools.convert.reverse import reverse_pit_in, reverse_points, reverse_tables
 from vrtools.convert.road import heading_word, road_tables, tunnel_quads, with_tunnel_flags
 
+PS2_MODULES = ("vrtools.arcade.ps2entry",)   # the code of a PS2 course's cached steps (precompute.cached_step)
 FAR_AREAS = (150, 200, 300, 450, 700, 1000, 1500, 2500)     # far silhouettes: the smallest face area whose copies fit the budget
 
 
@@ -38,6 +40,11 @@ def conversion(course, plan, frame) -> PC.Ps2Conversion:
     hs = np.array([s.height for s in conv.sections])
     heights = [hs[int(np.argmin(((cs - p) ** 2).sum(1)))] for p in conv.centreline]
     conv.tunnels = PC.join_stretches(conv.tunnels, PC.covered_stretches(conv.scenery, conv.centreline, heights))
+    return conv
+
+
+def _without_height(conv):
+    conv.height = None
     return conv
 
 
@@ -295,7 +302,11 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     frame = PC.Frame.for_host(rs, host)
     if hasattr(course, "arcade_frame"):                  # vr-complete (M13): a 32X course has its own place on the map
         frame = course.arcade_frame(frame)
-    conv = conversion(course, plan, frame)
+    # (vr-complete, test speed fix 3: the conversion, the backdrop and the grading are kept in $VR_BUILD_CACHE, precompute.cached_step)
+    # (the conversion's `height` is a function, which pickle cannot keep: it is kept without it, and made again from the sections)
+    conv = cached_step("ps2-conversion", PS2_MODULES, rs, (course, plan, frame),
+                       lambda: _without_height(conversion(course, plan, frame)))
+    conv.height = PC.height_fn(conv.sections)
     tile_table, race_blob, spawn_list = T.tile_table_address(k), T.race_blob_address(k), T.spawn_list_address(k)
     col, cl, lap = conv.collision, conv.centreline, conv.lap
     tarmac = col.quads[:col.n_tarmac]
@@ -314,7 +325,8 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     rtables = with_tunnel_flags(rtables, tunnel) if plan.reverse else None
     out, cell_map = T.install_collision(rs, col, plan.tgp_slot, cell_offsets=conv.cells)
     heading = (heading_word(cl[1][0] - cl[0][0], cl[1][1] - cl[0][1]) >> 16) * 4
-    pano, brep = T.backdrop_for(rs, plan.bank, PC.panorama(course), heading // 32 - 8)
+    pano, brep = cached_step("ps2-backdrop", PS2_MODULES, rs, (course, plan.bank, heading),
+                             lambda: T.backdrop_for(rs, plan.bank, PC.panorama(course), heading // 32 - 8))
     out, image = T.place_blob(out, plan.bank, lambda b: T.encode_panorama(pano, b)[0])
     blob, gfx_dir = T.encode_panorama(pano, image)
     brep["bytes"] = len(blob)
@@ -329,7 +341,9 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     T.write_program_blob(out, spawn_list, T.encode_spawn_list(ents, spawn_list))
     if plan.frame_records is None or not plan.tiers:
         raise PatchError(f"{plan.name}: a PS2 plan grades its cells (`tiers` and `frame_records`)")
-    cells, outside, graded = graded_cells(out, conv, course, frame, plan, host)
+    # (the grading's `conv` is `conversion(course, plan, frame)`: those three are its inputs)
+    cells, outside, graded = cached_step("ps2-graded", PS2_MODULES, out, (course, plan, frame, host),
+                                         lambda: graded_cells(out, conv, course, frame, plan, host))
     far = graded["far_copies"]
     objs, words, capped = encode_cells(cells, out, host)
     check_capped(plan.name, capped)

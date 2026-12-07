@@ -147,8 +147,52 @@ def save_cached(path: Path | None, value) -> None:
         with tmp.open("wb") as f:
             pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
         tmp.replace(path)
-    except OSError:
-        pass                                             # no cache: the build itself is unaffected
+    except Exception:                                    # (no room, or a value that cannot be pickled) no cache: the build
+        try:                                             # itself is unaffected
+            path.with_suffix(".tmp").unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def rom_digest(rs) -> bytes:
+    """A hash of each field of the set `rs` (a RomSet): its ROM bytes as they are at this step of the build. None: no set."""
+    import dataclasses
+    if rs is None:
+        return b""
+    h = hashlib.sha256()
+    for f in dataclasses.fields(rs):
+        value = getattr(rs, f.name)
+        h.update(f.name.encode() + b"\0")
+        h.update(bytes(value) if isinstance(value, (bytes, bytearray)) else repr(value).encode())
+        h.update(b"\0\0")
+    return h.digest()
+
+
+_CODE_IDS: dict = {}                                     # modules -> code_id, once a process (the source does not change in a build)
+
+
+def cached_step(kind: str, modules, rs, inputs, make):
+    """`make()`, kept in $VR_BUILD_CACHE (fix 3 of the test speed: the heavy steps of a PS2 course). The key is the code of
+    `modules` and of the modules they import, the set `rs` as it is now (`rom_digest`) and the pickled `inputs`, which must hold
+    all else that `make` reads. Without the cache folder, or when the inputs cannot be pickled, it is `make()` alone."""
+    root = os.environ.get("VR_BUILD_CACHE")
+    if not root:
+        return make()
+    try:
+        if modules not in _CODE_IDS:
+            _CODE_IDS[modules] = code_id(modules)
+        data = pickle.dumps(inputs, protocol=pickle.HIGHEST_PROTOCOL)
+    except Exception:                                    # (an input that cannot be pickled: no cache for this step)
+        return make()
+    key = hashlib.sha256(b"\0".join((kind.encode(), _CODE_IDS[modules].encode(), rom_digest(rs),
+                                     hashlib.sha256(data).digest()))).hexdigest()
+    path = Path(root) / f"{kind}-{key[:32]}.pickle"
+    got = load_cached(path)
+    if isinstance(got, tuple) and len(got) == 1:
+        return got[0]
+    value = make()
+    save_cached(path, (value,))
+    return value
 
 
 _RS = None                                               # a worker's own copy of the arcade set
