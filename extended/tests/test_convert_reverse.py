@@ -576,7 +576,7 @@ def test_c4_ties_to_the_pair_nearest_the_exit(romset_zip, saturn_cue, name):
 PINNED = {"ALPINE": (250, None, 0.967, 3.836, False),
           "AMAZON FALLS": (32, None, 1.000, 11.149, True),
           "DIABLO CANYON": (58, None, 1.000, 8.780, True),
-          "METROPOLIS": (86, 269.74, 1.000, 5.657, False),
+          "METROPOLIS": (89, 269.74, 1.000, 5.657, False),   # vr-complete (issue 4, unit part B): 86 -> 89, the same quad (3 late fillers before it)
           "PACIFIC COAST": (241, None, 0.976, 8.992, True),
           "SURFERS OVAL": (15, None, 1.000, 11.443, True),
           "SURFERS ROAD": (13, None, 1.000, 11.456, True)}

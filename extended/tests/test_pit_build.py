@@ -67,6 +67,8 @@ SPOT_SECONDS = 120          # the spot runs: the reverse car reaches Diablo Cany
 SPOT_PATH = 2.0             # units: the car stays this near its own path through the spot's z band
 SPOT_MARGIN = 20.0          # units of z either side of the band in which no wall is hit
 SPOT_SPEED = 150            # km/h (+0x14) at least through the band: a real pass
+OPPONENT_TOUCH = 5.0        # vr-complete (issue 4, unit part B): units between the player's centre and an opponent's: a touch (a car's length; 3.7-4.9 at the hit) ...
+OPPONENT_BEFORE = 300       # ... in this many frames before the band to its end voids the speed check (Bruno: "Yes, option A")
 CLOCK_READS = "50116c-50116f"     # memtrace.lua also taps the clock, which the race reads every frame: the taps' positive control
 MAME_WORKERS = 7            # MAME runs at once in a wave
 ALPINE = 3
@@ -1040,8 +1042,28 @@ def _assert_player_pass(course: Course, run: PitRun, path, west: bool = False) -
     else:
         assert max(to_path) <= SPOT_PATH, m
     assert not hits, m
-    assert min(g.speed for g in band) >= SPOT_SPEED, m
-    return m
+    m["opponent touch"] = _opponent_touch(run, band[0].frame - OPPONENT_BEFORE, band[-1].frame)
+    if m["opponent touch"] is None:                                      # (a hit with a car slows the player before the band:
+        assert min(g.speed for g in band) >= SPOT_SPEED, m               # on the fix of issue 4's road holes opponent 8 met it at
+    return m                                                             # z 107, the runs parted by 0.0001 units at frame 1934)
+
+
+def _opponent_touch(run: PitRun, first: int, last: int) -> tuple[int, int, float] | None:
+    """The first (frame, car, distance) between `first` and `last` at which an opponent's centre lies within OPPONENT_TOUCH
+    of the player's (car 0 in fieldtrace.lua's log), or None."""
+    at: dict[int, dict[int, tuple[float, float]]] = {}
+    for s in run.field_log():
+        if first <= s.frame <= last:
+            at.setdefault(s.frame, {})[s.car] = (s.x, s.z)
+    for frame in sorted(at):
+        cars = at[frame]
+        if 0 not in cars:
+            continue
+        for car, pos in sorted(cars.items()):
+            d = math.dist(pos, cars[0])
+            if car != 0 and d < OPPONENT_TOUCH:
+                return frame, car, round(d, 2)
+    return None
 
 
 def test_diablos_trimmed_spot_is_drivable_by_the_player(pit_runs):
