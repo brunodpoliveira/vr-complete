@@ -100,8 +100,9 @@ uint32_t rival_pointers(model1 &machine, const gameplay_state &state, uint32_t k
 uint32_t rival_table(model1 &machine, const gameplay_state &state, uint32_t k)
 {
 	if (!state.cars) return 0;
-	if (state.rival_cars == 1) return rival_pointers(machine, state, k);
-	if (state.rival_cars != 2 || state.car <= 0 || state.car > state.cars) return 0;
+	const int mode = state.time_trial_race ? 2 : state.rival_cars;   // (the ghost of a time trial has the player's car)
+	if (mode == 1) return rival_pointers(machine, state, k);
+	if (mode != 2 || state.car <= 0 || state.car > state.cars) return 0;
 	const uint32_t table = CAR_DIRECTORY + 16 + uint32_t(state.car_entry_bytes) * uint32_t(state.car - 1) + CAR_RIVAL_POINTERS;
 	return machine.read32(table) ? table : 0;
 }
@@ -655,6 +656,68 @@ static void set_cockpit_cells(model1 &machine, const gameplay_state &state)
 	for (uint32_t i = 0; i < 3; i++) put(CAR_DAMAGED_CELLS + 4 * i, own ? row : ARCADE_DAMAGED_COCKPITS[i]);
 }
 
+// The ghost of the time trial (part 2, docs/ROADMAP.md, "A time trial"). The second car of a time trial is the ghost: on
+// each frame of a lap it has the pose of the same frame of the best lap. The TGP answers of the hit test and of the
+// slipstream are "not near" for it (copro_result), so it never touches the player's car.
+constexpr uint32_t GHOST_NEAR_TEST = 0xfeb5db;            // FEB56D: `in.w [R23], R0`, bit 31: the car in R22 is near the player
+constexpr uint32_t GHOST_SLIPSTREAM_DISTANCE = 0xfecf8b;  // FECF60: `in.w [R23], R0`, the distance to the car in R19
+constexpr size_t GHOST_CELL_WORD = 11;                     // (GHOST_WORDS: +34)
+static_assert(GHOST_WORDS[GHOST_CELL_WORD] == 0x34);
+
+// On each frame end of a time trial: record the player's pose, take a new best lap as the ghost, and set the second car for
+// the next frame. best_before: the best lap of this race before the standings counted this frame.
+void ghost_frame(model1 &machine, gameplay_state &state, int best_before)
+{
+	const uint8_t phase = machine.work_ram()[0x1138];
+	if (state.time_trial_race && phase == 0x14) {
+		const int laps = state.standings.trial_laps();
+		if (laps != state.ghost_laps_seen) {   // (the player crossed the line on this frame)
+			state.ghost_laps_seen = laps;
+			const int now = state.standings.trial_now.lap;
+			if (now > 0 && now != best_before && !state.ghost_recording.empty()) {
+				state.ghost = ghost_lap{ now, state.ghost_recording };
+				state.ghost_new = state.ghost;
+				fprintf(stderr, "time trial: the ghost is now the lap of %d frames (%zu poses)\n", now, state.ghost.poses.size());
+			}
+			state.ghost_recording.clear();
+		}
+		const uint32_t player = machine.read32(0x501320);
+		ghost_pose pose;
+		for (size_t i = 0; i < GHOST_WORDS.size(); i++) pose[i] = machine.read16(player + GHOST_WORDS[i]);
+		state.ghost_recording.push_back(pose);
+		// (VR_TEST_GHOST_AHEAD=N, a test: the ghost is N frames ahead, so that a picture shows it beside the test driver, which
+		// drives the same line on each lap)
+		static const size_t test_ahead = getenv("VR_TEST_GHOST_AHEAD") ? size_t(atoi(getenv("VR_TEST_GHOST_AHEAD"))) : 0;
+		state.ghost_index = state.ghost_recording.size() + test_ahead;
+	} else {
+		state.ghost_recording.clear();
+		state.ghost_laps_seen = 0;
+		state.ghost_index = 0;
+	}
+	static const bool no_ghost = getenv("VR_TEST_NO_GHOST") != nullptr;   // (a test: the old parked car with a ghost lap)
+	state.ghost_on = state.time_trial_race && phase == 0x14 && !no_ghost && state.ghost_index < state.ghost.poses.size();
+	if (!state.time_trial_race) return;
+	// The second car. With no ghost on this frame it is off, far from the course (its mark leaves the course map, and no
+	// car can touch it), and its road point is the lowest, so the rank sort puts it last. As the ghost it is on, so that the
+	// game draws it (FEFD90: a car that is on, in a cell that the camera sees), with the pose and the road point of the
+	// lap that it replays. Its race handler runs, and FEDD6B gives it the pose again after the handler moved it
+	// (read_value). A test of 2026-12-08 on Big Forest: the place stays "1ST/ 1" with the ghost ahead.
+	const uint32_t second = car_record(1);
+	const uint32_t first = machine.read32(second);
+	if (state.ghost_on) {
+		if (!(first >> 31)) machine.write32(second, first | 0x80000000u);
+		const ghost_pose &pose = state.ghost.poses[state.ghost_index];
+		for (size_t i = 0; i < GHOST_WORDS.size(); i++) machine.write16(second + GHOST_WORDS[i], pose[i]);
+	} else {
+		if (first >> 31) machine.write32(second, first & 0x7fffffffu);
+		uint32_t far;
+		memcpy(&far, &TIME_TRIAL_PARK, sizeof far);
+		if (machine.read32(second + 0x1e) != far) machine.write32(second + 0x1e, far);
+		if (machine.read32(second + 0x26) != far) machine.write32(second + 0x26, far);
+		if (machine.read16(second + 0xa6) != 0x8000) machine.write16(second + 0xa6, 0x8000);
+	}
+}
+
 gameplay_callbacks create_gameplay(model1 &machine)
 {
 	gameplay_callbacks callbacks;
@@ -720,8 +783,15 @@ gameplay_callbacks create_gameplay(model1 &machine)
 	};
 	callbacks.read_pc_first = callbacks.read_pc_last = 0xfedd6b;
 	callbacks.read_value = [&machine, state](uint32_t, uint32_t address, uint16_t value) {
-		if (!state->observed_racers || machine.work_ram()[0x1138] != 0x14) return value;
 		const uint32_t car = machine.cpu().reg(25);
+		// The ghost (time trial part 2): FEDD6B runs after the physics of the second car and before FF7B6D builds its pose
+		// from its record. Here the second car takes the pose of the lap that it replays (as the Live Monitor below).
+		if (state->ghost_on && car == car_record(1) && address == car + 0x34 && state->ghost_index < state->ghost.poses.size()) {
+			const ghost_pose &pose = state->ghost.poses[state->ghost_index];
+			for (size_t i = 0; i < GHOST_WORDS.size(); i++) machine.write16(car + GHOST_WORDS[i], pose[i]);
+			return pose[GHOST_CELL_WORD];
+		}
+		if (!state->observed_racers || machine.work_ram()[0x1138] != 0x14) return value;
 		if (address != car + 0x34 || car < 0x400d00 || car > 0x403280 || (car - 0x400d00) % 0x280)
 			return value;
 		const int index = int((car - 0x400d00) / 0x280);
@@ -779,13 +849,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		state->time_trial_race = state->time_trial && has_room_for_cars(machine) && machine.read8(0x501114) == TIME_TRIAL_CARS &&
 			machine.read8(0x40dc8c) == 0;
 		if (state->time_trial_race) {
-			const uint32_t parked = car_record(1);
-			if (const uint32_t first = machine.read32(parked); first >> 31) machine.write32(parked, first & 0x7fffffffu);
-			uint32_t far;
-			memcpy(&far, &TIME_TRIAL_PARK, sizeof far);
-			if (machine.read32(parked + 0x1e) != far) machine.write32(parked + 0x1e, far);
-			if (machine.read32(parked + 0x26) != far) machine.write32(parked + 0x26, far);
-			if (machine.read16(parked + 0xa6) != 0x8000) machine.write16(parked + 0xa6, 0x8000);
+			// (the second car: parked, or the ghost: ghost_frame, after the standings)
 			if (machine.work_ram()[0x1138] == 0x14)
 				for (uint32_t row = 2; row < 8; row++)
 					for (uint32_t col = 6; col < 17; col++) {
@@ -798,7 +862,9 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			if (count) fprintf(stderr, "VR cars: the game races %u cars\n", count);
 			state->race_car_count = count;
 		}
+		const int trial_best_before = state->standings.trial_now.lap;
 		state->standings.frame(machine);   // (report 7: the list in place of the lap time box, before the screen is drawn)
+		ghost_frame(machine, *state, trial_best_before);
 		state->cup.frame(machine);         // (report 2.4: the cup table on the RESULT screen)
 		if (state->attract_rank_pending) {
 			state->attract_rank_pending = false;
@@ -876,7 +942,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		if (!car_race) return;
 		// The other drivers' cars (M7 step 4): each one takes, by its record's number, the next
 		// car of the directory that has a model for another driver, or stays the arcade's.
-		if (state->rival_cars && state->cars) {
+		if ((state->rival_cars || state->time_trial_race) && state->cars) {
 			const uint32_t own = machine.read32(0x501320);
 			for (uint32_t k = 0; k < uint32_t(race_car_count(machine)); k++) {
 				const uint32_t record = car_record(int(k));
@@ -999,7 +1065,14 @@ gameplay_callbacks create_gameplay(model1 &machine)
 				return;
 			}
 	};
-	callbacks.copro_result = [state](uint32_t pc, uint32_t value) {
+	callbacks.copro_result = [&machine, state](uint32_t pc, uint32_t value) {
+		// The ghost (time trial part 2) never touches the player's car. FEB56D asks the TGP if each car is near the player
+		// (R22, bit 31 of the answer at FEB5DB): only a near car gets the box test of a hit. FECF60 asks for the distance to
+		// the car behind (R19, at FECF8B) for the slipstream. For the ghost the answers are "not near" and "far".
+		if (state->ghost_on) {
+			if (pc == GHOST_NEAR_TEST && machine.cpu().reg(22) == car_record(1)) return value & 0x7fffffffu;
+			if (pc == GHOST_SLIPSTREAM_DISTANCE && machine.cpu().reg(19) == car_record(1)) return std::bit_cast<uint32_t>(1000.0f);
+		}
 		// OPTION-B: FE901E, the tyre wear of the player's car in a Grand Prix (report 12.1). FE907C reads the TGP's product of the
 		// wear count (+1C0) and its rate. The game adds 1 to it (at most 0.4) and stores the wear factor +1C2, which multiplies a
 		// load term of the grip (FEB42D). On a course with no pit stop the product is 0, so the factor stays 1 (new tyres).
@@ -1420,6 +1493,28 @@ bool has_room_for_cars(model1 &machine)
 void set_time_trial(model1 &machine, bool on)
 {
 	std::static_pointer_cast<gameplay_state>(machine.game_state())->time_trial = on;
+}
+
+void set_ghost(model1 &machine, ghost_lap lap)
+{
+	const auto state = std::static_pointer_cast<gameplay_state>(machine.game_state());
+	state->ghost = std::move(lap);
+	state->ghost_on = false;
+}
+
+bool time_trial_ghost(model1 &machine, uint32_t record)
+{
+	const auto state = std::static_pointer_cast<gameplay_state>(machine.game_state());
+	return state && state->ghost_on && record == car_record(1);
+}
+
+bool take_new_ghost(model1 &machine, ghost_lap &lap)
+{
+	const auto state = std::static_pointer_cast<gameplay_state>(machine.game_state());
+	if (state->ghost_new.poses.empty()) return false;
+	lap = std::move(state->ghost_new);
+	state->ghost_new = ghost_lap{};
+	return true;
 }
 
 void set_car(model1 &machine, int car)

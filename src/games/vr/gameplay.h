@@ -12,6 +12,18 @@
 
 namespace game::vr {
 
+// The ghost of the time trial (part 2, docs/ROADMAP.md, "A time trial"). A pose is these 16-bit words of the player's car
+// record on one frame: the speed (+14), the position x, y and z (+1E, +22, +26), the pitch, the drawn yaw and the roll
+// (+2A, +2C, +2E), the cell of the course (+34) and the yaw (+36). Not the model pointer at +18: the second car keeps its
+// own model, the player's car (rival_table).
+inline constexpr std::array<uint32_t, 14> GHOST_WORDS{ 0x14, 0x16, 0x1e, 0x20, 0x22, 0x24, 0x26, 0x28, 0x2a, 0x2c, 0x2e, 0x34, 0x36, 0xa6 };
+using ghost_pose = std::array<uint16_t, GHOST_WORDS.size()>;
+struct ghost_lap
+{
+	int frames = -1;                  // the lap time, in frames of the game's clock (64 a second)
+	std::vector<ghost_pose> poses;    // a pose for each game frame of the lap, from the frame after the line
+};
+
 struct gameplay_state : game::gameplay_state
 {
 	bool extended_draw_distance = true;
@@ -40,6 +52,16 @@ struct gameplay_state : game::gameplay_state
 	// is off and far from the course, so the player races alone. time_trial_race: the race now is one.
 	bool time_trial = false;
 	bool time_trial_race = false;
+	// The ghost of the time trial (part 2): the second car replays the player's best lap (ghost_lap below). ghost: the lap
+	// that it replays (no poses: no ghost). ghost_new: a new best lap of this race that the host did not save yet.
+	// ghost_recording: the poses of the player's lap now. ghost_index: the pose of this frame. ghost_on: the second car
+	// shows the ghost on this frame.
+	ghost_lap ghost, ghost_new;
+	std::vector<ghost_pose> ghost_recording;
+	int ghost_player_lap = -1;
+	int ghost_laps_seen = 0;
+	size_t ghost_index = 0;
+	bool ghost_on = false;
 	uint32_t clock_held = 0;     // with no time limit: the clock value that the race started with
 	// Report 12.1: the race started with no pit stop for the player (a course with no pit entry), so its tyres do not wear
 	bool no_tyre_wear = false;
@@ -97,6 +119,11 @@ void set_test_car_count(model1 &machine, int count);
 bool has_room_for_cars(model1 &machine);
 // The time trial (gameplay_state::time_trial): only in a pack with room for 40 cars, and only in a race of one cabinet.
 void set_time_trial(model1 &machine, bool on);
+// The ghost (gameplay_state::ghost): the lap that the second car replays from the start of each lap of the player, and a
+// new best lap of the race for the host to save (false: none since the last call).
+void set_ghost(model1 &machine, ghost_lap lap);
+bool take_new_ghost(model1 &machine, ghost_lap &lap);
+bool time_trial_ghost(model1 &machine, uint32_t record);   // the car record shows the ghost on this frame
 inline constexpr int TIME_TRIAL_CARS = 2;   // the player's car and the parked car (morecars.py, step 5)
 inline constexpr float TIME_TRIAL_PARK = 50000.0f;   // x and z of the parked car: off the course map and far from each car
 void set_player_model_rivals(model1 &machine, bool enabled);

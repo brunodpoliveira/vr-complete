@@ -33,6 +33,7 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 | A start grid in two rows | First version | On each course. |
 | Linked play on the new courses | First version | The tests pass with two cabinets on one computer. No person raced a full linked race. Play on a LAN is not tested there. |
 | Custom tracks from an OBJ model | First version, low priority | The tests pass with two sample tracks and three real circuits. A track can have a fork and a pit lane. With the two discs, the custom pack also has the cars, a Custom Cup and RELODY. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
+| Time trial with a ghost car | First version | **Menu > Game > Cars: Time trial**. You race alone with no time limit. A ghost car drives your best lap on this course, direction, weather and car, and it never touches your car. **Menu > Game > Best times** lists your best laps and races of the course set. |
 | Race clock and race length in the menu | Works | The clock can follow your car or stand still. A race has 3 to 20 laps. |
 | Packages for Windows and Linux | Works | In the [releases](https://github.com/brunodpoliveira/vr-complete/releases), with a START HERE guide. The Windows package is tested under Wine only. |
 | Builder package for the Mac | Not done | No Mac was available. |

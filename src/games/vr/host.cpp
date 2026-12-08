@@ -16,6 +16,8 @@
 #include <optional>
 #include <map>
 #include <charconv>
+#include <cctype>
+#include <cstring>
 #include <cstdlib>
 
 namespace game::vr {
@@ -493,7 +495,9 @@ private:
 					"models, lines and start places yet. Time trial: you race alone, with no time limit. A line under TIME "
 					"shows your best lap on this course, and after each lap the lap time and the gap to your best lap. The "
 					"program keeps the best laps for each course, direction, weather and car in time_trial.txt in the data "
-					"folder. A cup races with the other cars.",
+					"folder. A ghost car drives your best lap with you. It does not touch your car. The program keeps it in "
+					"the ghosts folder in the data folder. Game > Best times shows the best laps. A cup races with the "
+					"other cars.",
 					[this] { return time_trial ? std::string("Time trial") : std::to_string(car_count); },
 					[this](int d) {
 						// (as the car: a cup keeps the count that it started with)
@@ -507,6 +511,10 @@ private:
 						ctx->settings_changed();
 						if (in_race() && ctx->toast) ctx->toast("The count of cars changes at the next race.");
 					} });
+			if (has_room_for_cars(ctx->machine))
+				items.push_back({ "Best times", "Your best times of the time trial in this course set: for each course, direction, "
+					"weather and car, the best lap and the best race for each count of laps.",
+					{}, {}, [this] { ctx->push_page(best_times_page()); } });
 			items.push_back({ "Transmission",
 				"The gears of your car when the program answers the course screen for you: a course from this menu, or a race of a "
 				"cup. Manual has 7 gears, and you change them with Shift Up and Shift Down. When you answer the course screen "
@@ -1033,6 +1041,81 @@ private:
 		if (ok) std::filesystem::rename(temporary, path, ec);
 		if (!ok || ec) fprintf(stderr, "time trial: cannot write %s\n", path.c_str());
 	}
+	// The Best times page (time trial part 2): the times of time_trial.txt for the course set now. A heading for each course,
+	// in the order of the course list, then a row for each direction, weather and car: the best lap, and the best race for
+	// each count of laps.
+	static std::string race_time(int frames)   // as race_standings::format_lap, with no limit on the minutes
+	{
+		const int hundredths = std::max(0, frames) * 100 / race_standings::FRAMES_PER_SECOND;
+		char text[24];
+		snprintf(text, sizeof text, "%d'%02d.%02d", hundredths / 6000, hundredths / 100 % 60, hundredths % 100);
+		return text;
+	}
+	menu_page best_times_page()
+	{
+		read_trial_records();   // (each time: another program may have changed the file, and the times of this run are in it)
+		menu_page page{ "Best times", "", {} };
+		struct times { int lap = -1; std::map<int, int> race; };   // (race: by the count of laps)
+		std::map<std::string, std::map<std::string, times>> by_course;   // course -> "direction|weather|car" -> times
+		for (const auto &[key, frames] : trial_records) {
+			// "lap <set>|<course>|<direction>|<weather>|<car>" or "race <laps> <set>|..."
+			const bool lap = key.rfind("lap ", 0) == 0;
+			int laps = 0;
+			size_t at = 0;
+			if (lap) at = 4;
+			else if (key.rfind("race ", 0) == 0) {
+				const size_t space = key.find(' ', 5);
+				if (space == std::string::npos) continue;
+				laps = atoi(key.c_str() + 5);
+				at = space + 1;
+			} else continue;
+			std::vector<std::string> part;
+			for (size_t from = at;;) {
+				const size_t bar = key.find('|', from);
+				part.push_back(key.substr(from, bar == std::string::npos ? std::string::npos : bar - from));
+				if (bar == std::string::npos) break;
+				from = bar + 1;
+			}
+			if (part.size() != 5 || part[0] != current_pack) continue;
+			times &t = by_course[part[1]][part[2] + "|" + part[3] + "|" + part[4]];
+			if (lap) t.lap = frames;
+			else if (laps > 0) t.race[laps] = frames;
+		}
+		std::vector<std::string> order(courses.begin(), courses.end());
+		for (const auto &[course, rows] : by_course)
+			if (std::find(order.begin(), order.end(), course) == order.end()) order.push_back(course);
+		for (const std::string &course : order) {
+			const auto found = by_course.find(course);
+			if (found == by_course.end()) continue;
+			menu_item heading{ course, "", {}, {} };
+			heading.info = true;
+			heading.heading = true;
+			page.items.push_back(std::move(heading));
+			for (const auto &[what, t] : found->second) {
+				const size_t a = what.find('|'), b = what.find('|', a + 1);
+				std::string direction = what.substr(0, a), weather = what.substr(a + 1, b - a - 1);
+				direction[0] = char(toupper(direction[0]));
+				// The row shows the best lap. Its help line gives the best race for each count of laps. A row is selectable (it
+				// has no action), so a pad can scroll a long list.
+				std::string races;
+				for (const auto &[laps, frames] : t.race)
+					races += (races.empty() ? "" : ", ") + std::to_string(laps) + (laps == 1 ? " lap: " : " laps: ") + race_time(frames);
+				const std::string value = t.lap > 0 ? race_standings::format_lap(t.lap) : "-";
+				const std::string help = "Best lap: " + (t.lap > 0 ? race_standings::format_lap(t.lap) : std::string("none")) +
+					". Best race: " + (races.empty() ? std::string("none (no race to its end)") : races) + ".";
+				menu_item row{ direction + ", " + weather + ", " + what.substr(b + 1), help, [value] { return value; }, {} };
+				row.sub = true;
+				page.items.push_back(std::move(row));
+			}
+		}
+		if (page.items.empty()) {
+			menu_item none{ "No time yet. Set Game > Cars to Time trial, then race.", "", {}, {} };
+			none.info = true;
+			page.items.push_back(std::move(none));
+		}
+		page.items.push_back(ctx->back_item());
+		return page;
+	}
 	void time_trial_frame()
 	{
 		auto state = std::dynamic_pointer_cast<gameplay_state>(ctx->machine.game_state());
@@ -1049,6 +1132,7 @@ private:
 				(m.read8(0x502296) == 1 ? "rain" : "dry") + "|" + car;
 			if (key != trial_key) {
 				trial_key = key;
+				set_ghost(m, read_ghost(key));
 				const auto lap = trial_records.find("lap " + key);
 				const auto race = trial_records.find("race " + std::to_string(race_laps) + " " + key);
 				trial_saved.lap = lap != trial_records.end() ? lap->second : -1;
@@ -1074,6 +1158,58 @@ private:
 			changed = true;
 		}
 		if (changed) write_trial_records();
+		if (ghost_lap lap; take_new_ghost(m, lap)) write_ghost(trial_key, lap);
+	}
+	// The ghost of the time trial (part 2): <data folder>/ghosts/<key>.ghost, one file for each key of time_trial.txt. A line
+	// "VR GHOST 1", a line with the key, a line with the lap time and the count of poses, then the poses: the 16-bit words of
+	// GHOST_WORDS, low byte first. A file that does not fit gives no ghost.
+	std::string ghost_file(const std::string &key) const
+	{
+		std::string name;
+		for (const char c : key) name += std::isalnum(uint8_t(c)) || c == '-' ? c : '_';
+		return (std::filesystem::path(ctx->data_dir) / "ghosts" / (name + ".ghost")).string();
+	}
+	ghost_lap read_ghost(const std::string &key) const
+	{
+		ghost_lap lap;
+		FILE *f = fopen(ghost_file(key).c_str(), "rb");
+		if (!f) return lap;
+		char line[512];
+		int frames = 0;
+		size_t count = 0;
+		const bool header = fgets(line, sizeof line, f) && !strcmp(line, "VR GHOST 1\n") && fgets(line, sizeof line, f) &&
+			std::string(line) == key + "\n" && fgets(line, sizeof line, f) && sscanf(line, "%d %zu", &frames, &count) == 2 &&
+			frames > 0 && count > 0 && count < 100000;
+		std::vector<uint8_t> bytes(header ? count * GHOST_WORDS.size() * 2 : 0);
+		if (header && fread(bytes.data(), 1, bytes.size(), f) == bytes.size()) {
+			lap.frames = frames;
+			lap.poses.resize(count);
+			for (size_t i = 0; i < count; i++)
+				for (size_t w = 0; w < GHOST_WORDS.size(); w++) {
+					const size_t at = (i * GHOST_WORDS.size() + w) * 2;
+					lap.poses[i][w] = uint16_t(bytes[at] | bytes[at + 1] << 8);
+				}
+			fprintf(stderr, "time trial: the ghost of %s, a lap of %d frames\n", key.c_str(), frames);
+		} else fprintf(stderr, "time trial: %s does not fit, no ghost\n", ghost_file(key).c_str());
+		fclose(f);
+		return lap;
+	}
+	void write_ghost(const std::string &key, const ghost_lap &lap) const
+	{
+		const std::string path = ghost_file(key), temporary = path + ".new";
+		std::error_code ec;
+		std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+		FILE *f = fopen(temporary.c_str(), "wb");
+		if (!f) { fprintf(stderr, "time trial: cannot write %s\n", temporary.c_str()); return; }
+		fprintf(f, "VR GHOST 1\n%s\n%d %zu\n", key.c_str(), lap.frames, lap.poses.size());
+		std::vector<uint8_t> bytes;
+		bytes.reserve(lap.poses.size() * GHOST_WORDS.size() * 2);
+		for (const ghost_pose &pose : lap.poses)
+			for (const uint16_t word : pose) { bytes.push_back(uint8_t(word)); bytes.push_back(uint8_t(word >> 8)); }
+		const bool ok = fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size() && fclose(f) == 0;
+		if (ok) std::filesystem::rename(temporary, path, ec);
+		if (!ok || ec) fprintf(stderr, "time trial: cannot write %s\n", path.c_str());
+		else fprintf(stderr, "time trial: the ghost of the lap of %d frames is in %s\n", lap.frames, path.c_str());
 	}
 
 	// On each frame: the end of the player's own race gives the cup its result.
