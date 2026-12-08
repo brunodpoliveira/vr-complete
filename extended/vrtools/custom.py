@@ -360,39 +360,45 @@ def fork_lines(track: Track, model_forks: list, ground: np.ndarray, line: np.nda
     raw = [(f.name, read_line(track, f.name)) for f in files] + [(f"the object {k + 1} of the model", pts) for k, pts in enumerate(model_forks)]
     if len(raw) > FORKS_MOST:
         raise CustomError(f"{track.folder}: the track has {len(raw)} forks, and {FORKS_MOST} is the most")
-    index, n, out = _TriIndex(ground), len(line), []
-    for name, pts in raw:
-        where = f"{track.folder}, {name}"
-        if not pts or len(pts) < 2:
-            raise CustomError(f"{where}: a fork has 2 points or more")
-        f = _resample_open(np.array(pts, dtype=float), coursekit.LINE_STEP)
-        if len(f) > 2 * FORK_SMOOTH:                     # the mean of FORK_SMOOTH points, with the two ends kept
-            k = FORK_SMOOTH // 2
-            middle = np.stack([np.convolve(f[:, j], np.ones(FORK_SMOOTH) / FORK_SMOOTH, mode="valid") for j in (0, 1)], 1)
-            f = np.vstack([f[:k], middle, f[-k:]])
-        length = float(np.hypot(*np.diff(f, axis=0).T).sum())
-        if length < FORK_LEAST:
-            raise CustomError(f"{where}: the fork is {length:.0f} metres long, and {FORK_LEAST:.0f} is the least")
-        ends = []
-        for q in (f[0], f[-1]):
-            d = np.hypot(line[:, 0] - q[0], line[:, 1] - q[1])
-            i = int(np.argmin(d))
-            if d[i] > FORK_END_NEAR:
-                raise CustomError(f"{where}: an end of the fork is {d[i]:.0f} metres from the line of the course, and "
-                                  f"{FORK_END_NEAR:.0f} is the most. Start and end the fork on the road of the course")
-            ends.append(i)
-        a, b = ends
-        if (b - a) % n > n // 2:                         # the points go against the race direction
-            f, a, b = f[::-1].copy(), b, a
-        if a >= b:
-            raise CustomError(f"{where}: the fork goes across the start line. Put the whole fork between the start line and the "
-                              "next lap")
-        off = sum(1 for x, z in f if not index.at(float(x), float(z)))
-        if off:
-            raise CustomError(f"{where}: {off} points of the fork are not over the ground. Each point of a fork must be over a "
-                              "face with a road material")
-        out.append((f, a, b))
-    return out
+    index = _TriIndex(ground)
+    return [fork_line(pts, index, line, f"{track.folder}, {name}") for name, pts in raw]
+
+
+def fork_line(pts, index, line: np.ndarray, where: str) -> tuple[np.ndarray, int, int]:
+    """One fork (`fork_lines`) from its points `pts` (x, z) in either direction: (its line LINE_STEP apart from the split to
+    the join, the point of `line` at the split, the point of `line` at the join). `index`: a `_TriIndex` of the ground.
+    `where` names the fork in a CustomError. vr-complete (his report of 2026-12-08): the 32X courses use it too
+    (`deluxe32x.course_source`)."""
+    n = len(line)
+    if pts is None or len(pts) < 2:
+        raise CustomError(f"{where}: a fork has 2 points or more")
+    f = _resample_open(np.array(pts, dtype=float), coursekit.LINE_STEP)
+    if len(f) > 2 * FORK_SMOOTH:                         # the mean of FORK_SMOOTH points, with the two ends kept
+        k = FORK_SMOOTH // 2
+        middle = np.stack([np.convolve(f[:, j], np.ones(FORK_SMOOTH) / FORK_SMOOTH, mode="valid") for j in (0, 1)], 1)
+        f = np.vstack([f[:k], middle, f[-k:]])
+    length = float(np.hypot(*np.diff(f, axis=0).T).sum())
+    if length < FORK_LEAST:
+        raise CustomError(f"{where}: the fork is {length:.0f} metres long, and {FORK_LEAST:.0f} is the least")
+    ends = []
+    for q in (f[0], f[-1]):
+        d = np.hypot(line[:, 0] - q[0], line[:, 1] - q[1])
+        i = int(np.argmin(d))
+        if d[i] > FORK_END_NEAR:
+            raise CustomError(f"{where}: an end of the fork is {d[i]:.0f} metres from the line of the course, and "
+                              f"{FORK_END_NEAR:.0f} is the most. Start and end the fork on the road of the course")
+        ends.append(i)
+    a, b = ends
+    if (b - a) % n > n // 2:                             # the points go against the race direction
+        f, a, b = f[::-1].copy(), b, a
+    if a >= b:
+        raise CustomError(f"{where}: the fork goes across the start line. Put the whole fork between the start line and the "
+                          "next lap")
+    off = sum(1 for x, z in f if not index.at(float(x), float(z)))
+    if off:
+        raise CustomError(f"{where}: {off} points of the fork are not over the ground. Each point of a fork must be over a "
+                          "face with a road material")
+    return f, a, b
 
 
 def fork_road(ground: np.ndarray, tarmac: np.ndarray, line: np.ndarray, forks: list) -> np.ndarray:

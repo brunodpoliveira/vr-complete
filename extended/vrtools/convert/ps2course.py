@@ -42,6 +42,7 @@ GATE_REACH = 20.0                   # a gate this near the centreline counts as 
 FORK_KIND = 0x40                    # vr-complete (report 24): the road of a fork of a custom track (`custom.fork_road`): not a
                                     # kind of the PS2 disc. The road of the course is scanned without it, and each fork with it
 FORK_SPACING = 6.0                  # the sections of a fork are this far apart along its line
+FORK_OPEN_NEAR = 30.0               # `open_to_road` on a 32X course: the sections this near a fork's line
 FORK_ON = 1.0                       # a section of a fork is kept when its band reaches this near the line of the fork or nearer
 
 
@@ -358,12 +359,14 @@ def divider_ends(walls: Walls, secs: list[Section], step: float = 0.5) -> None:
 
 
 def centred_on(s: Section, p) -> Section:
-    """The section `s` measured from the point `p` on its own lateral (the same band, the same walls): its centre is `p`."""
+    """The section `s` measured from the point `p` on its own lateral (the same band, the same walls): its centre is `p`.
+    The walls are distances (both > 0), not lateral offsets: the left wall's distance changes by -off (his report of
+    2026-12-08: with +off, a wall stood up to 8 units inside the drawn tarmac on the left of Highland's top U-turn)."""
     r = (s.dirn[1], -s.dirn[0])
     off = (s.centre[0] - p[0]) * r[0] + (s.centre[1] - p[1]) * r[1]
     return replace(s, centre=(float(p[0]), float(p[1])), left=s.left + off, right=s.right + off,
                    ground_left=s.ground_left + off, ground_right=s.ground_right + off,
-                   wall_left=None if s.wall_left is None else s.wall_left + off,
+                   wall_left=None if s.wall_left is None else s.wall_left - off,
                    wall_right=None if s.wall_right is None else s.wall_right + off,
                    kerb_left=s.kerb_left + off, kerb_right=s.kerb_right + off,
                    divider=None if s.divider is None else (s.divider[0] + off, s.divider[1] + off))
@@ -818,11 +821,17 @@ def pit_lane(course: Ps2Course, frame: Frame, ground: Ground, secs: list[Section
     return PitLane([tuple(map(float, p)) for p in line], quads, entry, (bx, float(y if y is not None else href), bz, int(heading)))
 
 
-def open_to_road(secs: list[Section]) -> None:
+def open_to_road(secs: list[Section], near: list | None = None) -> None:
     """vr-complete (report 24): on a course with a fork, the drawn ground beside a band can end at another road (the road of
     the course, or of a fork) and not at a wall. A wall farther than that end is not the edge of this ground: `collision`
     put its wall strip at the end of the verge, over the other road. So such a wall is not a wall of the section. A ground
-    end at the cap (MAX_GROUND) keeps its wall, as on each course."""
+    end at the cap (MAX_GROUND) keeps its wall, as on each course.
+    `near` (a 32X course, his report of 2026-12-08): only the sections within FORK_OPEN_NEAR of a point of one of these lines
+    (x, z), the lines of the forks. Elsewhere a ground end can be the end of the scan (SCAN_REACH from the racing line, not
+    from the band's middle): at Highland's top U-turn the wall went away there, and a car could leave the collision."""
+    if near is not None:
+        pts = np.concatenate([np.asarray(f, float) for f in near]) if len(near) else np.zeros((0, 2))
+        secs = [sec for sec in secs if len(pts) and float(np.min(np.hypot(pts[:, 0] - sec.centre[0], pts[:, 1] - sec.centre[1]))) <= FORK_OPEN_NEAR]
     for sec in secs:
         if sec.wall_left is not None and sec.wall_left > -sec.ground_left + 1.0 and -sec.ground_left < -sec.left + MAX_GROUND - 0.5:
             sec.wall_left = None
@@ -1606,8 +1615,9 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
     if has_fork:                              # vr-complete (report 24): the road of the course stops at the road of a fork, and
         ground = ground.view(ROAD_KINDS, GROUND_KINDS)      # its verge stops at each road
     lap, secs = build_lap(ground, walls, frame.pts(course.paths["NORMAL"])[:, [0, 2]], steady=getattr(course, "steady_middle", False))
-    if has_fork:
-        open_to_road(secs)
+    if has_fork:                              # (a 32X course: only near its forks, `open_to_road`)
+        steady = getattr(course, "steady_middle", False)
+        open_to_road(secs, [frame.pts(course.paths[k])[:, [0, 2]] for k in course.paths if k.startswith("FORK")] if steady else None)
     pts = centreline(lap)
     lane = pit_lane(course, frame, ground, secs, pts) if pit else None
     fork = fork_pieces(course, frame, ground.view(ROAD_KINDS + (FORK_KIND,), GROUND_KINDS), walls, secs, pts) if has_fork else None

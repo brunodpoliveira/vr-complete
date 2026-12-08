@@ -400,6 +400,40 @@ def racing_line(data: bytes, name: str) -> list[tuple[int, int, int]]:
 
 
 LANE_NEAR = 60.0      # (arcade units, about metres) a left-out lane whose each polygon is this near the racing line joins the ground
+# The splits of a course (his report of 2026-12-08): where the road goes on both sides of an island, the sections of the
+# flagged branch (flag 2 of a polygon, with a main section for each), first and last. The builder makes one road band along
+# the racing line, and the branch that the line does not take was a verge. That branch is a fork now, as the forks of a
+# custom track (report 24): the player can drive both branches on road. On Highland: the island after the river bend
+# (sections 211 to 216 beside the main sections 95 to 100: the line takes the main sections) and the island and the
+# divider before the bridge (217 to 225 beside 108 to 116: the line takes the flagged sections). The pit lane and the other
+# route of the fork of Sand Park are not splits.
+SPLIT_SECTIONS = {"HIGHLAND": ((211, 216), (217, 225))}
+
+
+def _split_branches(name: str, centres: list, owner: list, used: set, line, index) -> list:
+    """For each split of the course `name` (SPLIT_SECTIONS): (the fork (`custom.fork_line`: line, split point, join point),
+    the sections of the branch that the racing line does not take). That branch is the flagged sections or their main
+    sections, the one with fewer sections under the line (`used`). The line of the fork is the centres of its sections in
+    the order of their main sections, from the point of `line` at the main section before the branch to the point at the
+    main section after it. `index`: a `_TriIndex` of the ground."""
+    import numpy as np
+    from vrtools import custom
+    out = []
+    for first, last in SPLIT_SECTIONS.get(name, ()):
+        flagged = sorted(range(first, last + 1), key=lambda k: owner[k])
+        mains = [owner[k] for k in flagged]
+        if any(owner[k] == k for k in flagged) or mains != list(range(min(mains), max(mains) + 1)):
+            raise DeluxeError(f"{name}: the sections {first} to {last} are not one branch beside the main route")
+        branch = flagged if len(used & set(flagged)) < len(used & set(mains)) else mains
+        ends = [np.array(centres[m]) / LOGIC_UNITS for m in (min(mains) - 1, max(mains) + 1)]
+        ends = [line[int(np.argmin(np.hypot(line[:, 0] - e[0], line[:, 1] - e[1])))] for e in ends]
+        pts = [ends[0]] + [np.array(centres[k]) / LOGIC_UNITS for k in branch] + [ends[1]]
+        try:
+            fork = custom.fork_line(np.array(pts), index, line, f"{name}, the split of sections {first} to {last}")
+        except custom.CustomError as e:
+            raise DeluxeError(str(e)) from None
+        out.append((fork, frozenset(branch)))
+    return out
 
 
 def _near_lanes(left_out: list, fine) -> list:
@@ -439,7 +473,8 @@ def course_source(data: bytes, name: str):
     What the cars see is the game's own road data (docs/ROADMAP.md, M13 step 6): the ground is the road polygons of the
     main route with their heights and surface types, a wall stands at each edge of that ground, the line is the racing
     line of the game from the start and finish line, and the two checkpoints are the two split lines of the game. The
-    pit lanes and the other route of a fork are not a part of the ground: the arcade game has one road. What the player
+    pit lanes and the other route of a fork are not a part of the ground: the arcade game has one road. The other branch
+    of a split around an island (SPLIT_SECTIONS) is a fork of the course, as a fork of a custom track. What the player
     sees is the ground models, as before."""
     import numpy as np
     from vrtools import coursekit
@@ -483,15 +518,26 @@ def course_source(data: bytes, name: str):
     all_tris, _, all_sections = triangles(every)
     all_index = _TriIndex(all_tris)
     used = {int(all_sections[i]) for x, z in fine for i, _ in all_index.at(float(x), float(z))}
-    polygons = [p for p in every if not p.flags & 6 or p.section in used]
-    lane = _near_lanes([p for p in every if p.flags & 6 and p.section not in used], fine)
+    # The other branch of a split (SPLIT_SECTIONS) is a part of the ground, with its road as road: it is a fork.
+    split = {k for first, last in SPLIT_SECTIONS.get(name, ()) for k in range(first, last + 1)}
+    polygons = [p for p in every if not p.flags & 6 or p.section in used or p.section in split]
+    lane = _near_lanes([p for p in every if p.flags & 6 and p.section not in used and p.section not in split], fine)
     # The road of such a lane is a verge (it slows the car, as grass does), not road: as road it joined the road band of
     # the builder, and the lines of the other drivers spread over the grass to it (Highland: 1,500 frames of fast turns,
     # not 107). With no lane road in the ground, a wall stood where the grass meets it, and a car that slid over the grass
     # crashed there (report D6, his drive of 2026-12-01). Now the grass and the lane are one ground with no wall between.
     lane_road = {id(p) for p in lane if p.surface in SURFACE_ROAD}
     polygons += lane
-    ground, tarmac, _ = triangles(polygons, lane_road)
+    ground, tarmac, sections = triangles(polygons, lane_road)
+    # The road of a fork: the road of the branch that the line does not take, nearer to the line of the fork than to the
+    # racing line (the road where the two branches meet stays the road of the course).
+    split_branches = _split_branches(name, centres, owner, used, line, _TriIndex(ground))
+    forks = [fork for fork, _ in split_branches]
+    fork_ground = np.zeros(len(ground), dtype=bool)
+    middle = ground[:, :, [0, 2]].mean(1)
+    for (f, a, b), branch in split_branches:
+        near = lambda pts: np.min(np.hypot(middle[:, None, 0] - pts[None, :, 0], middle[:, None, 1] - pts[None, :, 1]), axis=1)
+        fork_ground |= tarmac & np.isin(sections, list(branch)) & (near(f) < near(line[a:b + 1]))
     # The checkpoints: the two split lines of the game. A split line of the other route of a fork is not on the line.
     splits = [sorted({p.section for p in polygons if p.timing == t and owner[p.section] == p.section}) for t in (TIMING_SPLIT_ONE, TIMING_SPLIT_TWO)]
     if not all(splits):
@@ -500,9 +546,11 @@ def course_source(data: bytes, name: str):
     try:
         course = coursekit.make_course(name, tris, entries, palette(data, pal), ground, tarmac, line,
                                        [np.array(centres[k]) / LOGIC_UNITS for k in gate_sections],
-                                       start_height=start_grid(data, name)[0][1] / LOGIC_HEIGHTS)
+                                       start_height=start_grid(data, name)[0][1] / LOGIC_HEIGHTS,
+                                       forks=[f for f, _, _ in forks], fork_ground=fork_ground)
     except coursekit.CourseError as e:
         raise DeluxeError(str(e)) from None
     course.steady_middle = True          # (convert.ps2course.build_lap: the line of the builder is the racing line of the game)
-    course.deluxe_report = {**course.source_report, "road_polygons": len(polygons), "sections": len(main), "split_sections": gate_sections}
+    course.deluxe_report = {**course.source_report, "road_polygons": len(polygons), "sections": len(main), "split_sections": gate_sections,
+                            "forks": [(len(f), a, b) for f, a, b in forks], "fork_road_triangles": int(fork_ground.sum())}
     return course

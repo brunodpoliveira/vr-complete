@@ -35,6 +35,15 @@ loop 2^32 times, and its writes went over the battery RAM (the pointer 40DF20 of
 patch puts `br` to the `dbr` (FEA664) in the place of the `dec.w`: the loop runs count - 2 times, as before for 3 cars and
 more, and 0 times for 2 cars. The count routine now takes 2 to MAX_CARS. A count of 1 is not possible: about 28 loops use
 the count less one with `dbr` (docs/STUDY-MORE-CARS.md).
+
+Step 6 (the time trial, his report of 2026-12-08: the pass sound plays again and again): after the rank sort, the game plays
+the pass sound when the player's car and a neighbour change places (FEA691 to FEA6AD). It keeps the car ahead (+198) and
+the car behind (+19C) of the player before the sort, and it plays the sound with the voice of the car behind when that car
+is now the car ahead. In a race of 2 cars, the parked car is both, so the sound played on each rank sort (20 times in 40
+frames on Highland). The first test at FEA691 (`cmp.w R14, 19C[R19]; bne FEA699`) is the arcade's, and it has no effect:
+its branch goes to the next instruction. The patch puts a test there that leaves the sound out when the car ahead and the
+car behind are the same car before the sort (`cmp.w R14, R15; be FEA6B3`). With 3 cars or more they are never the same car,
+so such a race does not change.
 """
 from __future__ import annotations
 
@@ -77,6 +86,8 @@ PLACE_SITE, PLACE_SITE_BYTES = 0xFC237E, bytes.fromhex("0d2a332301" "bc2af291ed5
 BIG_PLACES = 19                         # FC2346 draws the places 1 to 19 only (its digit tables): from place 20 it draws none
 SORT_SITE, SORT_SITE_BYTES = 0xFEA646, bytes.fromhex("2d20f2d26a51ff" "d560")   # mov.w 501118[PC], R0; dec.w R0
 SORT_LOOP = 0xFEA664                    # the `dbr R0` of the loop that links the cars between the first and the last
+PASS_SITE, PASS_SITE_BYTES = 0xFEA691, bytes.fromhex("bc0e339c01" "750300")   # cmp.w R14, 19C[R19]; bne FEA699 (no effect)
+PASS_SKIP = 0xFEA6B3                    # after the pass sound (the `bne` at FEA69E goes there too)
 MIN_CARS = 2                            # the time trial: the player's car and a parked car (step 5)
 
 
@@ -275,6 +286,8 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
             raise PatchError(f"the driver bit site at {at:#x} is not the arcade's code")
     if out.boot[SORT_SITE - V60_BOOT:SORT_SITE - V60_BOOT + len(SORT_SITE_BYTES)] != SORT_SITE_BYTES:
         raise PatchError(f"the rank sort's site at {SORT_SITE:#x} is not the arcade's code")
+    if out.boot[PASS_SITE - V60_BOOT:PASS_SITE - V60_BOOT + len(PASS_SITE_BYTES)] != PASS_SITE_BYTES:
+        raise PatchError(f"the pass sound's test at {PASS_SITE:#x} is not the arcade's code")
     sounds = out.boot[SOUND_TABLE - V60_BOOT:SOUND_TABLE - V60_BOOT + 2 * ARCADE_CARS]
     at_of, image = {}, b""
     for name, make in (("count", count_routine), ("record", record_routine), ("start", start_routine), ("driver", driver_routine),
@@ -301,6 +314,8 @@ def install_more_cars(rs: RomSet) -> tuple[RomSet, str]:
         patch_span(out, site, bytes.fromhex("1b60c0f2") + struct.pack("<i", at_of["sounds"] - site), 8)
     dec_at = SORT_SITE + 7
     patch_span(out, dec_at, bytes([0x6A, SORT_LOOP - dec_at]), 2)   # br SORT_LOOP in the place of dec.w R0
+    be_at = PASS_SITE + 3                                               # (step 6) cmp.w R14, R15; be PASS_SKIP
+    patch_span(out, PASS_SITE, bytes.fromhex("bc4e6f") + bytes([0x64, PASS_SKIP - be_at]), len(PASS_SITE_BYTES))
     return out, (f"more cars: room for {MAX_CARS} cars from {CARS_RAM:#x}, the {ENTRIES - FIRST_CAR - ARCADE_CARS} objects "
                  f"after them at {MOVED_TO:#x}, {len(table)} objects (table at {BLOCK:#x}); the count of a race of one cabinet from "
                  f"{COUNT_CELL:#x}, {MIN_CARS} to {MAX_CARS}; cars 16 to 39 take the records of cars 1 to 15, in blocks ahead of the "
