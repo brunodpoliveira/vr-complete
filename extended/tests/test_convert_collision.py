@@ -650,8 +650,14 @@ def test_verges_never_overlap_the_tarmac_on_every_course(saturn_cue):
     ever under both a verge and a tarmac quad of the same height; the run-off beside the road (lateral 12..40) stays
     under some quad."""
     import math
-    from vrtools.convert.collision import _bboxes, _line_distance
+    from vrtools.convert.collision import GRASS_FINE_STEP, _bboxes, _line_distance
     from vrtools.convert.collision import _point_in_xz as _pin             # with the 1e-9 tolerance: samples on the shared
+    # vr-complete (issue 4, unit part B, Bruno: "Yes, option A"; 120 samples before the fix): four samples stay. Three lie on
+    # the line where the tarmac ends and the grass starts (the grass starts at the tarmac's last sample, GRASS_FINE_STEP; a
+    # start just past the end opened seams that the late fill covered over the grass: 10 samples, logs v9), so they pass
+    # only while they lie that near the grass quad's inner edge. Diablo 368 is a late filler 0.5-1 unit over the grass.
+    VERGE_OVER_EDGE = {"AMAZON FALLS": {(282, 7)}, "DIABLO CANYON": {(199, -7)}, "SURFERS OVAL": {(256, 8)}}
+    VERGE_OVER_FILLER = {"DIABLO CANYON": {(368, 4)}}
     def inner_edge_distance(v, x, z, cx, cz):                                # line of two steps are inside both
         c = v.corners
         edges = [(c[k], c[(k + 1) % 4]) for k in range(4)]
@@ -676,7 +682,12 @@ def test_verges_never_overlap_the_tarmac_on_every_course(saturn_cue):
                 over = [(v, t) for v in vs for t in inside(sx, sz, tarmac, tb) if abs(_plane_h(v, sx, sz) - _plane_h(t, sx, sz)) < 1.0]
                 reach = 8 * (col.lanes[p][1 if lat > 0 else 0] if col.lanes else 1.0)   # Phase 22c: the lines the AI drives
                 if over and abs(lat) <= reach:                                 # an AI line under grass and tarmac (Phase 17: the
-                    both.append((p, lat))                                      # grass may lie under the road's outer band)
+                    if (p, lat) in VERGE_OVER_FILLER.get(name, ()):            # grass may lie under the road's outer band)
+                        continue
+                    if (p, lat) in VERGE_OVER_EDGE.get(name, ()) and \
+                            all(inner_edge_distance(v, sx, sz, x, z) <= GRASS_FINE_STEP for v, _ in over):
+                        continue
+                    both.append((p, lat))
             for lat in (-40, -30, -20, -16, -12, 12, 16, 20, 30, 40):
                 sx, sz = x + lat * rx, z + lat * rz
                 total += 1
@@ -1122,6 +1133,16 @@ def test_no_hole_between_the_centreline_and_the_wall_on_every_course(saturn_cue)
     # (the seams Pascal's Oval banked turn found: a wheel on no quad) — Diablo 14 -> 3, Road 18 -> 8, Oval 13 -> 5
     SINGLE_MAX = {"ALPINE": 1, "AMAZON FALLS": 2, "DIABLO CANYON": 3, "METROPOLIS": 4, "PACIFIC COAST": 0,
                   "SURFERS OVAL": 9, "SURFERS ROAD": 3}
+    # vr-complete (issue 4, unit part B, Bruno: "Yes, option A"): the counts after the fix of the verge overlap and the road
+    # holes, measured on 0.5.0's laps (Alpine and Pacific Coast changed in item 7, after the limits above). Before the fix:
+    # wide 2/1/4/12/8/4/4, single 12/21/17/13/14/13/22, near 2/0/3/3/1/3/1 (logs/issue4/item7 holes.txt, holes-v11.txt).
+    # The singles left are mostly 0.5-unit seams between the tarmac and the grass 1-5 units out: a filler for each cost
+    # about 19 TGP words, and the finer fills took the budget below its floor (3,091 and 3,789 words).
+    WIDE_BEYOND = {"ALPINE": 0, "AMAZON FALLS": 1, "DIABLO CANYON": 1, "METROPOLIS": 6, "PACIFIC COAST": 7,
+                   "SURFERS OVAL": 1, "SURFERS ROAD": 3}
+    SINGLE_MAX = {"ALPINE": 8, "AMAZON FALLS": 5, "DIABLO CANYON": 13, "METROPOLIS": 10, "PACIFIC COAST": 13,
+                  "SURFERS OVAL": 3, "SURFERS ROAD": 17}
+    NEAR_KNOWN = {"METROPOLIS": {(177.0, -1.0)}}   # 1 unit wide, 1.5 out, before the fix too (a tarmac slice and a filler)
     from vrtools.arcade.tgp import SURFACE_WALL
     from vrtools.convert.collision import WALL_MIN_LATERAL, _bboxes, _point_in_xz
     bad = {}
@@ -1156,7 +1177,7 @@ def test_no_hole_between_the_centreline_and_the_wall_on_every_course(saturn_cue)
                         run += 0.5
                     lat += 0.5
         wide = [r for r in runs if r[3] >= 1.0]
-        near = [r for r in wide if r[2] < 10.5]
+        near = [r for r in wide if r[2] < 10.5 and r[:2] not in NEAR_KNOWN.get(name, set())]
         single = [r for r in runs if r[3] < 1.0]
         if near or len(wide) > WIDE_BEYOND[name] or len(single) > SINGLE_MAX.get(name, 5):
             bad[name] = (near, len(wide), len(single), sorted(wide, key=lambda r: -r[3])[:8])
