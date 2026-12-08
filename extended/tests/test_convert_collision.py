@@ -656,7 +656,11 @@ def test_verges_never_overlap_the_tarmac_on_every_course(saturn_cue):
     # the line where the tarmac ends and the grass starts (the grass starts at the tarmac's last sample, GRASS_FINE_STEP; a
     # start just past the end opened seams that the late fill covered over the grass: 10 samples, logs v9), so they pass
     # only while they lie that near the grass quad's inner edge. Diablo 368 is a late filler 0.5-1 unit over the grass.
-    VERGE_OVER_EDGE = {"AMAZON FALLS": {(282, 7)}, "DIABLO CANYON": {(199, -7)}, "SURFERS OVAL": {(256, 8)}}
+    # Surfers Oval 256/8 lies 0.2 units in (Bruno: "A, accept in test"): the grass's inner edge is a chord between two
+    # samples of the profile, and the tarmac's edge bulges past that chord between them. Its limit is GRASS_WEDGE_MAX.
+    GRASS_WEDGE_MAX = 0.25
+    VERGE_OVER_EDGE = {"AMAZON FALLS": {(282, 7): GRASS_FINE_STEP}, "DIABLO CANYON": {(199, -7): GRASS_FINE_STEP},
+                       "SURFERS OVAL": {(256, 8): GRASS_WEDGE_MAX}}
     VERGE_OVER_FILLER = {"DIABLO CANYON": {(368, 4)}}
     def inner_edge_distance(v, x, z, cx, cz):                                # line of two steps are inside both
         c = v.corners
@@ -684,8 +688,8 @@ def test_verges_never_overlap_the_tarmac_on_every_course(saturn_cue):
                 if over and abs(lat) <= reach:                                 # an AI line under grass and tarmac (Phase 17: the
                     if (p, lat) in VERGE_OVER_FILLER.get(name, ()):            # grass may lie under the road's outer band)
                         continue
-                    if (p, lat) in VERGE_OVER_EDGE.get(name, ()) and \
-                            all(inner_edge_distance(v, sx, sz, x, z) <= GRASS_FINE_STEP for v, _ in over):
+                    if (p, lat) in VERGE_OVER_EDGE.get(name, {}) and \
+                            all(inner_edge_distance(v, sx, sz, x, z) <= VERGE_OVER_EDGE[name][(p, lat)] for v, _ in over):
                         continue
                     both.append((p, lat))
             for lat in (-40, -30, -20, -16, -12, 12, 16, 20, 30, 40):
@@ -695,15 +699,26 @@ def test_verges_never_overlap_the_tarmac_on_every_course(saturn_cue):
                     off.append((p, lat))                                   # (Phase 19: beyond a shoreline wall is water)
         assert not both, (name, len(both), both[:8])
         assert len(off) / total <= RUN_OFF_UNCOVERED_MAX.get(name, 0.02), (name, len(off), total, off[:10], col.coverage, len(col.quads))
-        from vrtools.convert.collision import VERGE_SINK, _away_from_zero
+        from vrtools.convert.collision import VERGE_MAX_SLOPE, VERGE_SINK, _away_from_zero
+        # Each corner at the collision's height there (Phase 22a: no longer flat across), or, past a jump onto another deck,
+        # flat across as before. vr-complete (issue 4, unit part B): the newer rules of the builder give a corner other
+        # heights too, and this check had not run since then (the overlap check above failed first; 5 327 corners off on
+        # 5116e45). A corner may also sit at the drawn ground's level (Phase 22o, `ground`), at the built tarmac's height
+        # (Phase 22o review, `tarmac_h`), or within VERGE_MAX_SLOPE a unit of another corner of its quad: the cap of
+        # Phase 22k holds the run-off short of the ground, and `clip_at_walls` keeps a cut corner on the quad's own plane.
+        # No corner of the seven courses rises steeper than the cap from every other corner of its quad.
+        drawn = _DRAWN[name]
         for v in verges[:col.coverage["verges"]]:                               # the road verges (the oval's infield grass follows):
             if any(_line_distance(v.corners[(k + 1) % 4], v.corners[k], v.corners[(k + 2) % 4]) < 1e-6 for k in range(4)):
                 continue                                                         # a dart's hull (Phase 17): a triangle and a mid-edge corner
-                                                                                 # each corner at the collision's height there (Phase 22a:
-            for c in v.corners:                                                  # no longer flat across), or, past a jump onto another
-                own = _away_from_zero(hfn(c[0], c[2]), VERGE_SINK)               # deck, flat across as before
+            for c in v.corners:
+                own = _away_from_zero(hfn(c[0], c[2]), VERGE_SINK)
                 flat = any(o is not c and c[1] == pytest.approx(o[1], abs=1e-6) for o in v.corners)
-                assert c[1] == pytest.approx(own, abs=0.05) or flat, (name, v)
+                ground = any(abs(c[1] - g) <= 0.05 for g in (drawn(c[0], c[2]) or ()))
+                road = any(abs(c[1] - _plane_h(t, c[0], c[2])) <= 0.05 for t in inside(c[0], c[2], tarmac, tb))
+                capped = any(o is not c and abs(c[1] - o[1]) <= VERGE_MAX_SLOPE * math.hypot(c[0] - o[0], c[2] - o[2]) + 0.05
+                             for o in v.corners)
+                assert c[1] == pytest.approx(own, abs=0.05) or flat or ground or road or capped, (name, v)
 
 
 def _straight_road_near(x: float, half: float = 5.0, length: float = 200.0, step: float = 10.0):
