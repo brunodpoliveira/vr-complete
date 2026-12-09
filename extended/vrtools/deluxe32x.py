@@ -261,7 +261,7 @@ def cockpit(data: bytes, name: str) -> list[WorldQuad] | None:
 # - the start: the middle of the longest straight that goes along z, heading +z. The ROM's own start places are not read
 #   yet, so this is a guess;
 # - the scenery: the same faces, with a small atlas that has one pixel for each palette entry;
-# - the sky: a plain blue that gets lighter to the horizon (the 32X sky is not read yet).
+# - the sky: plane B of the Mega Drive VDP, read by `deluxe32x_sky` (docs/STUDY-32X-SKY.md), with its dither blended.
 # - the checkpoints: two gates at one third and at two thirds of the lap (the ROM's own are not read yet).
 # ---- The road data of the game logic (docs/ROADMAP.md, M13 step 6) ----
 # The 68000 program has its own ground for the cars, apart from the models that the SH2 processors draw: for each course a
@@ -551,6 +551,8 @@ def course_source(data: bytes, name: str):
     except coursekit.CourseError as e:
         raise DeluxeError(str(e)) from None
     course.steady_middle = True          # (convert.ps2course.build_lap: the line of the builder is the racing line of the game)
+    from vrtools import deluxe32x_sky
+    course.deluxe_sky = deluxe32x_sky.undither(deluxe32x_sky.plane(data, version(data), name))   # (convert.ps2course.panorama)
     course.deluxe_report = {**course.source_report, "road_polygons": len(polygons), "sections": len(main), "split_sections": gate_sections,
                             "forks": [(len(f), a, b) for f, a, b in forks], "fork_road_triangles": int(fork_ground.sum())}
     return course

@@ -34,7 +34,7 @@ from vrtools.arcade import shape
 from vrtools.arcade.romset import V60_PROGRAM, RomSet
 from vrtools.arcade.spawn import SPAWN_LIST_BYTES, decode_spawn_list, encode_spawn_list, replace_entities
 from vrtools.arcade.title import install_title
-from vrtools.convert.backdrop import CODE_LIMIT, TOP_CODE, convert_panorama, png, saturn_rgb
+from vrtools.convert.backdrop import CODE_LIMIT, TOP_CODE, TOP_FADE, convert_panorama, png, saturn_rgb
 from vrtools.convert.backdrop import picture as band_picture
 from vrtools.convert.collision import saturn_collision
 from vrtools.convert.geometry import OUTSIDE_MAP_MAX, ConvertError, convert_tiles, placed
@@ -282,17 +282,18 @@ def column_offset_for(sat: SaturnCourse, min_coverage: float, align: bool = Fals
     return (offset + 4) // 8 * 8 if align else offset
 
 
-def backdrop_for(rs: RomSet, bank: int, sat_pano: SaturnPanorama, column_offset: int) -> tuple[ArcadePanorama, dict]:
+def backdrop_for(rs: RomSet, bank: int, sat_pano: SaturnPanorama, column_offset: int, top_fade: int = TOP_FADE) -> tuple[ArcadePanorama, dict]:
     """The course's converted backdrop (codes 0x3000-0x3fff, 32 palettes: the whole backdrop range is the course's)."""
-    p, rep = convert_panorama(sat_pano, BACKDROP_TOP_ROW, column_offset, BACKDROP_FILL_CODE, v_scale=BACKDROP_V_SCALE)
+    p, rep = convert_panorama(sat_pano, BACKDROP_TOP_ROW, column_offset, BACKDROP_FILL_CODE, v_scale=BACKDROP_V_SCALE,
+                              top_fade=top_fade)
     rep.update(code_limit=CODE_LIMIT, column_offset=column_offset, map_sha1=hashlib.sha1(p.map.tobytes()).hexdigest())
     return p, rep
 
 
-def backdrop_picture(rgb, column_offset: int):
+def backdrop_picture(rgb, column_offset: int, top_fade: int = TOP_FADE):
     """vr-complete (report 20): the course's band as one picture (`convert.backdrop.picture`) with `backdrop_for`'s placement.
     `rgb`: the Saturn-shaped panorama, (256 · k, 1280 · k, 3) floats 0..31."""
-    return band_picture(rgb, BACKDROP_TOP_ROW, column_offset, v_scale=BACKDROP_V_SCALE)
+    return band_picture(rgb, BACKDROP_TOP_ROW, column_offset, v_scale=BACKDROP_V_SCALE, top_fade=top_fade)
 
 
 BACKDROP_FOLDER = "backdrops"

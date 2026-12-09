@@ -68,15 +68,18 @@ def _resample(rgb: np.ndarray, top_row: float, column_offset: int, rows: int, v_
     return top * (1 - fy) + bottom * fy
 
 
-def _top_fade(target: np.ndarray, top_colour: np.ndarray) -> np.ndarray:
+def _top_fade(target: np.ndarray, top_colour: np.ndarray, fade: int = TOP_FADE) -> np.ndarray:
     """Phase 25: layer 3 above the band is one flat colour, so a sky that is not flat at the picture's top (clouds) met it on
-    a hard line. The band's first tile row is that colour and the picture fades in under it (smoothstep)."""
-    t = np.clip((np.arange(len(target)) - 7.5) / TOP_FADE, 0.0, 1.0)
+    a hard line. The band's first tile row is that colour and the picture fades in under it (smoothstep). vr-complete
+    (docs/STUDY-32X-SKY.md): `fade` 0 keeps only the first tile row (a 32X sky has its land up to its top rows, and its top
+    row is already the flat colour)."""
+    t = np.clip((np.arange(len(target)) - 7.5) / max(fade, 1e-6), 0.0, 1.0)
     t = (t * t * (3 - 2 * t))[:, None, None]
     return target + (top_colour - target) * (1 - t)
 
 
-def picture(rgb: np.ndarray, top_row: float, column_offset: int, rows: int = BAND_ROWS, v_scale: float = SCALE) -> np.ndarray:
+def picture(rgb: np.ndarray, top_row: float, column_offset: int, rows: int = BAND_ROWS, v_scale: float = SCALE,
+            top_fade: int = TOP_FADE) -> np.ndarray:
     """vr-complete (report 20): the band as one picture, before the tiles and the palettes: uint8 (rows · 8, 2048, 3), the arcade
     panorama's own pixels (column 0 at the left). `rgb`: a Saturn-shaped panorama (256 · k rows, 1280 · k columns, 0..31
     floats) at any whole k. The samples are `convert_panorama`'s (`_resample`, the same top fade), so the picture lies
@@ -91,7 +94,7 @@ def picture(rgb: np.ndarray, top_row: float, column_offset: int, rows: int = BAN
     top = rgb[y0][:, x0] * (1 - fx) + rgb[y0][:, x1] * fx
     bottom = rgb[y1][:, x0] * (1 - fx) + rgb[y1][:, x1] * fx
     target = top * (1 - fy) + bottom * fy
-    target = _top_fade(target, np.round(np.clip(target[0].mean(0), 0, 31)))
+    target = _top_fade(target, np.round(np.clip(target[0].mean(0), 0, 31)), top_fade)
     return np.clip(np.round(target * 255 / 31), 0, 255).astype(np.uint8)
 
 
@@ -124,14 +127,14 @@ def _word(c: np.ndarray) -> int:
 
 
 def convert_panorama(sat: SaturnPanorama, top_row: float, column_offset: int, fill_code: int, rows: int = BAND_ROWS,
-                     code_limit: int = CODE_LIMIT, v_scale: float = SCALE) -> tuple[ArcadePanorama, dict]:
+                     code_limit: int = CODE_LIMIT, v_scale: float = SCALE, top_fade: int = TOP_FADE) -> tuple[ArcadePanorama, dict]:
     target = _resample(saturn_rgb(sat), top_row, column_offset, rows, v_scale)                      # (H, 2048, 3), 0..31
     n_pal = (code_limit - TOP_CODE) // TILES_PER_PALETTE
     f_pal, f_local = (fill_code >> 7) - FIRST_PALETTE, fill_code & (TILES_PER_PALETTE - 1)
     if not (0 <= f_pal < n_pal) or fill_code == TOP_CODE:
         raise ValueError(f"fill code {fill_code:#x} is outside the {n_pal} palettes below {code_limit:#x}")
     top_colour, bottom_colour = target[0].mean(0), target[-1].mean(0)
-    target = _top_fade(target, top_colour)
+    target = _top_fade(target, top_colour, top_fade)
     tiles = target.reshape(rows, 8, ARCADE_WIDTH // 8, 8, 3).transpose(0, 2, 1, 3, 4).reshape(-1, 64, 3)  # row-major tiles
     n = len(tiles)
 

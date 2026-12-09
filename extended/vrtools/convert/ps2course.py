@@ -1529,10 +1529,19 @@ def _axis(src: int, dst: int, wrap: bool) -> np.ndarray:
     return m
 
 
+def top_fade(course: Ps2Course) -> int:
+    """vr-complete (docs/STUDY-32X-SKY.md): the top fade of the band (`convert.backdrop._top_fade`): none for a 32X sky."""
+    from vrtools.convert.backdrop import TOP_FADE
+    return 0 if getattr(course, "deluxe_sky", None) is not None else TOP_FADE
+
+
 def panorama_rgb(course: Ps2Course, k: int = 2) -> np.ndarray:
     """vr-complete (report 20): `panorama`'s picture before its 256 colours, smooth and k times as large: (256 · k, 1280 · k, 3)
     floats 0..31 (the sky resized by area and by blends, not by the nearest pixel), for the band picture
-    (`tencourse.backdrop_picture`)."""
+    (`tencourse.backdrop_picture`). A 32X course gives its own sky (`deluxe32x_sky.saturn_shaped`)."""
+    if getattr(course, "deluxe_sky", None) is not None:
+        from vrtools import deluxe32x_sky
+        return deluxe32x_sky.saturn_shaped(course.deluxe_sky, k)
     sky = np.concatenate([course.skies["sky0a"].rgb(), course.skies["sky0b"].rgb()], axis=1).astype(float)
     below = (np.concatenate([course.skies["sea0"].rgb()] * 2, axis=1).astype(float) if "sea0" in course.skies
              else np.repeat(sky[-1:], 64, axis=0))
@@ -1546,7 +1555,10 @@ def panorama_rgb(course: Ps2Course, k: int = 2) -> np.ndarray:
 def panorama(course: Ps2Course):
     """The sky's two halves side by side as a Saturn-shaped panorama (1280 × 256, 256 RGB555 colours) for `convert_panorama`:
     the sky in rows 0..103 (the Saturn's horizon near row 100), below it the sea picture where the course has one, else the
-    sky's last row. The halves' mapping onto a turn is assumed (recon §6.5)."""
+    sky's last row. The halves' mapping onto a turn is assumed (recon §6.5). A 32X course gives its own sky."""
+    if getattr(course, "deluxe_sky", None) is not None:
+        from vrtools import deluxe32x_sky
+        return deluxe32x_sky.saturn_panorama(deluxe32x_sky.saturn_shaped(course.deluxe_sky, 1))
     from vrtools.convert.backdrop import _kmeans, _nearest
     from vrtools.saturn.backdrop import SaturnPanorama
     sky = np.concatenate([course.skies["sky0a"].rgb(), course.skies["sky0b"].rgb()], axis=1).astype(float)

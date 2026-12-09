@@ -325,12 +325,13 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     rtables = with_tunnel_flags(rtables, tunnel) if plan.reverse else None
     out, cell_map = T.install_collision(rs, col, plan.tgp_slot, cell_offsets=conv.cells)
     heading = (heading_word(cl[1][0] - cl[0][0], cl[1][1] - cl[0][1]) >> 16) * 4
+    fade = PC.top_fade(course)                           # vr-complete (docs/STUDY-32X-SKY.md): 0 for a 32X sky
     pano, brep = cached_step("ps2-backdrop", PS2_MODULES, rs, (course, plan.bank, heading),
-                             lambda: T.backdrop_for(rs, plan.bank, PC.panorama(course), heading // 32 - 8))
+                             lambda: T.backdrop_for(rs, plan.bank, PC.panorama(course), heading // 32 - 8, top_fade=fade))
     out, image = T.place_blob(out, plan.bank, lambda b: T.encode_panorama(pano, b)[0])
     blob, gfx_dir = T.encode_panorama(pano, image)
     brep["bytes"] = len(blob)
-    backdrop_pic = T.backdrop_picture(PC.panorama_rgb(course), brep["column_offset"])      # vr-complete (report 20)
+    backdrop_pic = T.backdrop_picture(PC.panorama_rgb(course), brep["column_offset"], top_fade=fade)  # vr-complete (report 20)
     out, base = T.place_blob(out, plan.bank, lambda b: T.build_course_blob(out, host, tables, cell_map, col.surface, b, gfx_dir),
                              avoid=avoid)
     T.write_tile_table(out, tile_table)
