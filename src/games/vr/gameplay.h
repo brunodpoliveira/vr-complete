@@ -62,6 +62,7 @@ struct gameplay_state : game::gameplay_state
 	int ghost_laps_seen = 0;
 	size_t ghost_index = 0;
 	bool ghost_on = false;
+	bool ghost_shown = true;   // the menu's Ghost car row (GitHub issue 5). Off: the program still records and keeps the ghost
 	uint32_t clock_held = 0;     // with no time limit: the clock value that the race started with
 	// Report 12.1: the race started with no pit stop for the player (a course with no pit entry), so its tyres do not wear
 	bool no_tyre_wear = false;
@@ -132,6 +133,7 @@ void set_time_trial(model1 &machine, bool on);
 void set_ghost(model1 &machine, ghost_lap lap);
 bool take_new_ghost(model1 &machine, ghost_lap &lap);
 bool time_trial_ghost(model1 &machine, uint32_t record);   // the car record shows the ghost on this frame
+void set_ghost_shown(model1 &machine, bool shown);         // the menu's Ghost car row (gameplay_state::ghost_shown)
 inline constexpr int TIME_TRIAL_CARS = 2;   // the player's car and the parked car (morecars.py, step 5)
 inline constexpr float TIME_TRIAL_PARK = 50000.0f;   // x and z of the parked car: off the course map and far from each car
 void set_player_model_rivals(model1 &machine, bool enabled);

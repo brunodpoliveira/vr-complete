@@ -206,7 +206,17 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		m.reset();
 		rec::reset_fallbacks();
 	}
-	tyre_log = getenv("VR_LOG_TYRES") ? std::max(1, atoi(getenv("VR_LOG_TYRES"))) : 0;
+	// VR_TEST_CAR_COLOR=N (GitHub issue 5): the standalone car colour of the machine settings, 1 to 7, as the menu's colour row
+	// sets it. The ghost of a time trial with the F-1 must have this colour too.
+	if (const char *e = getenv("VR_TEST_CAR_COLOR")) {
+		for (int frame = 0; frame < 900; frame++) m.run_frame();
+		game::vr::set_machine_setting(m, game::vr::machine_setting::car_color, atoi(e));
+		if (game::vr::machine_setting_value(m, game::vr::machine_setting::car_color) != atoi(e)) { fprintf(stderr, "cannot set the car colour\n"); return false; }
+		rec::attach(m.cpu(), "vr-course-choice-test");
+		m.reset();
+		rec::reset_fallbacks();
+	}
+	tyre_log =getenv("VR_LOG_TYRES") ? std::max(1, atoi(getenv("VR_LOG_TYRES"))) : 0;
 	tyre_granted = -1;
 	tyre_worn_frames = 0;
 	tyre_highest = 0;

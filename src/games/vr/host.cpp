@@ -321,9 +321,12 @@ public:
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
 		if (const auto it = settings.find("other_cars"); it != settings.end()) rival_cars = it->second == "mixed" ? 1 : it->second == "yours" ? 2 : 0;
 		if (const auto it = settings.find("cars_in_race"); it != settings.end()) {   // (docs/STUDY-MORE-CARS.md, step 2)
-			time_trial = it->second == "time_trial";
-			if (!time_trial) car_count = std::clamp(atoi(it->second.c_str()), ARCADE_CARS, MOST_CARS);
+			// (before GitHub issue 5 the time trial was the value "time_trial" of this setting: it still turns it on)
+			if (it->second == "time_trial") time_trial = true;
+			else car_count = std::clamp(atoi(it->second.c_str()), ARCADE_CARS, MOST_CARS);
 		}
+		if (const auto it = settings.find("time_trial"); it != settings.end()) time_trial = it->second == "on";
+		if (const auto it = settings.find("ghost_car"); it != settings.end()) ghost_car = it->second != "off";
 		if (const auto it = settings.find("transmission"); it != settings.end()) manual_gears = it->second == "manual";
 		if (const auto it = settings.find("race_clock"); it != settings.end())
 			race_clock = it->second == "arcade" ? 1 : it->second == "off" ? 2 : 0;
@@ -431,8 +434,9 @@ public:
 		if (autostart) fprintf(f, "course_autostart = 1\n");
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
 		if (rival_cars) fprintf(f, "other_cars = %s\n", rival_cars == 1 ? "mixed" : "yours");
-		if (time_trial) fprintf(f, "cars_in_race = time_trial\n");
-		else if (car_count != ARCADE_CARS) fprintf(f, "cars_in_race = %d\n", car_count);
+		if (time_trial) fprintf(f, "time_trial = on\n");
+		if (!ghost_car) fprintf(f, "ghost_car = off\n");
+		if (car_count != ARCADE_CARS) fprintf(f, "cars_in_race = %d\n", car_count);
 		if (manual_gears) fprintf(f, "transmission = manual\n");
 		if (race_clock) fprintf(f, "race_clock = %s\n", race_clock == 1 ? "arcade" : "off");
 		if (race_laps != 5) fprintf(f, "race_laps = %d\n", race_laps);
@@ -563,6 +567,36 @@ private:
 		}
 		std::vector<menu_item> items;
 		if (cabinet && !ctx->link_player && !all_courses().empty()) {
+			// The time trial and its ghost at the top of the page (GitHub issue 5: as a value of the Cars row it was hard to find).
+			if (has_room_for_cars(ctx->machine)) {
+				items.push_back({ "Time trial",
+					"On: you race alone, with no time limit. A line under TIME shows your best lap on this course, and after each "
+					"lap the lap time and the gap to your best lap. The program keeps the best laps for each course, direction, "
+					"weather and car in time_trial.txt in the data folder. Game > Best times shows them. A cup races with the "
+					"other cars.",
+					[this] { return std::string(time_trial ? "On" : "Off"); },
+					[this](int) {
+						if (cup_race_next()) {
+							if (ctx->toast) ctx->toast("A championship runs: it races with the other cars to its end.");
+							return;
+						}
+						time_trial = !time_trial;
+						ctx->settings_changed();
+						if (in_race() && ctx->toast) ctx->toast(time_trial ? "The time trial starts at the next race." : "The time trial stops at the next race.");
+					} });
+				menu_item ghost{ "Ghost car",
+					"On: in a time trial, a ghost car drives your best flying lap (lap 2 or a later lap) with you, from the start "
+					"of each lap. It has your car and your paint, and it does not touch your car. The program keeps it in the "
+					"ghosts folder in the data folder, also when this row is Off.",
+					[this] { return std::string(ghost_car ? "On" : "Off"); },
+					[this](int) {
+						ghost_car = !ghost_car;
+						if (ctx) set_ghost_shown(ctx->machine, ghost_car);
+						ctx->settings_changed();
+					} };
+				ghost.sub = true;
+				items.push_back(std::move(ghost));
+			}
 			menu_item course{ "Course",
 				"The course of your next race, from every course set you added. The game selects it for you on its course screen. Ask: you choose there with the wheel.",
 				[this] {
@@ -624,29 +658,27 @@ private:
 						apply_car(true);
 						ctx->settings_changed();
 					} });
-			if (has_room_for_cars(ctx->machine))
-				items.push_back({ "Cars",
+			if (has_room_for_cars(ctx->machine)) {
+				menu_item count{ "Cars",
 					"How many cars race, with yours: 16 as in the arcade game, up to 40. A linked race always has 16 cars. "
 					"A cup keeps the count that it started with. A first version: the cars after the 16th do not have correct "
-					"models, lines and start places yet. Time trial: you race alone, with no time limit. A line under TIME "
-					"shows your best lap on this course, and after each lap the lap time and the gap to your best lap. The "
-					"program keeps the best laps for each course, direction, weather and car in time_trial.txt in the data "
-					"folder. A ghost car drives your best lap with you. It does not touch your car. The program keeps it in "
-					"the ghosts folder in the data folder. Game > Best times shows the best laps. A cup races with the "
-					"other cars.",
-					[this] { return time_trial ? std::string("Time trial") : std::to_string(car_count); },
+					"models, lines and start places yet. With Time trial On you race alone.",
+					[this] { return std::to_string(car_count); },
 					[this](int d) {
 						// (as the car: a cup keeps the count that it started with)
 						if (cup_race_next()) {
 							if (ctx->toast) ctx->toast("A championship runs: the count of cars stays the same to its end.");
 							return;
 						}
-						if (time_trial) { if (d > 0) time_trial = false; }
-						else if (d < 0 && car_count == ARCADE_CARS) time_trial = true;
-						else car_count = std::clamp(car_count + (d < 0 ? -4 : 4), ARCADE_CARS, MOST_CARS);
+						car_count = std::clamp(car_count + (d < 0 ? -4 : 4), ARCADE_CARS, MOST_CARS);
 						ctx->settings_changed();
 						if (in_race() && ctx->toast) ctx->toast("The count of cars changes at the next race.");
-					} });
+					} };
+				count.below = [this]() -> std::string {
+					return time_trial && !cup_race_next() ? "Time trial is On: you race alone." : "";
+				};
+				items.push_back(std::move(count));
+			}
 			if (has_room_for_cars(ctx->machine))
 				items.push_back({ "Best times", "Your best times of the time trial in this course set: for each course, direction, "
 					"weather and car, the best lap and the best race for each count of laps.",
@@ -1152,11 +1184,13 @@ private:
 	int race_clock = 0;                     // 0 for the car, 1 the arcade's, 2 no time limit (gameplay_state::race_clock)
 	int race_laps = 5;
 	int car_count = ARCADE_CARS;     // the menu's Cars row (docs/STUDY-MORE-CARS.md, step 2): the cars of a race of one cabinet
-	// The value "Time trial" of the Cars row (docs/ROADMAP.md, "A time trial"): the player races alone (gameplay_state::time_trial).
+	// The menu's Time trial row (docs/ROADMAP.md, "A time trial"; a value of the Cars row before GitHub issue 5): the player
+	// races alone (gameplay_state::time_trial).
 	// The best times are in <data folder>/time_trial.txt, a line for each: "lap <key> = <frames>" or "race <laps> <key> =
 	// <frames>", with the frames of the game's clock (64 a second). The key is the set, the course, the direction, the weather
 	// and the car, with '|' between them.
 	bool time_trial = false;
+	bool ghost_car = true;           // the menu's Ghost car row (GitHub issue 5): the ghost of the time trial is shown
 	std::map<std::string, int> trial_records;
 	bool trial_records_read = false;
 	std::string trial_key;          // the key of the time trial race now (empty: none)
@@ -1399,7 +1433,7 @@ private:
 			}
 		}
 		if (page.items.empty()) {
-			menu_item none{ "No time yet. Set Game > Cars to Time trial, then race.", "", {}, {} };
+			menu_item none{ "No time yet. Set Game > Time trial to On, then race.", "", {}, {} };
 			none.info = true;
 			page.items.push_back(std::move(none));
 		}
@@ -1509,6 +1543,7 @@ private:
 		if (ctx) set_race_rules(ctx->machine, race_clock, race_laps);
 		if (ctx) set_car_count(ctx->machine, race_drivers());   // (a cup races the count that it started with)
 		if (ctx) set_time_trial(ctx->machine, time_trial && !cup_race_next() && has_room_for_cars(ctx->machine));
+		if (ctx) set_ghost_shown(ctx->machine, ghost_car);
 		if (ctx) time_trial_frame();
 		// RELODY level 2 (docs/STUDY-RELODY2.md): the C++ opponent driver. Only the settings file turns it on for now. On each
 		// frame, because the call compares the bytes of the program again (another pack).

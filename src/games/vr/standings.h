@@ -91,6 +91,7 @@ public:
 	};
 	trial_times trial_best, trial_now;
 	int trial_laps() const { return m_trial_laps; }       // the laps of this race to their end
+	int trial_last_lap() const { return m_trial_last; }   // the time of the last lap to its end (-1: none yet)
 	const std::string &trial_text() const { return m_trial_text; }   // the line on the screen now (empty: none)
 	static std::string format_lap(int frames);              // "0'25.31": hundredths of a second
 	static std::string format_lap_gap(int frames);          // "+0.71", "-0.21"
@@ -161,7 +162,7 @@ private:
 	// The time trial: the line in the row of the battle line, the lap of the player's car at the last frame, the race frame
 	// where the lap started, and the lap time on the screen with the frames that it stays.
 	battle_line m_trial_line;
-	int m_trial_lap = -1, m_trial_start = 0, m_trial_laps = 0, m_trial_hold = 0;
+	int m_trial_lap = -1, m_trial_start = 0, m_trial_laps = 0, m_trial_hold = 0, m_trial_last = -1;
 	std::string m_trial_text, m_trial_shown;
 	bool m_trial_green = false;
 	void trial_frame(model1 &machine);

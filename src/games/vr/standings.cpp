@@ -314,6 +314,7 @@ void race_standings::trial_frame(model1 &machine)
 		m_trial_start = m_frames;
 		m_trial_lap = lap;
 		m_trial_laps++;
+		m_trial_last = frames;
 		const int best = trial_now.lap >= 0 && (trial_best.lap < 0 || trial_now.lap < trial_best.lap) ? trial_now.lap : trial_best.lap;
 		m_trial_green = best < 0 || frames < best;
 		if (m_trial_green) trial_now.lap = frames;
@@ -337,6 +338,7 @@ void race_standings::start(model1 &machine)
 {
 	m_trial_lap = -1;
 	m_trial_start = m_trial_laps = m_trial_hold = 0;
+	m_trial_last = -1;
 	m_trial_text.clear();
 	m_trial_green = false;
 	trial_now = {};

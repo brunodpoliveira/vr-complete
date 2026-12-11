@@ -929,20 +929,26 @@ static void set_cockpit_cells(model1 &machine, const gameplay_state &state)
 // slipstream are "not near" for it (copro_result), so it never touches the player's car.
 constexpr uint32_t GHOST_NEAR_TEST = 0xfeb5db;            // FEB56D: `in.w [R23], R0`, bit 31: the car in R22 is near the player
 constexpr uint32_t GHOST_SLIPSTREAM_DISTANCE = 0xfecf8b;  // FECF60: `in.w [R23], R0`, the distance to the car in R19
+constexpr std::array<uint32_t, 5> GHOST_MODEL_FIELDS{ 0x18, 0xa2, 0xa8, 0xac, 0xb0 };   // (the fields of rival_table's loop)
 constexpr size_t GHOST_CELL_WORD = 11;                     // (GHOST_WORDS: +34)
 static_assert(GHOST_WORDS[GHOST_CELL_WORD] == 0x34);
 
-// On each frame end of a time trial: record the player's pose, take a new best lap as the ghost, and set the second car for
-// the next frame. best_before: the best lap of this race before the standings counted this frame.
-void ghost_frame(model1 &machine, gameplay_state &state, int best_before)
+// On each frame end of a time trial: record the player's pose, take a new best flying lap as the ghost, and set the second
+// car for the next frame.
+void ghost_frame(model1 &machine, gameplay_state &state)
 {
 	const uint8_t phase = machine.work_ram()[0x1138];
 	if (state.time_trial_race && phase == 0x14) {
 		const int laps = state.standings.trial_laps();
 		if (laps != state.ghost_laps_seen) {   // (the player crossed the line on this frame)
 			state.ghost_laps_seen = laps;
-			const int now = state.standings.trial_now.lap;
-			if (now > 0 && now != best_before && !state.ghost_recording.empty()) {
+			// Only a flying lap (lap 2 or a later lap) becomes the ghost. Lap 1 starts on the grid, behind the line and from a
+			// stop: as the ghost of lap 2 it started behind the player (GitHub issue 5). Lap 1 still counts as a best lap.
+			// The ghost is the fastest flying lap, so a ghost of lap 1 from before this rule goes at the first flying lap
+			// that is faster.
+			const int now = state.standings.trial_last_lap();
+			if (laps >= 2 && now > 0 && (state.ghost.poses.empty() || state.ghost.frames < 0 || now < state.ghost.frames) &&
+				!state.ghost_recording.empty()) {
 				state.ghost = ghost_lap{ now, state.ghost_recording };
 				state.ghost_new = state.ghost;
 				fprintf(stderr, "time trial: the ghost is now the lap of %d frames (%zu poses)\n", now, state.ghost.poses.size());
@@ -963,7 +969,8 @@ void ghost_frame(model1 &machine, gameplay_state &state, int best_before)
 		state.ghost_index = 0;
 	}
 	static const bool no_ghost = getenv("VR_TEST_NO_GHOST") != nullptr;   // (a test: the old parked car with a ghost lap)
-	state.ghost_on = state.time_trial_race && phase == 0x14 && !no_ghost && state.ghost_index < state.ghost.poses.size();
+	state.ghost_on = state.time_trial_race && phase == 0x14 && !no_ghost && state.ghost_shown &&
+		state.ghost_index < state.ghost.poses.size();
 	if (!state.time_trial_race) return;
 	// The second car. With no ghost on this frame it is off, far from the course (its mark leaves the course map, and no
 	// car can touch it), and its road point is the lowest, so the rank sort puts it last. As the ghost it is on, so that the
@@ -972,6 +979,16 @@ void ghost_frame(model1 &machine, gameplay_state &state, int best_before)
 	// (read_value). A test of 2026-12-08 on Big Forest: the place stays "1ST/ 1" with the ghost ahead.
 	const uint32_t second = car_record(1);
 	const uint32_t first = machine.read32(second);
+	// The ghost has the player's car and paint (GitHub issue 5: it looked like a random car). A car of the pack's directory:
+	// its model for another driver (rival_table) with its own paint (video_effects, rival_livery_scheme). The arcade F-1:
+	// the five model pointers of the player's record, the rows of the player's colour, as for a linked player's car.
+	if (rival_table(machine, state, 1) == 0 && state.car <= 0) {
+		const uint32_t player = machine.read32(0x501320);
+		if (car_record_index(player) >= 0 && player != second)
+			for (const uint32_t field : GHOST_MODEL_FIELDS)
+				if (machine.read32(second + field) != machine.read32(player + field))
+					machine.write32(second + field, machine.read32(player + field));
+	}
 	if (state.ghost_on) {
 		if (!(first >> 31)) machine.write32(second, first | 0x80000000u);
 		const ghost_pose &pose = state.ghost.poses[state.ghost_index];
@@ -1131,9 +1148,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			if (count) fprintf(stderr, "VR cars: the game races %u cars\n", count);
 			state->race_car_count = count;
 		}
-		const int trial_best_before = state->standings.trial_now.lap;
 		state->standings.frame(machine);   // (report 7: the list in place of the lap time box, before the screen is drawn)
-		ghost_frame(machine, *state, trial_best_before);
+		ghost_frame(machine, *state);
 		state->cup.frame(machine);         // (report 2.4: the cup table on the RESULT screen)
 		if (state->attract_rank_pending) {
 			state->attract_rank_pending = false;
@@ -1587,10 +1603,14 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		// Its wheels and its shadow follow the same rule.)
 		const bool car_phase = phase == 0x12 || phase == 0x14 || (phase >= 0x15 && phase <= 0x1e);
 		if (!state->standalone_car_color || !car_phase || machine.read8(0x40dc8c)) return effect;
-		if (owner != machine.read32(0x501320)) {
+		// The ghost of a time trial with the arcade F-1 has the player's model pointers (ghost_frame): it also takes the
+		// player's colour below (GitHub issue 5).
+		const bool f1_ghost = state->time_trial_race && state->car <= 0 && owner == car_record(1);
+		if (owner != machine.read32(0x501320) && !f1_ghost) {
 			// Another driver's car from the directory has its wheels in its own model: the
 			// arcade's wheel objects for the other cars are not drawn for it.
-			const uint32_t rival = state->rival_cars && car_record_index(owner) >= 0
+			// (the ghost of a time trial: the player's car for another driver, with any Other cars value; ghost_frame)
+			const uint32_t rival = (state->rival_cars || state->time_trial_race) && car_record_index(owner) >= 0
 				? rival_table(machine, *state, uint32_t(car_record_index(owner))) : 0;
 			if (rival) {
 				// Its shadow has the car's outline (issue 4, item 1), with the shadow's own colour. A pack with no outline: no shadow.
@@ -1608,7 +1628,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 					for (int scheme = 0; scheme < RIVAL_LIVERIES; scheme++) state->rival_liveries.push_back(rival_livery(palette, scheme));
 				}
 				const uint32_t own = machine.read32(0x501320);
-				const int scheme = rival_livery_scheme(car_record_index(owner), car_record_index(own));
+				// (in a time trial the only other car is the ghost: it keeps the paint of the player's car, GitHub issue 5)
+				const int scheme = state->time_trial_race ? 0 : rival_livery_scheme(car_record_index(owner), car_record_index(own));
 				if (scheme > 0) {
 					const std::array<uint16_t, 1024> *pens = &state->rival_liveries[size_t(scheme)];
 					effect.material = [pens](uint16_t material) {
@@ -1952,6 +1973,11 @@ void set_ghost(model1 &machine, ghost_lap lap)
 	const auto state = std::static_pointer_cast<gameplay_state>(machine.game_state());
 	state->ghost = std::move(lap);
 	state->ghost_on = false;
+}
+
+void set_ghost_shown(model1 &machine, bool shown)
+{
+	std::static_pointer_cast<gameplay_state>(machine.game_state())->ghost_shown = shown;
 }
 
 bool time_trial_ghost(model1 &machine, uint32_t record)
