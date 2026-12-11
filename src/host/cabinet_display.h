@@ -32,10 +32,9 @@ inline SDL_Texture *create_cabinet_texture(SDL_Renderer *renderer, int width, in
 }
 
 // After SDL_RenderPresent. A window with nothing on show (hidden, as in a test run, minimized or occluded) gets no
-// swapchain picture, so SDL's GPU renderer sends each frame to the GPU and does not wait for one. A GPU slower than
-// the game (Mesa's software Vulkan, lavapipe) then has more and more frames in its queue, each with the upload
-// buffers of its pictures. Lavapipe keeps the most memory it ever used: a hidden 3-race cup grew to 6 GB. Wait for the
-// GPU to finish here, as the swapchain makes the program wait when the window is on show.
+// swapchain image, so SDL's GPU renderer submits each frame and never waits for one. A GPU slower than the game
+// (Mesa's software Vulkan, lavapipe) then queues more and more frames, each with the upload buffers of its textures,
+// and lavapipe keeps the most memory it ever used. Wait for the GPU here, as the swapchain makes a visible window wait.
 inline void wait_for_gpu_when_unseen(SDL_Renderer *renderer, SDL_Window *window)
 {
 	if (!(SDL_GetWindowFlags(window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED))) return;

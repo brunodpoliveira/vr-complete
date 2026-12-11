@@ -169,7 +169,7 @@ constexpr game::matrix_writer animated_scenery_writer(uint32_t caller)
 // R19 still holds the last car checked for a collision, not the palm being drawn. Car records
 // lie at 400D00 on, 0x280 apart; non-RAM owners are the still world (the track, R19 pointing in ROM; the SEGA logo too, which is drawn
 // without the camera: blend_by_records tells it by its place). The camera it drew with is at 501B00. No scenery split for the shadow fix.
-// The arcade's own skies have no hi-res pictures; a course pack's backdrops do (report 20 of docs/ROADMAP.md: the pack's
+// The arcade's own skies have hi-res pictures (.skies, upstream); a course pack's backdrops have their own (report 20 of docs/ROADMAP.md: the pack's
 // pictures, src/host/backgrounds.h, pack_backdrops). The game streams the panorama into tile map 2 from row 6, as Virtua
 // Fighter does (extended/docs/spike/2026-11-phase18b-backdrop-recon.md, section 2).
 const video_traits VIDEO{ .smooth_frames = true,
@@ -179,8 +179,9 @@ const video_traits VIDEO{ .smooth_frames = true,
 	.tile_span_clear = true,
 	// the screen-space SEGA logo, also in close-up car views; the needle of the rev counter (a face 0.30 in front of the
 	// camera). His report of 2026-12-04: the needle went in and out. The roof of a closed car's cockpit goes past the
-	// camera, so its nearest corner is nearer than the needle, and the roof drew over it on some frames.
-	.foreground_objects = { 0x1031c7, 0x103194 },
+	// camera, so its nearest corner is nearer than the needle, and the roof drew over it on some frames. 100EDE: the
+	// rotating GAME OVER lettering (upstream).
+	.foreground_objects = { 0x1031c7, 0x103194, 0x100ede },
 	.right_edge_objects = { 0x1031c7 },
 	.edge_views = { { -232, 134, -1 }, { 149, 12, 1 } },   // position pointer; circuit map and its cars
 	.edge_viewports = { { 405, 59, 1 } },   // Live Monitor's commentator window
@@ -189,13 +190,17 @@ const video_traits VIDEO{ .smooth_frames = true,
 	// and a note does not pull SPEED and GEAR into the middle
 	.hud_tile_groups = { { 0x1180, 0x11bc }, { 0x001e, 0x007f } },   // (1E and 1F: the arrows)
 	.wide_tile_slides = { { 0x07, 1, 480 }, { 0x1c, 1, 480 } },   // linked-play notice and results
+	// FFE498 streams these ROMO bank records into tile map 2 from 704300.
+	.skies = { { "beginner", 0x1118029 }, { "advanced", 0x121dd6e }, { "expert", 0x1315e98 } },
+	.sky_replay_only = true,
+	.sky_tile_map = 2, .sky_first_row = 6,
 	// FFE3C6/FFE444 average these whole-pixel scrolls on even video frames; odd frames
 	// use the current pair directly. Keep the half-pixels lost by the tile-register writes.
-	.sky_tile_map = 2, .sky_first_row = 6,
 	.sky_scroll = sky_camera{ 0x501408, 0x50140a, 0x501418, 0x50141a, 0x500501, sky_camera::format::tile_pair, 0x501420 },
 	.records = draw_records{ {
-		// FFB607: the 7 Seas billboard of Acropolis (vr-complete: report 18 of docs/ROADMAP.md, fixed by this upstream line)
-		animated_scenery_writer(0xffab97), animated_scenery_writer(0xffb607), animated_scenery_writer(0xffb72c),
+		// FFB607: the 7 Seas billboard of Acropolis (report 18 of docs/ROADMAP.md, fixed by this upstream line)
+		animated_scenery_writer(0xffab97), animated_scenery_writer(0xffacb3),
+		animated_scenery_writer(0xffb607), animated_scenery_writer(0xffb72c),
 		animated_scenery_writer(0xffb254),
 		animated_scenery_writer(0xffc0a1),
 		animated_scenery_writer(0xffaead),
@@ -206,7 +211,7 @@ const video_traits VIDEO{ .smooth_frames = true,
 		animated_scenery_writer(0xffc235), animated_scenery_writer(0xffc251),
 		animated_scenery_writer(0xffc831), animated_scenery_writer(0xffc8e6),
 		animated_scenery_writer(0xffc9b1), animated_scenery_writer(0xffca7c),
-		animated_scenery_writer(0xffd809), animated_scenery_writer(0xffd85a),
+		animated_scenery_writer(0xffd72b), animated_scenery_writer(0xffd809), animated_scenery_writer(0xffd85a),
 		animated_scenery_writer(0xffd9e8), animated_scenery_writer(0xffda21), animated_scenery_writer(0xffda67),
 		animated_scenery_writer(0xffdb49), animated_scenery_writer(0xffdb9a), animated_scenery_writer(0xffdbd5),
 		animated_scenery_writer(0xffddd4), animated_scenery_writer(0xffddeb),

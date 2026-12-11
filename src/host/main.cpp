@@ -18,6 +18,7 @@
 #include "audio_frame_clock.h"
 #include "background_saver.h"
 #include "input_replay.h"
+#include "race_replay.h"
 #include "free_cam_path.h"
 #include "frame_recorder.h"
 #include "local_link.h"
@@ -325,7 +326,8 @@ static menu_page make_display_menu(display_menu_actions actions)
 			if (colours != "Off") summary += ", " + colours;
 			if (shared->brightness() != "100%" || shared->gamma() != "100%") summary += ", tuned";
 			return summary;
-		}, "Picture shape, frame rate, fullscreen and free camera.");
+		}, shared->has_free_camera ? "Picture shape, frame rate, fullscreen and free camera." :
+			"Picture shape, frame rate and fullscreen.");
 }
 
 // Every message box goes through here: a test run (M1_HIDDEN) never shows one (nor a file picker),
@@ -349,6 +351,40 @@ game_host &the_game()
 game::id host_game() { return the_game().romset().title; }
 
 constexpr double FRAME_HZ = 16000000.0 / (656.0 * 424.0);
+
+bool is_touch_gamepad(SDL_Gamepad *pad, SDL_JoystickID touch_pad)
+{
+	return pad && touch_pad && SDL_GetGamepadID(pad) == touch_pad;
+}
+
+bool race_replay_available(game_host &game)
+{
+	return game.replay() && game.replay()->replay_available();
+}
+
+bool completed_race_replay_available(game_host &game)
+{
+	auto *replay = game.replay();
+	if (!replay || !replay->replay_enabled()) return false;
+	const auto recording = replay->race_recording(true);
+	return recording && !recording->frames.empty();
+}
+
+menu_item quit_item(std::function<void()> action)
+{
+	menu_item item{"Quit", "Save and close the game.", {}, {}, std::move(action)};
+	item.separated = true;
+	return item;
+}
+
+void suppress_game_inputs(model1 &machine)
+{
+	std::fill_n(machine.m_inputs, 3, uint8_t(0xff));
+	const auto &profile = game::get_io_profile(machine.title());
+	for (int channel = 0; channel < 8; ++channel)
+		if (!profile.analog_controls[channel].empty())
+			machine.set_analog_input(channel, profile.analog_neutral[channel]);
+}
 
 // Bits in the I/O board's system input byte (active low); the players' are the game's (its
 // control_profile)
@@ -404,6 +440,12 @@ struct pad_state
 	bool lb_was = false, rb_was = false, right_stick_was = false;
 	gamepad_back_hold back_hold;
 };
+
+static bool back_combo_button(Uint8 button)
+{
+	return button == SDL_GAMEPAD_BUTTON_START || button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER ||
+		button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER || button == SDL_GAMEPAD_BUTTON_RIGHT_STICK;
+}
 
 enum class hotkey { none, menu, scale, aspect, free_cam, restart_race };
 
@@ -462,7 +504,7 @@ void load_script(const char *path)
 	fclose(f);
 	fprintf(stderr, "script: %zu frames, recording %zu-%zu\n", g_plan.size(), g_rec_from, g_rec_to);
 }
-hotkey read_inputs(model1 &m, SDL_Gamepad *pads[2], pad_state ps[2], const player_controls ctl[2], const control_profile &prof, game_host &game_part, input_service_state &service)
+hotkey read_inputs(model1 &m, SDL_Gamepad *pads[2], pad_state ps[2], const player_controls ctl[2], const control_profile &prof, game_host &game_part, input_service_state &service, bool replay_camera_active = false)
 {
 	const auto &BITS = prof.bits;
 	uint8_t in[3] = { 0, 0, 0 };  // pressed bits, inverted at the end
@@ -473,6 +515,9 @@ hotkey read_inputs(model1 &m, SDL_Gamepad *pads[2], pad_state ps[2], const playe
 	hotkey hk = hotkey::none;
 	for (int p = 0; p < 2; p++) {
 		pad_state &st = ps[p];
+		auto press = [&](int a) {
+			if (!replay_camera_active || strcmp(prof.name(a), "camera")) prof.press(in, p, a);
+		};
 		// Start is the cabinet's start button: in Arcade mode it starts only with a credit (coins
 		// come from the Coin binding or the 5 and 6 keys)
 		auto press_start = [&] { st.start_delay = 0; };
@@ -481,7 +526,7 @@ hotkey read_inputs(model1 &m, SDL_Gamepad *pads[2], pad_state ps[2], const playe
 		if (kmenu && !st.key_menu_was) hk = hotkey::menu;
 		st.key_menu_was = kmenu;
 		for (int a = 0; a < C_COUNT; a++)
-			if (key(ctl[p].key[a])) prof.press(in, p, a);
+			if (key(ctl[p].key[a])) press(a);
 		const bool kstart = key(ctl[p].key[C_START]);
 		bool start_held = kstart;
 		if (kstart && !st.key_start_was) press_start();
@@ -495,7 +540,6 @@ hotkey read_inputs(model1 &m, SDL_Gamepad *pads[2], pad_state ps[2], const playe
 		const uint8_t coin_bit = p ? IN0_COIN2 : IN0_COIN1;
 		const uint8_t start_bit = prof.start_bits[p];
 		if (SDL_Gamepad *g = pads[p]) {
-			auto press = [&](int a) { prof.press(in, p, a); };
 			auto btn = [&](SDL_GamepadButton x) { return SDL_GetGamepadButton(g, x); };
 			int lx = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX), ly = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
 			const int dead = 12000;
@@ -586,7 +630,7 @@ hotkey read_inputs(model1 &m, SDL_Gamepad *pads[2], pad_state ps[2], const playe
 		for (auto [addr, v] : fr.pokes) m.nvram()[(addr - 0x400000) & 0xffff] = v;
 		for (auto [addr, v] : fr.work_pokes) m.work_ram()[(addr - 0x500000) % m.work_ram().size()] = v;
 	}
-	if (hk == hotkey::free_cam) m.set_free_cam(!m.free_cam());
+	if (hk == hotkey::free_cam && !replay_camera_active) m.set_free_cam(!m.free_cam());
 	if (m.free_cam()) {
 		in[1] = in[2] = 0;
 		in[0] &= uint8_t(~(IN0_COIN1 | IN0_COIN2 | IN0_START1 | IN0_START2));
@@ -1815,6 +1859,9 @@ struct local_display
 	crt::Colours crt_paint;
 	bool icon_set = false;
 	bool renderer_vulkan = false;
+	// A cabinet set up its compositor on this renderer. Then the textures and GPU handles of that cabinet (and the
+	// glass and CRT textures above) belong to the renderer, so a cabinet that joins the display must keep it.
+	bool compositor_set_up = false;
 	int vsync = 0;
 	std::array<SDL_Texture *, 5> glass{};
 	std::array<int, 5> glass_w{}, glass_h{}, glass_kind{};
@@ -1825,6 +1872,7 @@ struct local_cabinet
 	explicit local_cabinet(model1::regions regions) : machine(std::move(regions)), game(make_game_host()) {}
 	~local_cabinet()
 	{
+		replay_session.reset();
 		if (texture) SDL_DestroyTexture(texture);
 		compose.set_3d_targets(gpu_textures.data(), 0);
 		for (auto *&target : gpu_textures) {
@@ -1841,6 +1889,9 @@ struct local_cabinet
 	model1::gpu_parts parts;
 	rec::context runtime;
 	std::unique_ptr<game_host> game;
+	std::unique_ptr<::replay_session> replay_session;
+	model1 *replay_machine = nullptr;
+	const race_replay::race_player *replay_player = nullptr;
 	settings config;
 	std::unique_ptr<host_context> host;
 	std::string dir, save_dir;
@@ -1855,13 +1906,20 @@ struct local_cabinet
 	input_service_state service;
 	bool settings_dirty = false;
 	bool gpu_enabled = false, gpu_shared = false, compose_enabled = false, composed = false;
+	bool display_guest = false;  // set up on a display that another cabinet set up first
 	bool gpu_crashed = false, gpu_retry_pending = false, gpu_marker_owned = false;
+	bool replay_active = false;
+	size_t replay_audio_cursor = 0;
+	int replay_audio_direction = 1;
+	bool replay_camera_was = false;
+	bool replay_live_was = false, replay_vr_was = false;
+	int replay_target_was = 0;
 #ifdef __ANDROID__
 	bool arcade_picture_pending = false;
 	int next_arcade_frame = 0;
 #endif
 	std::string gpu_notice;
-	uint64_t gpu_failed = 0;
+	uint64_t gpu_failed = 0, replay_gpu_failed = 0;
 };
 
 int run_two_cabinets(model1::regions regions, const std::string &data_dir, const std::string &assets,
@@ -2002,6 +2060,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			c.machine, c.dir, assets, pc_mode, [&c] { c.settings_dirty = true; }, {}, {}, {}});
 		c.host->link_player = p == monitor_slot ? 3 : cabinet_count > 1 ? (p ? 2 : 1) : 0;
 		c.host->standalone_cabinet = cabinet_count == 1 && p != monitor_slot;
+		c.host->race_replay_enabled = c.game->replay() != nullptr;
 		c.game->start(*c.host);
 		if (*c.game->save_sidecar_name()) {
 			c.sidecar_path = c.save_dir + "/" + c.game->save_sidecar_name();
@@ -2269,7 +2328,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		else fprintf(stderr, "two cabinets: cabinet %d vsync %d\n", p + 1, vsync);
 	}
 	auto setup_composition = [&](local_cabinet &c) {
+		c.display_guest = c.display->compositor_set_up;
 		auto check = [&] {
+			// testing: M1_TEST_FAIL_COMPOSE, the compositor of a cabinet that joins a display fails
+			if (c.display_guest && getenv("M1_TEST_FAIL_COMPOSE")) return false;
 			if (getenv("M1_CPU_2D") || !c.compose.init(c.display->renderer)) return false;
 			std::string why;
 			if (c.compose.self_check(why)) return true;
@@ -2279,8 +2341,15 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			return false;
 		};
 		c.compose_enabled = check();
+		if (!c.compose_enabled && c.display_guest) {
+			// Never replace a renderer that another cabinet uses: its resources would go with it.
+			c.compose.release();
+			if (!getenv("M1_CPU_2D"))
+				fprintf(stderr, "two cabinets: the compositor failed on a shared display; the joining cabinet keeps "
+					"its renderer and draws on the CPU\n");
+		}
 #if M1_GPU3D_SDL
-		if (!c.compose_enabled && c.display->renderer_vulkan &&
+		if (!c.compose_enabled && !c.display_guest && c.display->renderer_vulkan &&
 			!getenv("SDL_GPU_DRIVER") && !getenv("M1_CPU_2D")) {
 			c.compose.release();
 			SDL_DestroyRenderer(c.display->renderer);
@@ -2292,7 +2361,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (c.display->renderer) SDL_SetRenderVSync(c.display->renderer, c.display->vsync);
 			c.compose_enabled = c.display->renderer && check();
 		}
-		if (!c.compose_enabled && c.display->renderer && SDL_GetRendererName(c.display->renderer) &&
+		if (!c.compose_enabled && !c.display_guest && c.display->renderer && SDL_GetRendererName(c.display->renderer) &&
 			!strcmp(SDL_GetRendererName(c.display->renderer), "gpu") && !getenv("M1_CPU_2D")) {
 			c.compose.release();
 			SDL_DestroyRenderer(c.display->renderer);
@@ -2312,6 +2381,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		} else if (getenv("M1_CPU_2D"))
 			fprintf(stderr, "two cabinets: pictures drawn on the CPU (M1_CPU_2D)\n");
 		else fprintf(stderr, "two cabinets: pictures drawn on the CPU (renderer can't compose them)\n");
+		if (c.display->renderer) c.display->compositor_set_up = true;
 		return c.display->renderer != nullptr;
 	};
 	for (int p = 0; p < cabinet_count; p++)
@@ -2334,6 +2404,13 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		c.gpu_enabled = false;
 		c.gpu_shared = false;
 		if (!requested) { c.gpu_notice.clear(); return true; }
+		if (c.display_guest && !c.compose_enabled) {
+			// Without the compositor the 3D needs a GPU device of its own, and the GPU renderer crashed in the
+			// driver when that device was destroyed. On a shared display the 3D stays on the CPU.
+			c.gpu_notice.clear();
+			fprintf(stderr, "two cabinets: cabinet %s 3D renderer: CPU (shared display, no compositor)\n", c.dir.c_str());
+			return true;
+		}
 		if (c.gpu_retry_pending) return true;
 		if (!prepare_gpu(c)) return false;
 		if (c.gpu_crashed) return true;
@@ -2628,7 +2705,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		~touch_cleanup() { android_touch_shutdown(); }
 	} touch_guard;
 	bool touch_menu_open = false;
+	bool touch_replay_open = false;
 	std::optional<bool> touch_pc_mode;
+#else
+	constexpr SDL_JoystickID touch_pad_id = 0;
 #endif
 	auto open_local_pads = [&] {
 #ifdef __ANDROID__
@@ -2665,7 +2745,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	uint64_t next_pad_scan = SDL_GetTicks() + 1000;
 	game_menu join_overlay;
 	if (on_demand) {
-		if (!join_overlay.init(cabinets[0]->display->window, cabinets[0]->display->renderer, assets)) {
+		if (!join_overlay.init(cabinets[0]->display->window, cabinets[0]->display->renderer, assets,
+			cabinets[0]->game->replay_wheel_image())) {
 			fprintf(stderr, "two cabinets: could not initialize join overlay from %s\n", assets.c_str());
 			return 1;
 		}
@@ -2833,6 +2914,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		}
 		apply_shared_settings();
 	};
+	auto free_camera_machine = [&](int p) -> model1& {
+		auto &cabinet = *cabinets[p];
+		return cabinet.replay_active && cabinet.replay_machine ? *cabinet.replay_machine : cabinet.machine;
+	};
 	display_frame_trace display_trace;
 	auto set_fullscreen = [&](bool enabled) {
 		display_trace.arm();
@@ -2853,9 +2938,14 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		return true;
 	};
 	auto set_free_camera = [&](bool enabled) {
-		for (int p = 0; p < instance_count(); p++)
-			if (cabinets[p]) cabinets[p]->machine.set_free_cam(enabled);
+		for (int p = 0; p < instance_count(); p++) {
+			if (!cabinets[p]) continue;
+			auto &camera = free_camera_machine(p);
+			camera.set_free_cam(enabled);
+			camera.redraw();
+		}
 		next_picture = {};
+		join_overlay.toast(enabled ? "Free camera on (WASD, Q/E, arrow keys; R resets)" : "Free camera off");
 	};
 	auto fullscreen_key = [&](const SDL_KeyboardEvent &key) {
 		if (key.scancode == SDL_SCANCODE_F11 ||
@@ -2868,6 +2958,11 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	bool monitor_change_requested = false;
 	auto display_page = [&] {
 		display_menu_actions actions;
+		bool replay_active = false, racing = false;
+		for (int p = 0; p < cabinet_count; ++p) {
+			replay_active |= cabinets[p]->replay_active;
+			racing |= cabinets[p]->game->in_active_race();
+		}
 		actions.push_page = [&](menu_page page) { join_overlay.push(std::move(page)); };
 		actions.back_item = back_item;
 		actions.picture_shape_help = cabinets[0]->game->picture_shape_help();
@@ -2968,7 +3063,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			const bool enabled = !cabinets[0]->display->fullscreen.active(cabinets[0]->display->window);
 			set_fullscreen(enabled);
 		};
-		if (local_info->live_monitor) actions.live_monitor = menu_item{"Live Monitor",
+		if (local_info->live_monitor && !replay_active && !racing) actions.live_monitor = menu_item{"Live Monitor",
 			"Off, above the players, or a spectator window. Works with up to three players; with three, the shared monitor is top left. "
 			"Enabling/disabling restarts the linked session. Player audio only; the monitor is muted and has no controls.",
 			[&] {
@@ -3056,9 +3151,9 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (!enabled) join_overlay.set_fps("");
 			apply_shared_settings();
 		};
-		actions.free_camera = [&] { return std::string(cabinets[0]->machine.free_cam() ? "On" : "Off"); };
+		actions.free_camera = [&] { return std::string(free_camera_machine(0).free_cam() ? "On" : "Off"); };
 		actions.change_free_camera = [&](int) {
-			set_free_camera(!cabinets[0]->machine.free_cam());
+			set_free_camera(!free_camera_machine(0).free_cam());
 			join_overlay.refresh();
 		};
 		actions.has_graphics_driver =
@@ -3067,7 +3162,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 #else
 			false;
 #endif
-		actions.has_background_filter = true;
+		const game::video_traits *video = game::get_definition(host_game()).video;
+		actions.has_background_filter = video && !video->skies.empty();
 		actions.has_show_fps = true;
 		actions.has_free_camera = true;
 		auto add_game_items = [&](std::vector<menu_item> items) {
@@ -3192,7 +3288,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 								event.key.scancode == SDL_SCANCODE_DELETE ? SDL_SCANCODE_UNKNOWN : event.key.scancode;
 							static const SDL_Scancode reserved[] = {
 								SDL_SCANCODE_P, SDL_SCANCODE_TAB, SDL_SCANCODE_F3, SDL_SCANCODE_F5,
-								SDL_SCANCODE_F6, SDL_SCANCODE_F9, SDL_SCANCODE_F11, SDL_SCANCODE_F12
+								SDL_SCANCODE_F6, SDL_SCANCODE_F9, SDL_SCANCODE_F11,
+								SDL_SCANCODE_F12, SDL_SCANCODE_SPACE
 							};
 							for (const auto keycode : reserved) if (key == keycode) return false;
 							for (const auto &system_key : SYS_KEYS) if (key == system_key.key) return false;
@@ -3758,14 +3855,73 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		page.items.push_back(back_item());
 		return page;
 	};
+	bool resume_requested = false;
+	bool prepare_pause_replay = false;
+	bool watch_replay_requested = false;
+	bool menu_plays_attract = false;
+	auto solo_race_replay = [&] {
+		return cabinet_count == 1 && !network_cabinet.active() && lan.role() == LAN_OFF &&
+			cabinets[0]->replay_active && cabinets[0]->replay_session->instant() &&
+			cabinets[0]->game->in_active_race();
+	};
 	auto main_page = [&] {
 		menu_page page{"", "", {}};
-		page.items.push_back({"Resume", "Return to the game.", {}, {}, [&] { join_overlay.close(); }});
+		bool replay_active = false;
+		for (int p = 0; p < cabinet_count; ++p) replay_active |= cabinets[p]->replay_active;
+		if (replay_active) {
+			const bool solo_replay = solo_race_replay();
+			if (!solo_replay)
+				page.items.push_back({"Back to replay", "Close the menu and return to replay.", {}, {}, [&] { join_overlay.close(); }});
+			page.items.push_back({solo_replay ? "Resume race" : "Exit replay",
+				"Exit replay and return to the live game.", {}, {}, [&] {
+				resume_requested = true;
+				join_overlay.close();
+			}});
+			if (solo_replay)
+				page.items.push_back({"Back to replay", "Close the menu and return to replay.", {}, {}, [&] { join_overlay.close(); }});
+			page.items.push_back({"Display", "Picture, quality, screen filter and colours.",
+				{}, {}, [&] { join_overlay.push(display_page()); }});
+			if (solo_replay)
+				page.items.push_back({"Sound", "Overall volume, music and effects.", {}, {}, [&] { join_overlay.push(sound_page()); }});
+			page.items.push_back({"Controls", "Configure each player's controller and keyboard.", {}, {},
+				[&] { join_overlay.push(controls_page()); }});
+			page.items.push_back(quit_item([&] { running = false; }));
+			return page;
+		}
+		bool racing = false;
+		for (int p = 0; p < cabinet_count; ++p) racing |= cabinets[p]->game->in_active_race();
+		const bool solo_race = racing && cabinet_count == 1 && !network_cabinet.active() &&
+			lan.role() == LAN_OFF && cabinets[0]->game->replay();
+		if (menu_plays_attract)
+			page.items.push_back({"Close menu", "Close the menu and return to attract mode.", {}, {}, [&] { join_overlay.close(); }});
+		else
+			page.items.push_back({solo_race ? "Resume race" : "Resume", "Return to the live game.", {}, {}, [&] {
+				resume_requested = host_game().name == "vr" && cabinet_count == 1 && !network_cabinet.active();
+				join_overlay.close();
+			}});
+		if (solo_race && !cabinets[0]->machine.free_cam() &&
+			cabinets[0]->game->replay()->instant_replay_available() && race_replay_available(*cabinets[0]->game))
+			page.items.push_back({"Replay", "Watch the recorded race so far.", {}, {}, [&] {
+				prepare_pause_replay = true;
+				join_overlay.close();
+			}});
+		bool completed_replay = true;
+		for (int p = 0; p < cabinet_count; ++p)
+			completed_replay &= !cabinets[p]->replay_active && completed_race_replay_available(*cabinets[p]->game);
+		if (completed_replay && !racing)
+			page.items.push_back({"Watch replay", "Watch the completed race from the beginning.", {}, {}, [&] {
+				watch_replay_requested = true;
+				join_overlay.close();
+			}});
 		page.items.push_back({"Display", "Picture, quality, screen filter and colours.",
 			{}, {}, [&] { join_overlay.push(display_page()); }});
 		page.items.push_back({"Sound", "Overall volume, music and effects.", {}, {}, [&] { join_overlay.push(sound_page()); }});
 		page.items.push_back({"Controls", "Configure each player's controller and keyboard.", {}, {},
 			[&] { join_overlay.push(controls_page()); }});
+		if (racing) {
+			page.items.push_back(quit_item([&] { running = false; }));
+			return page;
+		}
 		page.items.push_back({"Game", local_info->game_help, {}, {},
 			[&] { join_overlay.push(game_page()); }});
 		if (has_course_packs && cabinet_count == 1 && lan.role() == LAN_OFF)
@@ -3800,12 +3956,19 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			page.items.push_back({cabinet_count == 2 ? "Remove Player 2" : "Return to solo play",
 				"Save all players' settings and restart in single-player mode. Other players can join again with Start.",
 				{}, {}, [&] { remove_player2_requested = true; join_overlay.close(); }});
-		page.items.push_back({"Quit", "Save and close the game.", {}, {}, [&] { running = false; }});
+		page.items.push_back(quit_item([&] { running = false; }));
 		return page;
 	};
-	auto open_menu = [&] {
+	auto open_menu = [&](bool pause_into_replay = true) {
 		if (join_overlay.ready() && !join_overlay.is_open()) {
-			join_overlay.open(main_page());
+			prepare_pause_replay = pause_into_replay && cabinet_count == 1 &&
+				!network_cabinet.active() && !cabinets[0]->machine.free_cam() &&
+				race_replay_available(*cabinets[0]->game);
+			if (prepare_pause_replay && !cabinets[0]->replay_active) return;
+			menu_plays_attract = !paused && !network_cabinet.active() && lan.role() == LAN_OFF;
+			for (int p = 0; p < cabinet_count; ++p)
+				menu_plays_attract &= !cabinets[p]->replay_active && cabinets[p]->game->in_attract_mode();
+			join_overlay.open(main_page(), !menu_plays_attract);
 			if (network_cabinet.active() && network_cabinet.host()) {
 				network_cabinet.pause(true, SDL_GetTicks());
 				paused = true;
@@ -3817,6 +3980,9 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	uint64_t fps_started = last;
 	int fps_presents = 0;
 	audio_frame_clock frame_clock(FRAME_HZ);
+	std::array<bool, 5> replay_picture_due{};
+	double replay_screen_hz = 0;
+	uint64_t replay_screen_hz_checked = 0;
 	int frames = 0;
 	bool perf_enabled = cabinets[0]->config.timings || getenv("M1_PERF") != nullptr;
 #if defined(__ANDROID__) && defined(M1_ALWAYS_FRAME_TIMINGS)
@@ -4101,9 +4267,9 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		cabinets[joined_player]->game->sync_shared_settings(cabinets[0]->machine);
 		cabinets[joined_player]->config.ctl[0] = bindings[joined_player];
 		cabinets[joined_player]->display = cabinets[0]->display;
-		// vr-complete (docs/ROADMAP.md, report 21): the compositor on the shared renderer, as the Live Monitor on the shared
-		// display has it. Without it the joined cabinet's 3D took a GPU device of its own, and when that device went away
-		// (player 2 removed, or the program closed) the GPU renderer crashed in the driver as it was destroyed.
+		// The compositor on the shared renderer, as the Live Monitor on a shared display has it. Without it the joined
+		// cabinet's 3D took a GPU device of its own, and the GPU renderer crashed in the driver when that device was
+		// destroyed (player 2 removed, or the program closed).
 		if (!setup_composition(*cabinets[joined_player])) return false;
 		if (!configure_3d(*cabinets[joined_player], cabinets[joined_player]->config.renderer3d)) return false;
 		if (cabinet_count == 4 && cabinets[0]->config.live_monitor) {
@@ -4180,6 +4346,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		paused = false;
 		fast_forward = false;
 		menu_was_open = false;
+		menu_plays_attract = false;
 		join_overlay.open(main_page());
 		join_overlay.push(lan_page());
 		return true;
@@ -4244,7 +4411,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		return saved;
 	};
 	audio_wake_clock wake_clock;
-	const uint64_t events_started = SDL_GetTicks();
+	uint64_t events_started = SDL_GetTicks();
+	bool timed_events_started = !getenv("M1_EVENTS_AT");
 	uint64_t last_event_ms = 0;
 	bool controller_restart_pending = false;
 	auto restart_solo_race = [&](bool controller) {
@@ -4267,6 +4435,208 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			join_overlay.toast("Quick restart is available during the solo race countdown or race.");
 		}
 	};
+	bool replay_was_paused = false, replay_pauses_live = false;
+	bool replay_audio_eligible = false;
+	auto replay_active = [&] {
+		return std::any_of(cabinets.begin(), cabinets.begin() + cabinet_count,
+			[](const auto &c) { return c && c->replay_active; });
+	};
+	auto stop_race_replays = [&] {
+		for (int p = 0; p < cabinet_count; p++) {
+			auto &c = *cabinets[p];
+			const bool was_active = c.replay_active;
+			if (!was_active && !c.replay_session) continue;
+			if (c.replay_session) c.replay_session->stop();
+			c.replay_player = nullptr;
+			c.replay_machine = nullptr;
+			c.replay_active = false;
+			c.replay_audio_cursor = 0;
+			if (was_active) {
+				c.compose.reset();
+				c.composed = false;
+			}
+		}
+		next_picture = {};
+		if (audio) SDL_ClearAudioStream(audio.get());
+		replay_audio_eligible = false;
+		if (!replay_pauses_live) {
+			if (audio) {
+				if (paused) SDL_PauseAudioStreamDevice(audio.get());
+				else SDL_ResumeAudioStreamDevice(audio.get());
+			}
+			return;
+		}
+		replay_pauses_live = false;
+		paused = replay_was_paused;
+		frame_clock.reset();
+		last = SDL_GetTicksNS();
+		if (audio) {
+			SDL_ClearAudioStream(audio.get());
+			if (paused) SDL_PauseAudioStreamDevice(audio.get());
+			else SDL_ResumeAudioStreamDevice(audio.get());
+		}
+	};
+	auto start_race_replays = [&](bool paused_view = false, bool completed_only = false) {
+		for (int p = 0; p < cabinet_count; p++)
+			if (cabinets[p]->replay_active) {
+				if (paused_view) {
+					for (int player = 0; player < cabinet_count; player++) {
+						auto &c = *cabinets[player];
+						if (!c.replay_active) continue;
+						c.replay_session->pause(SDL_GetTicksNS());
+					}
+					replay_was_paused = false;
+					replay_pauses_live = paused = true;
+					return;
+				}
+				stop_race_replays();
+				if (join_overlay.ready()) join_overlay.toast("Replay closed; live race restored");
+				return;
+			}
+		if (!cabinets[0]->game->replay()) {
+			if (join_overlay.ready()) join_overlay.toast("Race replay is only available in Virtua Racing");
+			return;
+		}
+		const bool instant = !completed_only && cabinet_count == 1 && !network_cabinet.active() &&
+			cabinets[0]->game->replay()->instant_replay_available();
+		paused_view = !completed_only && (paused_view || (paused && cabinet_count == 1 && !network_cabinet.active()));
+		replay_was_paused = paused_view ? false : paused;
+		replay_pauses_live = instant || paused_view ||
+			(completed_only && cabinet_count == 1 && !network_cabinet.active());
+		std::string error;
+		int started = 0;
+		try {
+			for (int p = 0; p < cabinet_count; p++) {
+				auto &c = *cabinets[p];
+				if (!c.replay_session) c.replay_session = c.game->replay()->create_replay_session(c.machine);
+				error = c.replay_session->start(paused_view, instant, SDL_GetTicksNS(),
+					c.config.smooth_bg, c.config.aa == 0);
+				if (!error.empty()) break;
+				c.replay_session->set_hud_visible(join_overlay.replay_inputs_enabled());
+				c.replay_machine = c.replay_session->machine();
+				c.replay_player = c.replay_session->player();
+				c.replay_audio_cursor = c.replay_player->position();
+				c.replay_audio_direction = c.replay_session->clock().direction();
+				c.replay_gpu_failed = 0;
+				c.replay_active = true;
+				c.compose.reset();
+				c.composed = false;
+				const auto controls = c.replay_session->controls(c.game->controls(), bindings[p], pads[p], touch_pad_id);
+				c.replay_camera_was = controls.camera;
+				c.replay_target_was = controls.target_direction;
+				c.replay_live_was = controls.live;
+				c.replay_vr_was = controls.alternate;
+				++started;
+			}
+		} catch (const std::bad_alloc &) {
+			error = "Could not allocate the replay machine";
+		} catch (const std::exception &exception) {
+			error = std::string("Race replay failed: ") + exception.what();
+		}
+		if (!error.empty()) {
+			stop_race_replays();
+			if (join_overlay.ready()) join_overlay.toast(error);
+			else fprintf(stderr, "two cabinets: %s\n", error.c_str());
+			return;
+		}
+		if (!started) return;
+		replay_audio_eligible = false;
+		if (audio) SDL_ClearAudioStream(audio.get());
+		if (replay_pauses_live) {
+			paused = true;
+			frame_clock.reset();
+		}
+		if (audio) SDL_ResumeAudioStreamDevice(audio.get());
+		next_picture = {};
+	};
+	auto pause_race_replays = [&] {
+		const uint64_t now = SDL_GetTicksNS();
+		for (int p = 0; p < cabinet_count; p++)
+			if (cabinets[p]->replay_active) {
+				auto &c = *cabinets[p];
+				const auto error = c.replay_session->toggle_pause(now);
+				if (!error.empty()) {
+					if (join_overlay.ready()) join_overlay.toast("Replay seek failed: " + error);
+					else fprintf(stderr, "two cabinets: replay seek failed: %s\n", error.c_str());
+				}
+			}
+	};
+	auto change_replay_speed = [&](int delta) {
+		const uint64_t now = SDL_GetTicksNS();
+		for (int p = 0; p < cabinet_count; p++)
+			if (cabinets[p]->replay_active) {
+				cabinets[p]->replay_session->change_speed(delta, now);
+			}
+	};
+	auto change_replay_direction = [&](int direction) {
+		for (int p = 0; p < cabinet_count; p++) {
+			auto &c = *cabinets[p];
+			if (!c.replay_active) continue;
+			const auto error = c.replay_session->set_direction(direction, SDL_GetTicksNS());
+			if (!error.empty()) {
+				if (join_overlay.ready()) join_overlay.toast("Replay seek failed: " + error);
+				else fprintf(stderr, "two cabinets: replay seek failed: %s\n", error.c_str());
+			}
+			next_picture[p] = 0;
+		}
+	};
+	auto restart_race_replays = [&] {
+		for (int p = 0; p < cabinet_count; p++) {
+			auto &c = *cabinets[p];
+			if (!c.replay_active) continue;
+			if (const auto error = c.replay_session->restart(SDL_GetTicksNS()); !error.empty()) {
+				if (join_overlay.ready()) join_overlay.toast("Replay seek failed: " + error);
+				else fprintf(stderr, "two cabinets: replay seek failed: %s\n", error.c_str());
+			}
+			next_picture[p] = 0;
+		}
+	};
+	auto step_race_replays = [&] {
+		for (int p = 0; p < cabinet_count; p++) {
+			auto &c = *cabinets[p];
+			if (!c.replay_active || !c.replay_session->paused()) continue;
+			if (const auto error = c.replay_session->step(SDL_GetTicksNS()); !error.empty()) {
+				if (join_overlay.ready()) join_overlay.toast("Replay seek failed: " + error);
+				else fprintf(stderr, "two cabinets: replay seek failed: %s\n", error.c_str());
+			}
+			next_picture[p] = 0;
+		}
+	};
+	auto forward_race_replays = [&](int player) {
+		auto &c = *cabinets[player];
+		if (c.replay_active && c.replay_session->paused() && c.replay_player->target() < c.replay_player->length())
+			step_race_replays();
+		else change_replay_direction(1);
+	};
+	auto change_cabinet_replay_camera = [&](int p, replay_session::camera_action action) {
+		auto &c = *cabinets[p];
+		if (!c.replay_active) return;
+		if (const auto error = c.replay_session->change_camera(action); !error.empty()) {
+			if (join_overlay.ready()) join_overlay.toast(error);
+			else fprintf(stderr, "two cabinets: %s\n", error.c_str());
+			return;
+		}
+		next_picture[p] = 0;
+	};
+	auto change_cabinet_replay_target = [&](int p, int direction) {
+		auto &c = *cabinets[p];
+		if (!c.replay_active) return;
+		if (const auto error = c.replay_session->change_target(direction); !error.empty()) {
+			if (join_overlay.ready()) join_overlay.toast(error);
+			else fprintf(stderr, "two cabinets: %s\n", error.c_str());
+			return;
+		}
+		next_picture[p] = 0;
+	};
+	auto toggle_replay_hud = [&] {
+		join_overlay.toggle_replay_inputs();
+		for (int p = 0; p < cabinet_count; p++) {
+			auto &c = *cabinets[p];
+			if (!c.replay_active) continue;
+			c.replay_session->set_hud_visible(join_overlay.replay_inputs_enabled());
+			next_picture[p] = 0;
+		}
+	};
 	auto read_cabinet_inputs = [&](int p) {
 		auto &c = *cabinets[p];
 		SDL_Gamepad *selected[2]{pads[p], nullptr};
@@ -4283,26 +4653,23 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 #else
 		const player_controls *input_controls = c.config.ctl;
 #endif
-		const bool suppress = network_cabinet.active() &&
-			(join_overlay.is_open() || !c.game->local_boot_complete(c.machine));
+		const bool suppress = menu_plays_attract || (network_cabinet.active() &&
+			(join_overlay.is_open() || !c.game->local_boot_complete(c.machine)));
 		const hotkey action = suppress ? hotkey::none :
-			read_inputs(c.machine, selected, states, input_controls, c.game->controls(), *c.game, c.service);
+			read_inputs(c.machine, selected, states, input_controls, c.game->controls(), *c.game, c.service, c.replay_active);
 		if (network_cabinet.active()) {
 			c.machine.m_inputs[0] |= IN0_TEST | IN0_SERVICE;
 			c.service = {};
-			if (suppress) {
-				std::fill_n(c.machine.m_inputs, 3, uint8_t(0xff));
-				const auto &profile = game::get_io_profile(c.machine.title());
-				for (int channel = 0; channel < 8; channel++)
-					if (!profile.analog_controls[channel].empty())
-						c.machine.set_analog_input(channel, profile.analog_neutral[channel]);
-				states[0] = {};
-			}
+		}
+		if (suppress) {
+			suppress_game_inputs(c.machine);
+			c.service = {};
+			states[0] = {};
 		}
 		c.pad = states[0];
 		if (action == hotkey::menu) {
-			open_menu();
-			paused = !network_cabinet.active() || network_cabinet.paused();
+			open_menu(false);
+			paused = (!menu_plays_attract && !network_cabinet.active()) || network_cabinet.paused();
 			fprintf(stderr, "two cabinets: opened settings from cabinet %d\n", p + 1);
 		}
 		if (action == hotkey::scale) {
@@ -4312,8 +4679,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		}
 		if (action == hotkey::aspect) set_shape((cabinets[0]->config.aspect + 1) % N_ASPECTS);
 		if (action == hotkey::free_cam) {
-			set_free_camera(c.machine.free_cam());
-			fprintf(stderr, "two cabinets: free camera %s\n", c.machine.free_cam() ? "on" : "off");
+			const bool enabled = c.replay_active
+				? !free_camera_machine(p).free_cam() : c.machine.free_cam();
+			set_free_camera(enabled);
+			fprintf(stderr, "two cabinets: free camera %s\n", enabled ? "on" : "off");
 		}
 		if (action == hotkey::restart_race) controller_restart_pending = true;
 		return action;
@@ -4353,11 +4722,14 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			mixed[sample] = int16_t(std::clamp(sum / cabinet_count, -32768, 32767));
 		}
-		if (audio && !fast_forward && !lan_boot_frame && !SDL_PutAudioStreamData(audio.get(), mixed.data(), int(mixed.size() * sizeof(int16_t)))) {
+		const bool replay_active_now = replay_active();
+		if (audio && !replay_active_now && !fast_forward && !lan_boot_frame && !menu_plays_attract &&
+			!SDL_PutAudioStreamData(audio.get(), mixed.data(), int(mixed.size() * sizeof(int16_t)))) {
 			fprintf(stderr, "two cabinets: audio queue: %s\n", SDL_GetError());
 			return false;
 		}
-		if (audio && !fast_forward && !lan_boot_frame) sound_recovery.submitted(int(mixed.size() * sizeof(int16_t)));
+		if (audio && !replay_active_now && !fast_forward && !lan_boot_frame && !menu_plays_attract)
+			sound_recovery.submitted(int(mixed.size() * sizeof(int16_t)));
 		for (int p = 0; p < cabinet_count; p++) cabinets[p]->machine.m_audio_out.clear();
 		if (perf_enabled) perf_mix_total += SDL_GetTicksNS() - mix_started;
 		if (perf_enabled) ++perf_frames;
@@ -4393,10 +4765,14 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (open_local_pads())
 				for (int p = 0; p < cabinet_count; p++) cabinets[p]->pad = {};
 		}
-		if (!touch_pc_mode || *touch_pc_mode != pc_mode || touch_menu_open != join_overlay.is_open()) {
+		bool replay_active = false;
+		for (int p = 0; p < cabinet_count; p++) replay_active = replay_active || cabinets[p]->replay_active;
+		if (!touch_pc_mode || *touch_pc_mode != pc_mode || touch_menu_open != join_overlay.is_open() ||
+			touch_replay_open != replay_active) {
 			touch_menu_open = join_overlay.is_open();
 			touch_pc_mode = pc_mode;
-			android_touch_ui_state(touch_menu_open, *touch_pc_mode);
+			touch_replay_open = replay_active;
+			android_touch_ui_state(touch_menu_open, *touch_pc_mode, replay_active);
 		}
 #endif
 		if (perf_enabled) ++perf_loops;
@@ -4468,10 +4844,14 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			next_lan_menu = lan_now + 250;
 		}
 		// The desktop smoke tests use the same event timeline as the single-cabinet host.
+		const char *events_at = getenv("M1_EVENTS_AT");
 		const char *events_ms = getenv("M1_EVENTS_MS");
-		const uint64_t event_ms = SDL_GetTicks() - events_started;
+		uint64_t event_ms = SDL_GetTicks() - events_started;
 		std::deque<std::string> injected_text;
-		if (const char *events = events_ms ? events_ms : getenv("M1_EVENTS_AT"))
+		for (const char *events : {events_at, events_ms}) {
+			if (!events || (events == events_ms && !timed_events_started)) continue;
+			const bool timed = events == events_ms;
+			event_ms = SDL_GetTicks() - events_started;
 			for (const char *at = events; *at;) {
 				int pass = -1;
 				char name[32]{};
@@ -4480,7 +4860,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					fprintf(stderr, "two cabinets: invalid M1_EVENTS_AT timeline\n");
 					return 2;
 				}
-				if (events_ms ? (uint64_t(pass) > last_event_ms && uint64_t(pass) <= event_ms) : pass == passes) {
+				if (timed ? (uint64_t(pass) > last_event_ms && uint64_t(pass) <= event_ms) : pass == passes) {
 					SDL_Event event{};
 					if (!strcmp(name, "status")) {
 						const auto status = cabinets[0]->game->local_status(cabinets[0]->machine);
@@ -4491,11 +4871,15 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 								status.phase, status.participants,
 								join_overlay.is_open(), frames, cabinets[0]->game->can_join_local_cabinet(),
 								network_cabinet.paused(), network_cabinet.countdown(), network_cabinet.racers());
-						fprintf(stderr, "two cabinets: status frame=%d cabinets=%d mode=%u phase=%02x join=%d role=%u fullscreen=%d arcade=%d icon=%d free_camera=%d\n",
+						fprintf(stderr, "two cabinets: status frame=%d cabinets=%d mode=%u phase=%02x join=%d role=%u fullscreen=%d arcade=%d icon=%d free_camera=%d menu=%d\n",
 							frames, cabinet_count, cabinets[0]->machine.game_mode(),
 							status.phase, join_pending, status.role,
 							cabinets[0]->display->fullscreen.active(cabinets[0]->display->window),
-							!pc_mode, cabinets[0]->display->icon_set, cabinets[0]->machine.free_cam());
+							!pc_mode, cabinets[0]->display->icon_set, free_camera_machine(0).free_cam(), join_overlay.is_open());
+						fprintf(stderr, "two cabinets: audio paused=%d queued=%d speed=%.2f replay=%d\n",
+							audio ? int(SDL_AudioDevicePaused(SDL_GetAudioStreamDevice(audio.get()))) : -1,
+							audio ? SDL_GetAudioStreamQueued(audio.get()) : -1,
+							audio ? SDL_GetAudioStreamFrequencyRatio(audio.get()) : 0, replay_audio_eligible);
 						for (int p = 0; p < cabinet_count; p++) {
 							const auto cabinet_status = cabinets[p]->game->local_status(cabinets[p]->machine);
 							fprintf(stderr, "two cabinets: player=%d phase=%02x subphase=%02x role=%u participants=%u machine_frame=%llu\n",
@@ -4503,6 +4887,18 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 								cabinet_status.participants, (unsigned long long)cabinets[p]->machine.frame_number());
 							fprintf(stderr, "two cabinets: picture player=%d aspect=%.6f picture_shape=%d\n",
 								p + 1, cabinets[p]->machine.aspect(), cabinets[p]->config.aspect);
+							if (cabinets[p]->replay_active) {
+								const auto &camera = cabinets[p]->replay_machine->replay_camera_override();
+								fprintf(stderr, "two cabinets: replay player=%d position=%zu speed=%.2f paused=%d elapsed_ms=%llu length=%zu direction=%d view=%d\n",
+									p + 1, cabinets[p]->replay_player->position(),
+									cabinets[p]->replay_session->clock().speed(), cabinets[p]->replay_session->paused(),
+									(unsigned long long)event_ms, cabinets[p]->replay_player->length(),
+									cabinets[p]->replay_session->clock().direction(), camera ? camera->view : -1);
+								const auto &picture = *cabinets[p]->replay_machine;
+								fprintf(stderr, "two cabinets: replay raytracing shadows=%d reflections=%d shadow_half=%d reflection_half=%d gpu=%d\n",
+									picture.rt_shadows_enabled(), picture.rt_reflections_enabled(),
+									picture.rt_shadows_half(), picture.rt_reflections_half(), picture.gpu3d_on());
+							}
 						}
 						if (cabinets[monitor_slot]) {
 							auto &m = cabinets[monitor_slot]->machine;
@@ -4535,24 +4931,77 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 						event.window.windowID = SDL_GetWindowID(cabinets[monitor_slot]->display->window);
 					} else if (!strcmp(name, "pad2") || !strcmp(name, "pad3") || !strcmp(name, "pad4")) {
 						if (!request_join(test_controller)) return 1;
+					} else if (!strcmp(name, "replaylive") || !strcmp(name, "up-replaylive") ||
+						!strcmp(name, "replayview") || !strcmp(name, "up-replayview")) {
+						if (!pads[0]) {
+							fprintf(stderr, "two cabinets: no test controller for replay trigger\n");
+							return 2;
+						}
+						const bool released = !strncmp(name, "up-", 3);
+						const char *action = released ? name + 3 : name;
+						if (!SDL_SetJoystickVirtualAxis(SDL_GetGamepadJoystick(pads[0]),
+							!strcmp(action, "replaylive") ? SDL_GAMEPAD_AXIS_RIGHT_TRIGGER : SDL_GAMEPAD_AXIS_LEFT_TRIGGER,
+							released ? -32768 : 32767)) {
+							fprintf(stderr, "two cabinets: test replay trigger: %s\n", SDL_GetError());
+							return 1;
+						}
+						SDL_UpdateJoysticks();
+					} else if (!strcmp(name, "share") || !strcmp(name, "replayx") || !strcmp(name, "replayrestart") ||
+						!strcmp(name, "replaypause") || !strcmp(name, "replayend") ||
+						!strcmp(name, "replayslower") || !strcmp(name, "replayfaster") ||
+						!strcmp(name, "dpadleft") || !strcmp(name, "dpadright") ||
+						!strcmp(name, "dpadup") || !strcmp(name, "dpaddown")) {
+						if (!pads[0]) {
+							fprintf(stderr, "two cabinets: no test controller for d-pad input\n");
+							return 2;
+						}
+						event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+						event.gbutton.which = SDL_GetGamepadID(pads[0]);
+						event.gbutton.down = true;
+						event.gbutton.button = !strcmp(name, "share") ? SDL_GAMEPAD_BUTTON_MISC1 :
+							!strcmp(name, "replayx") ? SDL_GAMEPAD_BUTTON_WEST :
+							!strcmp(name, "replayrestart") ? SDL_GAMEPAD_BUTTON_NORTH :
+							!strcmp(name, "replaypause") ? SDL_GAMEPAD_BUTTON_SOUTH :
+							!strcmp(name, "replayend") ? SDL_GAMEPAD_BUTTON_EAST :
+							!strcmp(name, "replayslower") ? SDL_GAMEPAD_BUTTON_LEFT_SHOULDER :
+							!strcmp(name, "replayfaster") ? SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER :
+							!strcmp(name, "dpadleft") ? SDL_GAMEPAD_BUTTON_DPAD_LEFT :
+							!strcmp(name, "dpadright") ? SDL_GAMEPAD_BUTTON_DPAD_RIGHT :
+							!strcmp(name, "dpadup") ? SDL_GAMEPAD_BUTTON_DPAD_UP : SDL_GAMEPAD_BUTTON_DPAD_DOWN;
+					} else if (!strcmp(name, "holdmenu1") || !strcmp(name, "upmenu1")) {
+						if (!pads[0] || !SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(pads[0]),
+							SDL_GAMEPAD_BUTTON_BACK, !strcmp(name, "holdmenu1"))) {
+							fprintf(stderr, "two cabinets: test menu hold: %s\n", SDL_GetError());
+							return 1;
+						}
+						SDL_UpdateJoysticks();
 					} else if (!strcmp(name, "tap1") || !strcmp(name, "tap2") ||
-						!strcmp(name, "tap3") || !strcmp(name, "tap4")) {
-						const int p = name[3] - '1';
+						!strcmp(name, "tap3") || !strcmp(name, "tap4") || !strcmp(name, "menu1") ||
+						!strcmp(name, "menucombo1")) {
+						const bool combo = !strcmp(name, "menucombo1");
+						const bool menu_tap = !strcmp(name, "menu1");
+						const int p = menu_tap || combo ? 0 : name[3] - '1';
 						auto *pad = SDL_OpenGamepad(close_pads.test_pads[p]);
 						if (!pad) {
 							fprintf(stderr, "two cabinets: open test pad for tap: %s\n", SDL_GetError());
 							return 1;
 						}
 						auto *joystick = SDL_GetGamepadJoystick(pad);
-						for (bool down : {true, false}) {
-							if (!SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_START, down)) {
+						auto set_button = [&](SDL_GamepadButton button, bool down) {
+							if (!SDL_SetJoystickVirtualButton(joystick, button, down)) {
 								fprintf(stderr, "two cabinets: test pad tap: %s\n", SDL_GetError());
-								SDL_CloseGamepad(pad);
-								return 1;
+								return false;
 							}
 							SDL_UpdateJoysticks();
-						}
+							return true;
+						};
+						const auto button = menu_tap || combo ? SDL_GAMEPAD_BUTTON_BACK : SDL_GAMEPAD_BUTTON_START;
+						const bool ok = set_button(button, true) &&
+							(!combo || (set_button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true) &&
+								set_button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false))) &&
+							set_button(button, false);
 						SDL_CloseGamepad(pad);
+						if (!ok) return 1;
 					} else if (!strcmp(name, "latepads") || !strcmp(name, "tappads") ||
 						!strcmp(name, "testpads") || !strcmp(name, "fourpads")) {
 						SDL_VirtualJoystickDesc desc;
@@ -4627,6 +5076,24 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 							fprintf(stderr, "two cabinets: resize: %s\n", SDL_GetError());
 							return 1;
 						}
+					} else if (!strncmp(name, "click-", 6)) {
+						int x = 0, y = 0;
+						if (sscanf(name, "click-%d-%d", &x, &y) != 2) {
+							fprintf(stderr, "two cabinets: invalid mouse click timeline\n");
+							return 2;
+						}
+						event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+						event.button.windowID = SDL_GetWindowID(cabinets[0]->display->window);
+						event.button.button = SDL_BUTTON_LEFT;
+						event.button.x = float(x);
+						event.button.y = float(y);
+						event.button.down = true;
+						if (!SDL_PushEvent(&event)) {
+							fprintf(stderr, "two cabinets: inject mouse click: %s\n", SDL_GetError());
+							return 1;
+						}
+						event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+						event.button.down = false;
 					} else if (!strncmp(name, "text-", 5)) {
 						injected_text.emplace_back(name + 5);
 						event.type = SDL_EVENT_TEXT_INPUT;
@@ -4646,10 +5113,17 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 						}
 					}
 					if (event.type && !SDL_PushEvent(&event)) { fprintf(stderr, "two cabinets: inject event: %s\n", SDL_GetError()); return 1; }
+					// A frame-driven bootstrap can precede a wall-clock playback timeline.
+					if (!timed && events_ms && at[used] == '\0') {
+						events_started = SDL_GetTicks();
+						last_event_ms = 0;
+						timed_events_started = true;
+					}
 				}
 				at += used;
 				if (*at == ',') ++at;
 			}
+		}
 		++passes;
 		last_event_ms = event_ms;
 		SDL_Event event;
@@ -4678,7 +5152,20 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				join_overlay.refresh();
 				continue;
 			}
-			if (join_overlay.is_open() && join_overlay.handle_event(event)) continue;
+			if (join_overlay.handle_event(event)) continue;
+			if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP && event.gbutton.button == SDL_GAMEPAD_BUTTON_BACK) {
+				for (int p = 0; p < cabinet_count; ++p)
+					if (pads[p] && SDL_GetGamepadID(pads[p]) == event.gbutton.which &&
+						!is_touch_gamepad(pads[p], touch_pad_id) &&
+						(paused || cabinets[p]->replay_active ||
+						 (cabinet_count == 1 && !network_cabinet.active() && lan.role() == LAN_OFF &&
+						  cabinets[p]->game->replay() && cabinets[p]->game->in_active_race() &&
+						  pad_binding(p, C_MENU) == SDL_GAMEPAD_BUTTON_BACK))) {
+						auto &state = cabinets[p]->pad;
+						if (state.back_was && !state.back_combo) open_menu(false);
+						state.back_was = state.back_combo = false;
+					}
+			}
 			if (cabinets[monitor_slot] && !monitor_above() && event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
 				event.window.windowID == SDL_GetWindowID(cabinets[monitor_slot]->display->window)) {
 				cabinets[0]->config.live_monitor = 0;
@@ -4688,7 +5175,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
 			else if (event.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
-				sound_recovery.update(audio, sound_spec, hidden ? 0 : 1, !paused, SDL_GetTicks(), true);
+				const bool replay_active_now = replay_active();
+				sound_recovery.update(audio, sound_spec, hidden ? 0 : 1,
+					(!paused || replay_active_now) && !menu_plays_attract, SDL_GetTicks(), true,
+					(paused && !replay_active_now) || menu_plays_attract);
 				frame_clock.reset();
 				last = SDL_GetTicksNS();
 			}
@@ -4716,20 +5206,111 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				}
 			}
 			else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+				bool replay_active = false;
+				replay_session *active_session = nullptr;
+				for (int p = 0; p < cabinet_count; p++)
+					if (cabinets[p]->replay_active) {
+						replay_active = true;
+						if (!active_session) active_session = cabinets[p]->replay_session.get();
+					}
+				const auto global_action = active_session
+					? active_session->global_button_action(SDL_GamepadButton(event.gbutton.button))
+					: replay_control_action::none;
+				if (global_action == replay_control_action::pause) {
+					pause_race_replays();
+					continue;
+				}
+				if (global_action == replay_control_action::toggle_speed) {
+					change_replay_speed(0);
+					continue;
+				}
+				const auto replay_pad = std::find_if(pads, pads + cabinet_count, [&](SDL_Gamepad *pad) {
+					return pad && SDL_GetGamepadID(pad) == event.gbutton.which;
+				});
+				if (replay_active && replay_pad != pads + cabinet_count) {
+					const int player = int(replay_pad - pads);
+					const auto button = SDL_GamepadButton(event.gbutton.button);
+					const bool touch = is_touch_gamepad(*replay_pad, touch_pad_id);
+					const bool view_held = player_controls::pad_down(*replay_pad, SDL_GAMEPAD_BUTTON_BACK);
+					const auto *control_session = cabinets[player]->replay_active
+						? cabinets[player]->replay_session.get() : active_session;
+					const auto action = control_session->button_action(button,
+						SDL_GetGamepadButtonLabel(*replay_pad, button), touch, view_held);
+					if ((action == replay_control_action::end || action == replay_control_action::menu) &&
+						solo_race_replay()) {
+						open_menu(false);
+						continue;
+					}
+					if (touch || !join_overlay.is_open()) {
+						auto &state = cabinets[player]->pad;
+						if (!touch && button == SDL_GAMEPAD_BUTTON_BACK) {
+							state.back_was = true;
+							state.back_combo = false;
+							continue;
+						}
+						if (!touch && view_held) {
+							state.back_combo = true;
+						}
+						switch (action) {
+						case replay_control_action::toggle_inputs: toggle_replay_hud(); continue;
+						case replay_control_action::pause: pause_race_replays(); continue;
+						case replay_control_action::menu: open_menu(false); continue;
+						case replay_control_action::end:
+							stop_race_replays();
+							if (!touch && join_overlay.ready()) join_overlay.toast("Replay closed; live race restored");
+							continue;
+						case replay_control_action::restart: restart_race_replays(); continue;
+						case replay_control_action::slower: change_replay_speed(-1); continue;
+						case replay_control_action::faster: change_replay_speed(1); continue;
+						case replay_control_action::rewind: change_replay_direction(-1); continue;
+						case replay_control_action::forward_direction: change_replay_direction(1); continue;
+						case replay_control_action::forward:
+							forward_race_replays(player);
+							continue;
+						case replay_control_action::previous_car: change_cabinet_replay_target(player, -1); continue;
+						case replay_control_action::next_car: change_cabinet_replay_target(player, 1); continue;
+						default: break;
+						}
+					}
+				}
 				if ((!pads[0] || SDL_GetGamepadID(pads[0]) != event.gbutton.which) &&
 					(!pads[1] || SDL_GetGamepadID(pads[1]) != event.gbutton.which) &&
 					open_local_pads()) {
 					for (int p = 0; p < cabinet_count; p++) cabinets[p]->pad = {};
 					join_overlay.refresh();
 				}
+				if (!join_overlay.is_open() && event.gbutton.button == SDL_GAMEPAD_BUTTON_BACK)
+					for (int p = 0; p < cabinet_count; ++p)
+						if (pads[p] && SDL_GetGamepadID(pads[p]) == event.gbutton.which &&
+							!is_touch_gamepad(pads[p], touch_pad_id) &&
+							(paused || (cabinet_count == 1 && !network_cabinet.active() && lan.role() == LAN_OFF &&
+							 cabinets[p]->game->replay() && cabinets[p]->game->in_active_race() &&
+							 pad_binding(p, C_MENU) == SDL_GAMEPAD_BUTTON_BACK))) {
+							cabinets[p]->pad.back_was = true;
+							cabinets[p]->pad.back_combo = false;
+							cabinets[p]->pad.back_hold.started = SDL_GetTicks();
+						}
+				if (!join_overlay.is_open() && !replay_active && cabinet_count == 1 &&
+					!network_cabinet.active() && lan.role() == LAN_OFF &&
+					cabinets[0]->game->replay() && cabinets[0]->game->in_active_race() && pads[0] &&
+					SDL_GetGamepadID(pads[0]) == event.gbutton.which && cabinets[0]->pad.back_was &&
+					back_combo_button(event.gbutton.button))
+					cabinets[0]->pad.back_combo = true;
+				if (join_overlay.ready() && !join_overlay.is_open() && !replay_active && cabinet_count == 1 &&
+					!network_cabinet.active() && lan.role() == LAN_OFF &&
+					cabinets[0]->game->replay() && cabinets[0]->game->in_active_race() &&
+					event.gbutton.button == SDL_GAMEPAD_BUTTON_START && pads[0] &&
+					SDL_GetGamepadID(pads[0]) == event.gbutton.which) {
+					open_menu(false);
+					continue;
+				}
 				if (join_overlay.ready() && !join_overlay.is_open())
 					for (int p = 0; p < cabinet_count; p++)
 						if (pads[p] && SDL_GetGamepadID(pads[p]) == event.gbutton.which &&
 							pad_binding(p, C_MENU) == event.gbutton.button &&
-							!(event.gbutton.button == SDL_GAMEPAD_BUTTON_BACK && !paused &&
-							  on_demand && cabinet_count == 1 && !join_pending &&
-							  !network_cabinet.active() && cabinets[0]->game->supports_quick_restart_race())) {
-							open_menu();
+							!(event.gbutton.button == SDL_GAMEPAD_BUTTON_BACK &&
+							  !is_touch_gamepad(pads[p], touch_pad_id))) {
+							open_menu(false);
 							break;
 						}
 				for (int p = 0; p < max_players; p++)
@@ -4738,25 +5319,89 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 						if (!controller_start(p)) return 1;
 						break;
 					}
-				for (int p = 0; p < max_players; p++)
-					if (paused && !network_cabinet.active() && pads[p] && SDL_GetGamepadID(pads[p]) == event.gbutton.which &&
-						pad_binding(p, C_MENU) == event.gbutton.button) {
-						paused = false;
-						if (cabinets[p])
-							cabinets[p]->pad.menu_was = cabinets[p]->pad.back_was = cabinets[p]->pad.back_combo = true;
-						fprintf(stderr, "two cabinets: resumed both from cabinet %d\n", p + 1);
-					}
 			}
 			else if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
 				if (event.key.scancode == SDL_SCANCODE_ESCAPE && !join_overlay.is_open()) {
-					open_menu();
+					open_menu(false);
+					continue;
+				}
+				int replay_player = -1;
+				for (int p = 0; p < cabinet_count; p++)
+					if (cabinets[p]->replay_active) { replay_player = p; break; }
+				const bool replay_active = replay_player >= 0;
+				const auto replay_key = replay_active
+					? cabinets[replay_player]->replay_session->key_action(cabinets[replay_player]->game->controls(),
+						bindings[replay_player], event.key.scancode, event.key.mod, join_overlay.is_open())
+					: replay_control_action::none;
+				if (replay_active && !join_overlay.is_open()) {
+					if (replay_key == replay_control_action::toggle_inputs) {
+						toggle_replay_hud();
+						continue;
+					}
+					bool camera_key = false;
+					for (int p = 0; p < cabinet_count; p++)
+						if (cabinets[p]->replay_active &&
+							cabinets[p]->replay_session->key_action(cabinets[p]->game->controls(),
+								bindings[p], event.key.scancode, event.key.mod, false) == replay_control_action::camera_key) {
+							if (!cabinets[p]->replay_camera_was)
+								change_cabinet_replay_camera(p, replay_session::camera_action::vr_view);
+							cabinets[p]->replay_camera_was = true;
+							camera_key = true;
+						}
+					if (camera_key) continue;
+					if (replay_key == replay_control_action::camera_live) {
+						for (int p = 0; p < cabinet_count; p++)
+							change_cabinet_replay_camera(p, replay_session::camera_action::toggle_live);
+						continue;
+					}
+					if (replay_key == replay_control_action::restart) {
+						restart_race_replays();
+						continue;
+					}
+					if (replay_key == replay_control_action::pause) {
+						pause_race_replays();
+						continue;
+					}
+				}
+				if (replay_key == replay_control_action::pause) {
+					pause_race_replays();
+					continue;
+				}
+				if (replay_key == replay_control_action::toggle_speed && free_camera_machine(0).free_cam()) {
+					for (int p = 0; p < instance_count(); p++) {
+						if (!cabinets[p]) continue;
+						auto &camera = free_camera_machine(p);
+						if (camera.free_cam()) {
+							camera.free_cam_reset();
+							camera.redraw();
+						}
+					}
+					next_picture = {};
+					continue;
+				}
+				if (replay_key == replay_control_action::toggle_speed) {
+					change_replay_speed(0);
+					continue;
+				}
+				if (replay_active && free_camera_machine(0).free_cam() &&
+					(replay_key == replay_control_action::rewind || replay_key == replay_control_action::forward ||
+					 replay_key == replay_control_action::faster || replay_key == replay_control_action::slower))
+					continue;
+				if (replay_active && !free_camera_machine(0).free_cam() &&
+					(replay_key == replay_control_action::rewind || replay_key == replay_control_action::forward)) {
+					if (replay_key == replay_control_action::rewind) change_replay_direction(-1);
+					else forward_race_replays(replay_player);
+					continue;
+				}
+				if (replay_active && !free_camera_machine(0).free_cam() &&
+					(replay_key == replay_control_action::faster || replay_key == replay_control_action::slower)) {
+					change_replay_speed(replay_key == replay_control_action::faster ? 1 : -1);
 					continue;
 				}
 				if (event.key.scancode == SDL_SCANCODE_F4 && !join_overlay.is_open()) {
-					const bool enabled = !cabinets[0]->machine.free_cam();
+					const bool enabled = !free_camera_machine(0).free_cam();
 					set_free_camera(enabled);
 					fprintf(stderr, "two cabinets: free camera %s\n", enabled ? "on" : "off");
-					if (join_overlay.ready()) join_overlay.toast(enabled ? "Free camera on" : "Free camera off");
 					continue;
 				}
 				if (on_demand && event.key.scancode == bindings[1].key[C_START] && !request_join()) return 1;
@@ -4765,14 +5410,32 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 						if (p == 0) player1_started = true;
 						cabinets[p]->pad.start_delay = 0;
 					}
-				if (event.key.scancode == SDL_SCANCODE_P) {
-					if (network_cabinet.active()) {
+				if ((!replay_active && event.key.scancode == SDL_SCANCODE_P) ||
+					replay_key == replay_control_action::end) {
+					if (network_cabinet.active() && !replay_active) {
 						if (network_cabinet.host()) network_cabinet.pause(!network_cabinet.paused() ||
 							network_cabinet.countdown() != 0, SDL_GetTicks());
 						else join_overlay.toast("Only the host can pause or resume the LAN race.");
 						continue;
 					}
-					paused = !paused;
+					if (!replay_active && join_overlay.ready() && cabinet_count == 1 && lan.role() == LAN_OFF &&
+						cabinets[0]->game->replay() && cabinets[0]->game->in_active_race()) {
+						open_menu(false);
+						continue;
+					}
+					if (replay_active) {
+						if (solo_race_replay()) {
+							open_menu(false);
+							continue;
+						}
+						stop_race_replays();
+						paused = false;
+					} else if (!paused && cabinet_count == 1 &&
+						!cabinets[0]->machine.free_cam() &&
+						race_replay_available(*cabinets[0]->game)) {
+						start_race_replays(true);
+						paused = true;
+					} else paused = !paused;
 					fprintf(stderr, "local session: %s at frame %d (player cabinets=%d, live monitor=%s, retired cabinets=%zu)\n",
 						paused ? "paused" : "resumed", frames, cabinet_count,
 						cabinets[monitor_slot] ? "on" : "off", retired_cabinets.size());
@@ -4840,13 +5503,18 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				}
 			}
 		}
+		const bool replay_menu_held = join_overlay.is_open() || menu_was_open;
 		if (join_overlay.is_open() != menu_was_open) {
 			menu_was_open = join_overlay.is_open();
+			if (!menu_was_open) menu_plays_attract = false;
 			if (network_cabinet.active() && network_cabinet.host())
 				network_cabinet.pause(menu_was_open, SDL_GetTicks());
-			paused = menu_was_open && !network_cabinet.active();
+			paused = ((menu_was_open && !menu_plays_attract) || replay_pauses_live) && !network_cabinet.active();
 			if (audio) {
-				if ((menu_was_open && !network_cabinet.active()) || network_cabinet.paused()) SDL_PauseAudioStreamDevice(audio.get());
+				if (menu_was_open && menu_plays_attract && !SDL_ClearAudioStream(audio.get()))
+					fprintf(stderr, "two cabinets: cannot clear audio for the menu: %s\n", SDL_GetError());
+				if ((paused && !replay_active()) || network_cabinet.paused() || menu_plays_attract)
+					SDL_PauseAudioStreamDevice(audio.get());
 				else SDL_ResumeAudioStreamDevice(audio.get());
 			}
 			if (!menu_was_open) {
@@ -4896,13 +5564,36 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				last = SDL_GetTicksNS();
 			}
 		}
+		if (prepare_pause_replay) {
+			prepare_pause_replay = false;
+			start_race_replays(true);
+			if (!cabinets[0]->replay_active) {
+				paused = true;
+				if (audio) SDL_PauseAudioStreamDevice(audio.get());
+			}
+		}
+		if (resume_requested) {
+			resume_requested = false;
+			stop_race_replays();
+			if (!network_cabinet.active()) {
+				paused = false;
+				frame_clock.reset();
+				last = SDL_GetTicksNS();
+				if (audio) SDL_ResumeAudioStreamDevice(audio.get());
+			}
+		}
+		if (watch_replay_requested) {
+			watch_replay_requested = false;
+			start_race_replays(false, true);
+		}
 		if (lan_open_requested) {
 			lan_open_requested = false;
 			ensure_lan_name();
+			menu_plays_attract = false;
 			join_overlay.open(main_page());
 			join_overlay.push(lan_page());
 		}
-		if (join_overlay.is_open() && !network_cabinet.active()) paused = true;
+		if (((join_overlay.is_open() && !menu_plays_attract) || replay_pauses_live) && !network_cabinet.active()) paused = true;
 		if (network_cabinet.active()) paused = network_cabinet.paused();
 		const bool lan_paused = network_cabinet.active() && paused;
 		if (lan_paused != lan_was_paused) {
@@ -4912,7 +5603,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			next_picture = {};
 			if (audio) {
 				SDL_ClearAudioStream(audio.get());
-				if (paused) SDL_PauseAudioStreamDevice(audio.get());
+				if ((paused && !replay_active()) || menu_plays_attract) SDL_PauseAudioStreamDevice(audio.get());
 				else SDL_ResumeAudioStreamDevice(audio.get());
 			}
 		}
@@ -4920,7 +5611,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		const uint64_t camera_now = SDL_GetTicksNS();
 		const float camera_dt = float(std::clamp(double(camera_now - free_cam_last) / 1e9, 0.0, 0.1));
 		free_cam_last = camera_now;
-		if (cabinets[0]->machine.free_cam() && !join_overlay.is_open()) {
+		if (free_camera_machine(0).free_cam() && !join_overlay.is_open()) {
 			const bool *keys = SDL_GetKeyboardState(nullptr);
 			const float speed = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT] ? 4.0f : 1.0f;
 			const float forward = float(int(keys[SDL_SCANCODE_W]) - int(keys[SDL_SCANCODE_S])) * 35.0f * speed * camera_dt;
@@ -4930,7 +5621,11 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			const float pitch = float(int(keys[SDL_SCANCODE_UP]) - int(keys[SDL_SCANCODE_DOWN])) * 1.5f * camera_dt;
 			if (forward || right || up || yaw || pitch) {
 				for (int p = 0; p < instance_count(); p++)
-					if (cabinets[p]) cabinets[p]->machine.free_cam_move(forward, right, up, yaw, pitch);
+					if (cabinets[p]) {
+						auto &camera = free_camera_machine(p);
+						camera.free_cam_move(forward, right, up, yaw, pitch);
+						camera.redraw();
+					}
 				next_picture = {};
 			}
 		}
@@ -4945,7 +5640,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			next_pad_scan = SDL_GetTicks() + 1000;
 		}
-		if (on_demand && cabinet_count < max_players && lan.role() == LAN_OFF) {
+		if (on_demand && cabinet_count < max_players && lan.role() == LAN_OFF && !join_overlay.is_open()) {
 			const bool *keys = SDL_GetKeyboardState(nullptr);
 			const bool key_start = bindings[cabinet_count].key[C_START] != SDL_SCANCODE_UNKNOWN &&
 				keys[bindings[cabinet_count].key[C_START]];
@@ -4962,22 +5657,28 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		const uint64_t now = SDL_GetTicksNS();
 		if (wake_clock.update()) {
 			fprintf(stderr, "clock: sleep-inclusive clock detected a gap; restarting playback\n");
-			sound_recovery.update(audio, sound_spec, hidden ? 0 : 1, !paused && !fast_forward, SDL_GetTicks(), true);
+			const bool replay_active_now = replay_active();
+			sound_recovery.update(audio, sound_spec, hidden ? 0 : 1,
+				(!paused || replay_active_now) && !fast_forward && !menu_plays_attract,
+				SDL_GetTicks(), true, (paused && !replay_active_now) || menu_plays_attract);
 			frame_clock.reset();
 			last = now;
-		} else if (sound_recovery.update(audio, sound_spec, hidden ? 0 : 1, !paused && !fast_forward, SDL_GetTicks())) {
+		} else if (sound_recovery.update(audio, sound_spec, hidden ? 0 : 1,
+			(!paused || replay_active()) && !fast_forward && !menu_plays_attract,
+			SDL_GetTicks(), false, (paused && !replay_active()) || menu_plays_attract)) {
 			frame_clock.reset();
 			last = now;
 		}
 		const double elapsed = std::min(0.1, double(now - last) / 1e9);
+		if (audio && !replay_active() && !set_audio_playback_speed(audio.get(), 1)) return 1;
 		last = now;
 		if (paused) frame_clock.reset();
-		else if (fast_forward || lan_booting) {
+		else if ((fast_forward && !menu_plays_attract) || lan_booting) {
 			frame_clock.reset();
 			frame_clock.update(4.0 / FRAME_HZ);
 		} else {
 			const double frame_bytes = double(m1audio::OUT_RATE) / FRAME_HZ * 2 * sizeof(int16_t);
-			frame_clock.update(elapsed, audio ? SDL_GetAudioStreamQueued(audio.get()) / frame_bytes : -1);
+			frame_clock.update(elapsed, audio && !menu_plays_attract ? SDL_GetAudioStreamQueued(audio.get()) / frame_bytes : -1);
 		}
 		bool lan_waiting = false;
 		while (frame_clock.due() && (quit_after < 0 || frames < quit_after)) {
@@ -5051,6 +5752,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			const bool lan_boot_frame = lan_booting;
 			lan_picture_wait.reset();
+			for (int p = 0; p < cabinet_count; p++)
+				if (auto *replay = cabinets[p]->game->replay()) replay->begin_race_record_frame();
 			display_trace.log("simulation begin", cabinets[0]->display->window);
 			run_frame();
 			display_trace.log("simulation returned", cabinets[0]->display->window);
@@ -5066,6 +5769,147 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				if (!finish_lan(false)) return 1;
 				break;
 			}
+		}
+		if (!lan_booting) {
+			std::string replay_error;
+			const uint64_t replay_now = SDL_GetTicksNS();
+			if (replay_now - replay_screen_hz_checked > 1000000000ull) {
+				replay_screen_hz_checked = replay_now;
+				const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(cabinets[0]->display->window));
+				replay_screen_hz = mode ? mode->refresh_rate : 0;
+			}
+			for (int p = 0; p < cabinet_count; p++) {
+				auto &c = *cabinets[p];
+				replay_picture_due[p] = false;
+				if (!c.replay_active) continue;
+				const bool render_settings_changed = c.replay_machine->sync_replay_render_settings(c.machine);
+				if (render_settings_changed && !c.replay_player->seeking()) {
+					c.replay_machine->redraw();
+					next_picture[p] = 0;
+				}
+				const auto controls = c.replay_session->controls(c.game->controls(), bindings[p], pads[p], touch_pad_id);
+				if (controls.camera && !c.replay_camera_was && !join_overlay.is_open())
+					change_cabinet_replay_camera(p,
+						controls.camera_key
+							? replay_session::camera_action::vr_view : replay_session::camera_action::cycle);
+				c.replay_camera_was = controls.camera;
+				if (controls.live && !c.replay_live_was && !join_overlay.is_open())
+					change_cabinet_replay_camera(p, replay_session::camera_action::toggle_live);
+				c.replay_live_was = controls.live;
+				if (controls.alternate && !c.replay_vr_was && !join_overlay.is_open())
+					change_cabinet_replay_camera(p, replay_session::camera_action::vr_view);
+				c.replay_vr_was = controls.alternate;
+				if (controls.target_direction && controls.target_direction != c.replay_target_was &&
+					!controls.camera && !join_overlay.is_open())
+					change_cabinet_replay_target(p, controls.target_direction);
+				c.replay_target_was = controls.target_direction;
+				// The replay moves only on passes that draw its picture, by whole screen refreshes with
+				// vsync: the loop wakes unevenly while the race is paused, and stepping by those gaps
+				// moved the scenery unevenly around a followed car.
+				replay_picture_due[p] = !next_picture[p] || replay_now >= next_picture[p];
+				int replay_vsync = 0;
+				static const bool replay_no_even = getenv("M1_NO_EVEN_PACE") != nullptr;
+				const double replay_refresh_hz = !replay_no_even && !hidden && replay_screen_hz > 0 &&
+					SDL_GetRenderVSync(c.display->renderer, &replay_vsync) && replay_vsync != 0 &&
+					!(SDL_GetWindowFlags(c.display->window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED))
+					? replay_screen_hz : 0;
+				const bool reset_picture = c.replay_player->seeking() ||
+					(c.replay_session->clock().direction() < 0 && !c.replay_session->paused() && replay_picture_due[p]);
+				replay_error = c.replay_session->update(replay_now, replay_refresh_hz, replay_picture_due[p], replay_menu_held);
+				if (reset_picture) next_picture[p] = 0;
+				if (!replay_error.empty()) break;
+				const bool rear = !join_overlay.is_open() && controls.look_back;
+				const bool rear_changed = c.replay_machine->rear_view() != rear;
+				c.replay_machine->set_rear_view(rear);
+				if (rear_changed) {
+					if (!c.replay_machine->smooth()) c.replay_machine->redraw();
+					next_picture[p] = 0;
+				}
+			}
+			if (!replay_error.empty()) {
+				stop_race_replays();
+				const std::string notice = std::string("Replay stopped: ") + replay_error;
+				if (join_overlay.ready()) join_overlay.toast(notice);
+				else fprintf(stderr, "two cabinets: %s\n", notice.c_str());
+			}
+			bool audio_eligible_now = !replay_menu_held;
+			bool active_replay_now = false;
+			float playback_speed = 1;
+			for (int p = 0; p < cabinet_count; p++) {
+				auto &c = *cabinets[p];
+				if (!c.replay_active) continue;
+				if (!active_replay_now) playback_speed = float(c.replay_session->clock().speed());
+				active_replay_now = true;
+				audio_eligible_now &= race_replay::audio_enabled(c.replay_session->clock(), c.replay_session->paused());
+				audio_eligible_now &= !c.replay_player->seeking();
+			}
+			audio_eligible_now &= active_replay_now;
+			if (audio && !set_audio_playback_speed(audio.get(), playback_speed)) return 1;
+			bool reset_audio = false;
+			bool audio_direction_changed = false;
+			for (int p = 0; p < cabinet_count; p++) {
+				auto &c = *cabinets[p];
+				if (!c.replay_active) continue;
+				const size_t position = c.replay_player->position();
+				const int direction = c.replay_session->clock().direction();
+				audio_direction_changed |= direction != c.replay_audio_direction;
+				c.replay_audio_direction = direction;
+				if ((direction > 0 && position < c.replay_audio_cursor) ||
+					(direction < 0 && position > c.replay_audio_cursor)) reset_audio = true;
+			}
+			if (reset_audio || audio_direction_changed || (replay_audio_eligible && !audio_eligible_now)) {
+				if (audio && !SDL_ClearAudioStream(audio.get()))
+					fprintf(stderr, "two cabinets: replay audio clear: %s\n", SDL_GetError());
+			}
+			if (reset_audio || !audio_eligible_now) {
+				for (int p = 0; p < cabinet_count; p++)
+					if (cabinets[p]->replay_active)
+						cabinets[p]->replay_audio_cursor = cabinets[p]->replay_player->position();
+			} else if (audio) {
+				try {
+					std::array<std::vector<int16_t>, 5> tracks;
+					size_t samples = 0;
+					for (int p = 0; p < cabinet_count; p++) {
+						auto &c = *cabinets[p];
+						if (!c.replay_active) continue;
+						const size_t position = c.replay_player->position();
+						if (const auto error = race_replay::append_audio(*c.replay_player, c.replay_audio_cursor, position, tracks[p]);
+							!error.empty()) {
+							fprintf(stderr, "two cabinets: replay audio: %s\n", error.c_str());
+							return 1;
+						}
+						c.replay_audio_cursor = position;
+						samples = std::max(samples, tracks[p].size());
+					}
+					if (samples) {
+						if (samples > size_t(INT_MAX) / sizeof(int16_t)) {
+							fprintf(stderr, "two cabinets: replay audio batch is too large\n");
+							return 1;
+						}
+						mixed.resize(samples);
+						for (size_t sample = 0; sample < samples; sample++) {
+							int sum = 0;
+							for (int p = 0; p < cabinet_count; p++)
+								if (sample < tracks[p].size())
+									sum += tracks[p][sample] * cabinets[p]->config.volume / 100;
+							mixed[sample] = int16_t(std::clamp(sum / cabinet_count, -32768, 32767));
+						}
+						if (!SDL_PutAudioStreamData(audio.get(), mixed.data(), int(samples * sizeof(int16_t)))) {
+							fprintf(stderr, "two cabinets: replay audio queue: %s\n", SDL_GetError());
+							return 1;
+						}
+						sound_recovery.submitted(int(samples * sizeof(int16_t)));
+					}
+				} catch (const std::bad_alloc &) {
+					fprintf(stderr, "two cabinets: replay audio allocation failed\n");
+					return 1;
+				}
+			} else {
+				for (int p = 0; p < cabinet_count; p++)
+					if (cabinets[p]->replay_active)
+						cabinets[p]->replay_audio_cursor = cabinets[p]->replay_player->position();
+			}
+			replay_audio_eligible = audio_eligible_now;
 		}
 		std::array<bool, 5> updated{};
 		const bool shot_due = (shot_at >= 0 && frames >= shot_at && !shot_saved) || test_shot;
@@ -5107,6 +5951,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					machine.set_defer_capture(true);
 					cabinets[0]->game->before_frame();
 				}
+				if (auto *replay = cabinets[0]->game->replay()) replay->begin_race_record_frame();
 				run_frame();
 				if (mid_picture) machine.set_defer_capture(false);
 				ahead_ns = SDL_GetTicksNS() - begin;
@@ -5157,8 +6002,17 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				fprintf(stderr, "two cabinets: picture bounds view=%d window=%dx%d x=%.3f y=%.3f w=%.3f h=%.3f\n",
 					p + 1, width, height, picture.x, picture.y, picture.w, picture.h);
 			}
-			const bool shape_changed = std::fabs(c.machine.aspect() - aspect) > 0.001f;
-			if (picture_now < next_picture[p] && (c.texture || c.composed) && !shape_changed && !shot_due && !screenshot_pending) continue;
+			if (c.replay_active && c.replay_player->seeking() && (c.texture || c.composed)) {
+				updated[p] = true;
+				continue;
+			}
+			const bool replay_active = c.replay_active && bool(c.replay_machine) && !c.replay_player->seeking();
+			const float current_aspect = replay_active ? c.replay_machine->aspect() : c.machine.aspect();
+			const bool shape_changed = std::fabs(current_aspect - aspect) > 0.001f;
+			const bool picture_waiting = replay_active ? next_picture[p] && !replay_picture_due[p] :
+				picture_now < next_picture[p];
+			if (picture_waiting && (c.texture || c.composed) && !shape_changed &&
+				!shot_due && !screenshot_pending) continue;
 			next_picture[p] = next_cabinet_picture(next_picture[p], picture_now, c.config.fps);
 			if (lan_booting) {
 				updated[p] = true;
@@ -5168,17 +6022,60 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (shape_changed) {
 				display_trace.log("aspect change/redraw begin", c.display->window);
 				c.machine.set_aspect(aspect); c.machine.redraw();
+				if (replay_active) {
+					c.replay_machine->set_aspect(aspect);
+					c.replay_machine->redraw();
+				}
 				display_trace.log("aspect change/redraw returned", c.display->window);
 			}
 #ifdef __ANDROID__
-			if (!c.machine.smooth() && !c.arcade_picture_pending && !shape_changed && (c.texture || c.composed)) {
+			if (!replay_active && !c.machine.smooth() && !c.arcade_picture_pending &&
+				!shape_changed && (c.texture || c.composed)) {
 				updated[p] = join_overlay.is_open() || shot_due || screenshot_pending;
 				continue;
 			}
 #endif
 			bool composed = false;
 			bool whole_picture = true;
-			if (c.machine.smooth() && c.compose_enabled) {
+			if (replay_active) {
+				if (c.replay_machine->smooth()) {
+					const double now = double(c.replay_machine->frame_number() - 1) +
+						c.replay_session->clock().presentation_offset();
+					if (c.compose_enabled) {
+						prepare_gpu_targets(c);
+						c.replay_machine->set_gpu3d_target(c.machine.gpu3d_target());
+						c.replay_machine->set_gpu_edge(c.machine.m_gpu_edge);
+						const int rendered = c.replay_machine->render_parts(now, c.parts, false);
+						if (c.machine.gpu3d_target() && !c.replay_machine->gpu3d_target()) {
+							c.machine.set_gpu3d_target(false);
+							unwrap_gpu_targets(c);
+						}
+						if (rendered == 0 && (c.texture || c.composed)) {
+							updated[p] = true;
+							continue;
+						}
+						if (rendered == 1) {
+							const int aa = c.replay_machine->render_scale() / std::max(1, c.config.scale);
+							composed = c.compose.draw(c.parts, c.replay_machine->frame_w(), c.replay_machine->frame_h(),
+								c.replay_machine->render_scale() > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST) &&
+								(aa == 1 || c.compose.resolve(aa, c.replay_machine->frame_w() / aa, c.replay_machine->frame_h() / aa));
+							if (composed) whole_picture = false;
+							else {
+								fprintf(stderr, "two cabinets: replay GPU composition failed (%s); using whole pictures\n", SDL_GetError());
+								unwrap_gpu_targets(c);
+								c.machine.set_gpu3d_target(false);
+								c.machine.set_parts_mode(false);
+								c.machine.set_gpu_edge(false);
+								c.replay_machine->set_gpu3d_target(false);
+								c.replay_machine->set_gpu_edge(false);
+								c.compose_enabled = false;
+								c.compose.release();
+								c.replay_machine->render_smooth(now, false);
+							}
+						}
+					} else c.replay_machine->render_smooth(now, false);
+				}
+			} else if (c.machine.smooth() && c.compose_enabled) {
 				display_trace.log("GPU targets/parts begin", c.display->window);
 				prepare_gpu_targets(c);
 				const double now = double(c.machine.frame_number() - 1) + frame_clock.fraction();
@@ -5220,10 +6117,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 						c.machine.redraw();
 					} else whole_picture = false;
 				}
-			} else if (c.machine.smooth())
+			} else if (!replay_active && c.machine.smooth())
 				c.machine.render_smooth(double(c.machine.frame_number() - 1) + frame_clock.fraction());
 #ifdef __ANDROID__
-			else if (!shape_changed && c.arcade_picture_pending) {
+			else if (!replay_active && !shape_changed && c.arcade_picture_pending) {
 				if (const auto *parts = c.machine.arcade_parts()) {
 					const int aa = c.machine.render_scale() / std::max(1, c.config.scale);
 					composed = c.compose_enabled &&
@@ -5242,17 +6139,22 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			c.arcade_picture_pending = false;
 #endif
-			if (c.gpu_enabled && c.machine.m_g3.failed > c.gpu_failed) {
+			if (c.gpu_enabled && (c.machine.m_g3.failed > c.gpu_failed ||
+				(c.replay_machine && c.replay_machine->m_g3.failed > c.replay_gpu_failed))) {
+				if (c.replay_machine) c.replay_gpu_failed = c.replay_machine->m_g3.failed;
 				c.machine.set_gpu3d_on(false);
 				c.gpu_enabled = false;
+				if (c.replay_machine) c.replay_machine->sync_replay_render_settings(c.machine);
 				c.machine.set_gpu3d_target(false);
 				unwrap_gpu_targets(c);
 				c.gpu_notice = "The GPU failed a game picture check. Drawing on the CPU; the next launch tries again.";
 				fprintf(stderr, "two cabinets: %s\n", c.gpu_notice.c_str());
+				if (replay_active) join_overlay.toast(c.gpu_notice);
 			}
 			c.composed = composed;
+			const model1 &picture_machine = replay_active ? *c.replay_machine : c.machine;
 			if (whole_picture || !composed) {
-				const int w = c.machine.frame_w(), h = c.machine.frame_h();
+				const int w = picture_machine.frame_w(), h = picture_machine.frame_h();
 				if (!c.texture || w != c.texture_w || h != c.texture_h) {
 					if (c.texture) SDL_DestroyTexture(c.texture);
 					c.texture = create_cabinet_texture(c.display->renderer, w, h);
@@ -5260,7 +6162,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					c.texture_w = w; c.texture_h = h;
 					SDL_SetTextureScaleMode(c.texture, c.config.scale > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
 				}
-				if (!SDL_UpdateTexture(c.texture, nullptr, c.machine.frame().data(), w * 4)) {
+				if (!SDL_UpdateTexture(c.texture, nullptr, picture_machine.frame().data(), w * 4)) {
 					fprintf(stderr, "two cabinets: texture upload: %s\n", SDL_GetError());
 					return 1;
 				}
@@ -5345,17 +6247,47 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					build_notice = "Building " + what + (step.empty() ? std::string("...") : ": " + step);
 				}
 				notice = build_notice;
+				bool replay_notice_active = false;
+				bool progress_ready = true;
+				SDL_FRect replay_viewport{};
+				for (int player = 0; player < cabinet_count; player++)
+					if (cabinets[player]->replay_active) {
+						replay_notice_active = true;
+						const auto &c = *cabinets[player];
+						replay_viewport = cabinet_picture_rect(viewports[player], picture_aspects[player]);
+						progress_ready = join_overlay.set_replay_progress(
+							race_replay::progress_fraction(c.replay_player->position(), c.replay_player->length(), c.replay_session->clock()),
+							race_replay::speed_label(c.replay_session->clock().speed()),
+							race_replay::elapsed_label(c.replay_player->position(), c.replay_player->length(), c.replay_session->clock(), FRAME_HZ),
+							race_replay::duration_label(c.replay_player->length(), FRAME_HZ));
+						const double position = double(c.replay_player->position()) +
+							c.replay_session->clock().presentation_offset();
+						const auto *input = c.replay_player->analog_input_at(position);
+						if (input) {
+							const auto values = c.replay_session->input_indicators(*input);
+							if (values)
+								progress_ready = join_overlay.set_replay_inputs((*values)[0], (*values)[1], (*values)[2]) &&
+									progress_ready;
+							else join_overlay.clear_replay_inputs();
+						} else progress_ready = false;
+						break;
+					}
+				if (!replay_notice_active) join_overlay.clear_replay_inputs();
+				const bool paused_notice_active = !replay_notice_active && paused && host_game().name == "vr" &&
+					cabinet_count == 1 && !network_cabinet.active();
+				if (paused_notice_active) notice = "Paused";
 				for (int view = 0; view < instance_count(); view++)
-					if (cabinets[view] && !cabinets[view]->gpu_notice.empty())
+					if (!replay_notice_active && cabinets[view] && !cabinets[view]->gpu_notice.empty())
 						notice += (notice.empty() ? "" : "\n") +
 							(view == monitor_slot ? std::string("Live Monitor: ") : cabinet_count == 1 ? "" : player_name(view) + ": ") +
 							cabinets[view]->gpu_notice;
-				if (!join_overlay.set_notice(notice)) {
-					fprintf(stderr, "two cabinets: GPU status notice unavailable\n");
+				if (!progress_ready || (!replay_notice_active && !join_overlay.set_notice(notice, false, paused_notice_active
+					? game_menu::notice_style::notification : game_menu::notice_style::banner))) {
+					fprintf(stderr, "two cabinets: session status notice unavailable\n");
 					return 1;
 				}
 				display_trace.log("menu render begin", window);
-				join_overlay.render();
+				join_overlay.render(replay_notice_active ? &replay_viewport : nullptr);
 				display_trace.log("menu render returned", window);
 			}
 			if (shot_due && p == 0) {
@@ -6018,6 +6950,7 @@ int main(int argc, char **argv)
 	host_context game_ctx{ m, dir, find_assets(), g_pc_mode, [&] { cfg_dirty = true; }, {}, {}, {} };
 	game_ctx.replay = replay_mode;
 	game_ctx.link_player = link_player;
+	game_ctx.race_replay_enabled = game_part.replay() && link_player == 0;
 	if (!interp) game_ctx.restart_cpu_runtime = [] { rec::reset_run_state(); };
 	game_part.start(game_ctx);   // (before the code is recompiled: an instruction it changes goes in it)
 	const std::string rank_path = *game_part.save_sidecar_name() ? save_dir + "/" + game_part.save_sidecar_name() : std::string();
@@ -6090,6 +7023,7 @@ int main(int argc, char **argv)
 	};
 	const game::video_traits *traits = game::get_definition(host_game()).video;
 	const bool has_skies = traits && !traits->skies.empty();
+	const bool has_background_filter = has_skies;
 	if (has_skies) {   // hi-res stage skies: the game's, then the player's own, which win
 		load_backgrounds(m, find_assets() + "/games/" + std::string(host_game().name) + "/backgrounds");
 		load_backgrounds(m, dir + "/backgrounds");
@@ -6243,6 +7177,8 @@ int main(int argc, char **argv)
 	if (!ren) return fail("Couldn't start the graphics");
 	SDL_SetRenderVSync(ren, 1);          // one picture per refresh of the screen (smooth motion fills them)
 	SDL_Texture *tex = nullptr;
+	std::unique_ptr<replay_session> race_session;
+	model1 *race_replay_machine = nullptr;
 	auto aa_now = [&] { return m.render_scale() / std::max(1, cfg.scale); };   // the antialiasing in use
 	// Antialiasing: the picture is drawn cfg.aa times larger each way and each aa x aa block
 	// averaged into one pixel of what is shown.
@@ -6250,10 +7186,10 @@ int main(int argc, char **argv)
 	auto shown_h = [&] { return m.frame_h() / aa_now(); };
 	std::vector<uint32_t> aa_buf;
 	// the antialiased picture into dst (stride in pixels): a buffer, or the texture's own memory
-	auto aa_into = [&](uint32_t *dst, size_t stride) {
+	auto aa_into = [&](const model1 &picture, uint32_t *dst, size_t stride) {
 		const int k = aa_now();
-		const int w = shown_w(), h = shown_h(), sw = m.frame_w();
-		const uint32_t *src = m.frame().data();
+		const int w = shown_w(), h = shown_h(), sw = picture.frame_w();
+		const uint32_t *src = picture.frame().data();
 		// red and blue added together in one word (0x00ff00ff lanes), green in another: 9 pixels
 		// fit (9 x 255 < 4096), and the average is a multiply and a shift, not a divide
 		parallel_rows(h, [&](int y0, int y1) {
@@ -6295,10 +7231,10 @@ int main(int argc, char **argv)
 			}
 		});
 	};
-	auto shown_frame = [&]() -> const uint32_t * {
-		if (aa_now() == 1) return m.frame().data();
+	auto shown_frame = [&](const model1 &picture) -> const uint32_t * {
+		if (aa_now() == 1) return picture.frame().data();
 		aa_buf.resize(size_t(shown_w()) * shown_h());
-		aa_into(aa_buf.data(), shown_w());
+		aa_into(picture, aa_buf.data(), shown_w());
 		return aa_buf.data();
 	};
 	// the picture into the texture: antialiasing averages straight into its memory (no extra copy)
@@ -6651,19 +7587,33 @@ int main(int argc, char **argv)
 	int gpu_pictures = 0, gpu_checked = 0, gpu_differ = 0;
 	int gpu_check_from = 0;             // (the GPU's pictures counted from here for the checks: a new scale or antialiasing checks again)
 	// the picture on screen, for a file: put together by the GPU, it's drawn whole again first
-	auto saved_frame = [&] { if (m.frame_unshown()) m.redraw(); return shown_frame(); };
+	auto saved_frame = [&]() -> const uint32_t * {
+		if (race_replay_machine) {
+			if (race_replay_machine->frame_w() != m.frame_w() || race_replay_machine->frame_h() != m.frame_h()) {
+				fprintf(stderr, "replay screenshot: picture size differs from the live display\n");
+				return nullptr;
+			}
+			if (race_replay_machine->smooth())
+				race_replay_machine->render_smooth(double(race_replay_machine->frame_number() - 1) +
+					race_session->clock().presentation_offset(), false);
+			return shown_frame(*race_replay_machine);
+		}
+		if (m.frame_unshown()) m.redraw();
+		return shown_frame(m);
+	};
 	bool curtain = false;                // this pass: the frame to show is a curtain shown during a held scene change
 	auto upload = [&] {
 		show_target = false;
 		// frame() put together in parts holds only the 3D, or a held scene's unshown picture: the
 		// picture on show, drawn whole, is what goes up (but a curtain shown during a hold is
 		// frame() as it is: redrawn, it was the scene before the hold, at the cost of a whole picture)
-		if (m.frame_unshown() && !curtain) m.redraw();
+		if (m.frame_unshown() && !curtain &&
+			!(race_replay_machine && !race_session->player()->seeking())) m.redraw();
 		void *px; int pitch;
 		if (aa_now() > 1 && SDL_LockTexture(tex, nullptr, &px, &pitch)) {
-			aa_into(static_cast<uint32_t *>(px), size_t(pitch) / 4);
+			aa_into(m, static_cast<uint32_t *>(px), size_t(pitch) / 4);
 			SDL_UnlockTexture(tex);
-		} else SDL_UpdateTexture(tex, nullptr, shown_frame(), shown_w() * 4);
+		} else SDL_UpdateTexture(tex, nullptr, shown_frame(m), shown_w() * 4);
 	};
 	bool still_dirty = true;   // paused or in the menu: the picture changed since it was last uploaded
 	auto make_texture = [&] {
@@ -6815,7 +7765,10 @@ int main(int argc, char **argv)
 #ifdef __ANDROID__
 	SDL_JoystickID touch_pad_id = android_touch_update();
 	bool touch_menu_open = false;
+	bool touch_replay_open = false;
 	std::optional<bool> touch_pc_mode;
+#else
+	constexpr SDL_JoystickID touch_pad_id = 0;
 #endif
 	auto guid_of = gamepad_guid;
 	// each player's pad: the one chosen (by its GUID) if it is there, else the next free one
@@ -6881,7 +7834,7 @@ int main(int argc, char **argv)
 
 	// ---- the menu (Esc, or View on a pad) ----
 	game_menu menu;
-	if (!menu.init(win, ren, find_assets()))
+	if (!menu.init(win, ren, find_assets(), game_part.replay_wheel_image()))
 		fprintf(stderr, "menu: couldn't load assets/ui (the game runs without it)\n");
 	menu.set_footer(host_display_app_name() + " " + M1_VERSION + (*M1_DATE ? std::string(" \u00b7 ") + M1_DATE : ""));
 	// a new scale or shape reallocates the picture: draw it again at once when the game is stopped
@@ -6994,6 +7947,16 @@ int main(int argc, char **argv)
 	game_ctx.refresh_menu = [&] { menu.refresh(); };
 	game_ctx.toast = [&](const std::string &text) { menu.toast(text, 8); };
 	game_ctx.close_menu = [&] { menu.close(); paused = false; };
+	bool race_replay_active = false, menu_plays_attract = false;
+	size_t race_replay_audio_cursor = 0;
+	int race_replay_audio_direction = 1;
+	bool race_replay_audio_eligible = false;
+	auto free_camera_machine = [&]() -> model1& {
+		return race_replay_active && race_replay_machine ? *race_replay_machine : m;
+	};
+	auto notify_free_camera = [&](bool enabled) {
+		menu.toast(enabled ? "Free camera on (WASD, Q/E, arrow keys; R resets)" : "Free camera off");
+	};
 	auto display_page = [&] {
 		display_menu_actions actions;
 		actions.push_page = [&](menu_page p) { menu.push(std::move(p)); };
@@ -7085,16 +8048,19 @@ int main(int argc, char **argv)
 			cfg_dirty = true;
 			if (!cfg.show_fps) menu.set_fps("");
 		};
-		actions.free_camera = [&] { return on_off(m.free_cam()); };
+		actions.free_camera = [&] { return on_off(free_camera_machine().free_cam()); };
 		actions.change_free_camera = [&](int) {
-			m.set_free_cam(!m.free_cam());
-			m.set_stopped(true);
-			m.redraw();
-			m.set_stopped(false);
-			still_dirty = true;
+			auto &camera = free_camera_machine();
+			camera.set_free_cam(!camera.free_cam());
+			camera.set_stopped(true);
+			camera.redraw();
+			camera.set_stopped(false);
+			if (race_replay_active) show_frame = true;
+			else still_dirty = true;
+			notify_free_camera(camera.free_cam());
 			menu.refresh();
 		};
-		actions.has_background_filter = has_skies;
+		actions.has_background_filter = has_background_filter;
 		actions.has_show_fps = true;
 		actions.has_free_camera = free_cam_supported;
 		actions.picture_items = game_part.display_picture_menu_items();
@@ -7187,7 +8153,8 @@ int main(int argc, char **argv)
 							// the game's own keys (pause, reset, the menu's shortcuts, the cabinet's coin and
 							// test buttons) stay theirs: wait for another key
 							static const SDL_Scancode RESERVED[] = { SDL_SCANCODE_P, SDL_SCANCODE_TAB, SDL_SCANCODE_F3, SDL_SCANCODE_F4,
-								SDL_SCANCODE_F5, SDL_SCANCODE_F6, SDL_SCANCODE_F9, SDL_SCANCODE_F11, SDL_SCANCODE_F12 };
+								SDL_SCANCODE_F5, SDL_SCANCODE_F6, SDL_SCANCODE_F9, SDL_SCANCODE_F11,
+								SDL_SCANCODE_F12, SDL_SCANCODE_SPACE };
 							for (SDL_Scancode r : RESERVED) if (k == r) return false;
 							for (const auto &sk : SYS_KEYS) if (k == sk.key) return false;
 							// a key does one thing: take it off whatever had it
@@ -7336,21 +8303,76 @@ int main(int argc, char **argv)
 		pg.items.push_back(back_item());
 		return pg;
 	};
+	bool resume_requested = false;
+	bool prepare_pause_replay = false;
+	bool watch_replay_requested = false;
+	auto solo_race_replay = [&] {
+		return race_replay_active && !link_player && race_session->instant() && game_part.in_active_race();
+	};
 	auto main_page = [&] {
 		menu_page p{ "", "", {} };
-		p.items.push_back({ "Resume", "Back to the game.", {}, {}, [&] { menu.close(); } });
+		if (race_replay_active) {
+			const bool solo_replay = solo_race_replay();
+			if (!solo_replay)
+				p.items.push_back({ "Back to replay", "Close the menu and return to replay.", {}, {}, [&] { menu.close(); } });
+			p.items.push_back({ solo_replay ? "Resume race" : "Exit replay", "Exit replay and return to the live game.", {}, {}, [&] {
+				resume_requested = true;
+				menu.close();
+			} });
+			if (solo_replay)
+				p.items.push_back({ "Back to replay", "Close the menu and return to replay.", {}, {}, [&] { menu.close(); } });
+			p.items.push_back({ "Display", "Picture, quality, screen filter and colours.",
+								{}, {}, [&] { menu.push(display_page()); } });
+			if (solo_replay)
+				p.items.push_back({ "Sound", "The overall, music and effects volumes.", {}, {}, [&] { menu.push(sound_page()); } });
+			p.items.push_back({ "Controls", "Each player's controller, keys and buttons.", {}, {}, [&] { menu.push(controls_page()); } });
+			p.items.push_back(quit_item([&] { running = false; }));
+			return p;
+		}
+		const bool racing = game_part.in_active_race();
+		const bool solo_race = racing && game_ctx.race_replay_enabled && !link_player;
+		if (menu_plays_attract)
+			p.items.push_back({ "Close menu", "Close the menu and return to attract mode.", {}, {}, [&] { menu.close(); } });
+		else
+			p.items.push_back({ solo_race ? "Resume race" : "Resume", "Back to the live game.", {}, {}, [&] {
+				resume_requested = game_ctx.race_replay_enabled && !link_player;
+				menu.close();
+			} });
+		if (solo_race && !m.free_cam() && game_part.replay()->instant_replay_available() && race_replay_available(game_part))
+			p.items.push_back({ "Replay", "Watch the recorded race so far.", {}, {}, [&] {
+				prepare_pause_replay = true;
+				menu.close();
+			} });
+		if (!racing && completed_race_replay_available(game_part))
+			p.items.push_back({ "Watch replay", "Watch the completed race from the beginning.", {}, {}, [&] {
+				watch_replay_requested = true;
+				menu.close();
+			} });
 		p.items.push_back({ "Display", "Picture, quality, screen filter and colours.",
 							{}, {}, [&] { menu.push(display_page()); } });
 		p.items.push_back({ "Sound", "The overall, music and effects volumes.", {}, {}, [&] { menu.push(sound_page()); } });
+		if (racing) {
+			p.items.push_back({ "Controls", "Each player's controller, keys and buttons.", {}, {}, [&] { menu.push(controls_page()); } });
+			p.items.push_back(quit_item([&] { running = false; }));
+			return p;
+		}
 		p.items.push_back({ "Game", game_part.has_play_style() ? "Play style and reset." : "Reset the game.",
 							{}, {}, [&] { menu.push(game_page()); } });
 		for (menu_item &i : game_part.menu_items()) p.items.push_back(std::move(i));   // (the game's own pages)
 		p.items.push_back({ "Controls", "Each player's controller, keys and buttons.", {}, {}, [&] { menu.push(controls_page()); } });
 		for (menu_item &i : game_part.menu_items_after_controls()) p.items.push_back(std::move(i));
-		p.items.push_back({ "Quit", "Saves and closes the game.", {}, {}, [&] { running = false; } });
+		p.items.push_back(quit_item([&] { running = false; }));
 		return p;
 	};
-	auto open_menu = [&] { if (menu.ready() && !menu.is_open()) menu.open(main_page()); };
+	auto open_menu = [&](bool pause_into_replay = true) {
+		if (menu.ready() && !menu.is_open()) {
+			prepare_pause_replay = pause_into_replay && game_ctx.race_replay_enabled && !link_player && !m.free_cam() &&
+				race_replay_available(game_part);
+			if (prepare_pause_replay && !race_replay_active) return;
+			menu_plays_attract = !paused && !race_replay_active && !link_player && game_part.in_attract_mode();
+			menu.open(main_page(), !menu_plays_attract);
+		}
+	};
 	// The game's clock: game frames due since it started, paced by the wall clock at the arcade's
 	// rate, trimmed by up to 1% to keep the sound queue at QUEUED frames. A frame runs when the
 	// clock passes it, and smooth motion's picture is for the clock's moment: its fraction is how
@@ -7533,6 +8555,12 @@ int main(int argc, char **argv)
 	// scene changes' hold, its sound
 	bool replay_manual_first = replay_mode;
 	bool controller_restart_pending = false;
+	const race_replay::race_player *race_replay_player = nullptr;
+	uint64_t race_replay_gpu_failed = 0;
+	bool race_replay_was_paused = false;
+	bool race_replay_camera_was = false;
+	bool race_replay_live_was = false, race_replay_vr_was = false;
+	int race_replay_target_was = 0;
 	auto restart_solo_race = [&](bool controller) {
 		gt.wait();
 		if (game_part.quick_restart_race()) {
@@ -7546,9 +8574,134 @@ int main(int argc, char **argv)
 			menu.toast("Race restarted");
 		} else menu.toast("Quick restart is available during the solo race countdown or race.");
 	};
+	auto stop_race_replay = [&] {
+		if (!race_replay_active) return;
+		gt.wait();
+		race_session->stop();
+		race_replay_player = nullptr;
+		race_replay_machine = nullptr;
+		race_replay_active = false;
+		race_replay_audio_cursor = 0;
+		race_replay_audio_eligible = false;
+		gc.reset();
+		show_target = false;
+		paused = race_replay_was_paused;
+		m.redraw();
+		show_frame = true;
+		sync.reset();
+		frame_clock = double(game_run);
+		if (audio) {
+			SDL_ClearAudioStream(audio.get());
+			if (paused || menu.is_open()) SDL_PauseAudioStreamDevice(audio.get());
+			else SDL_ResumeAudioStreamDevice(audio.get());
+		}
+		menu.toast("Replay closed; live race restored");
+	};
+	auto start_race_replay = [&](bool paused_view = false, bool completed_only = false) {
+		if (race_replay_active) {
+			if (paused_view) {
+				race_session->pause(SDL_GetTicksNS());
+				paused = true;
+				race_replay_was_paused = false;
+				show_frame = true;
+				return;
+			}
+			stop_race_replay();
+			return;
+		}
+		if (!game_part.replay() || !game_part.replay()->replay_enabled()) {
+			menu.toast("Race replay is available only in a solo Virtua Racing game");
+			return;
+		}
+		gt.wait();
+		paused_view = !completed_only && (paused_view || paused);
+		try {
+			if (!race_session) race_session = game_part.replay()->create_replay_session(m);
+			if (const auto error = race_session->start(paused_view, !completed_only, SDL_GetTicksNS(),
+				cfg.smooth_bg, cfg.aa == 0); !error.empty()) {
+				menu.toast(error);
+				return;
+			}
+			race_session->set_hud_visible(menu.replay_inputs_enabled());
+			race_replay_machine = race_session->machine();
+			race_replay_player = race_session->player();
+			race_replay_audio_cursor = race_replay_player->position();
+			race_replay_audio_direction = race_session->clock().direction();
+			race_replay_audio_eligible = false;
+			race_replay_gpu_failed = 0;
+			race_replay_active = true;
+			gc.reset();
+			show_target = false;
+			const auto controls = race_session->controls(game_part.controls(), cfg.ctl[0], pads[0], touch_pad_id);
+			race_replay_camera_was = controls.camera;
+			race_replay_target_was = controls.target_direction;
+			race_replay_live_was = controls.live;
+			race_replay_vr_was = controls.alternate;
+			race_replay_was_paused = paused_view ? false : paused;
+			paused = true;
+			show_frame = true;
+			if (audio) {
+				SDL_ClearAudioStream(audio.get());
+				SDL_PauseAudioStreamDevice(audio.get());
+			}
+		} catch (const std::bad_alloc &) {
+			if (race_session) race_session->stop();
+			race_replay_player = nullptr;
+			race_replay_machine = nullptr;
+			menu.toast("Could not allocate the race replay machine");
+		} catch (const std::exception &error) {
+			if (race_session) race_session->stop();
+			race_replay_player = nullptr;
+			race_replay_machine = nullptr;
+			menu.toast(std::string("Race replay failed: ") + error.what());
+		}
+	};
+	auto pause_race_replay = [&] {
+		const auto error = race_session->toggle_pause(SDL_GetTicksNS());
+		if (!error.empty()) menu.toast("Replay seek failed: " + error);
+	};
+	auto change_replay_speed = [&](int delta) {
+		race_session->change_speed(delta, SDL_GetTicksNS());
+	};
+	auto change_replay_direction = [&](int direction) {
+		const auto error = race_session->set_direction(direction, SDL_GetTicksNS());
+		if (!error.empty()) menu.toast("Replay seek failed: " + error);
+		show_frame = true;
+	};
+	auto restart_race_replay = [&] {
+		if (const auto error = race_session->restart(SDL_GetTicksNS()); !error.empty())
+			menu.toast("Replay seek failed: " + error);
+		show_frame = true;
+	};
+	auto step_race_replay = [&] {
+		if (const auto error = race_session->step(SDL_GetTicksNS()); !error.empty())
+			menu.toast("Replay seek failed: " + error);
+		show_frame = true;
+	};
+	auto forward_race_replay = [&] {
+		if (race_session->paused() && race_replay_player->target() < race_replay_player->length())
+			step_race_replay();
+		else change_replay_direction(1);
+	};
+	auto change_race_replay_camera = [&](replay_session::camera_action action) {
+		if (const auto error = race_session->change_camera(action); !error.empty()) menu.toast(error);
+	};
+	auto change_race_replay_target = [&](int direction) {
+		if (const auto error = race_session->change_target(direction); !error.empty()) menu.toast(error);
+	};
+	auto toggle_replay_hud = [&] {
+		menu.toggle_replay_inputs();
+		race_session->set_hud_visible(menu.replay_inputs_enabled());
+		show_frame = true;
+	};
 	// (in two: what the host reads, on its thread; what the frame's start does with them, before_frame
 	// on the game's thread when the frame runs there mid-picture)
 	auto read_frame_inputs = [&]() -> bool {
+		if (menu.is_open()) {
+			if (!menu_plays_attract) return false;
+			suppress_game_inputs(m);
+			return true;
+		}
 		if (hud_benchmark) {
 			const auto in = hud_benchmark->frame(int(game_run + 1), m);
 			for (size_t port = 0; port < in.pressed.size(); ++port) m.m_inputs[port] = uint8_t(~in.pressed[port]);
@@ -7570,13 +8723,23 @@ int main(int argc, char **argv)
 #else
 		const player_controls *input_controls = cfg.ctl;
 #endif
-		switch (read_inputs(m, pads, pstate, input_controls, controls, game_part, g_service)) {
-		case hotkey::menu: open_menu(); break;
+		switch (read_inputs(m, pads, pstate, input_controls, controls, game_part, g_service,
+			race_replay_active)) {
+		case hotkey::menu: open_menu(false); break;
 		case hotkey::scale: player_scale_to(cfg.scale % 4 + 1); break;
 		case hotkey::aspect: set_shape((aspect_i + 1) % N_ASPECTS); break;
 		case hotkey::free_cam:
-			menu.toast(m.free_cam() ? "Free camera on (View + R3 to toggle)" : "Free camera off");
-			if (paused) redraw_if_stopped();
+			if (race_replay_active) {
+				auto &camera = free_camera_machine();
+				camera.set_free_cam(!camera.free_cam());
+				camera.set_stopped(true);
+				camera.redraw();
+				camera.set_stopped(false);
+				show_frame = true;
+			} else {
+				if (paused) redraw_if_stopped();
+			}
+			notify_free_camera(free_camera_machine().free_cam());
 			break;
 		case hotkey::restart_race: controller_restart_pending = true; break;
 		case hotkey::none: break;
@@ -7645,13 +8808,13 @@ int main(int argc, char **argv)
 					m.smooth_state(sa, older, newer);
 					if (older < 0 || uint64_t(older) + 1 < hold_from) m.smooth_cut();
 				}
-				if (recorder.active() && !recorder.write_audio(m.m_audio_out)) {
+				if (recorder.active() && !menu_plays_attract && !recorder.write_audio(m.m_audio_out)) {
 					fprintf(stderr, "record: %s\n", recorder.error().c_str());
 					record_failed = true;
 					running = false;
 					recorder.finish();
 				}
-				if (audio && !ff) {
+				if (audio && !ff && !menu_plays_attract) {
 					if (SDL_GetAudioStreamQueued(audio.get()) == 0) perf.starved++;   // the sound ran dry: a crackle
 					const int bytes = int(m.m_audio_out.size() * 2);
 					if (!SDL_PutAudioStreamData(audio.get(), m.m_audio_out.data(), bytes))
@@ -7681,6 +8844,7 @@ int main(int argc, char **argv)
 				m.set_defer_capture(true);
 				apply_frame_inputs();
 			}
+			if (auto *replay = game_part.replay()) replay->begin_race_record_frame();
 			m.run_frame();
 			m.set_defer_capture(false);
 			ahead_ns = SDL_GetTicksNS() - t;
@@ -7874,6 +9038,8 @@ int main(int argc, char **argv)
 #endif
 		if (!started_at) { started_at = SDL_GetTicksNS(); log_state("the start"); }
 		bool in_texture = false;           // this pass's picture is on the GPU already (or the last one stays)
+		bool replay_composed = false;
+		bool replay_held = false;
 		curtain = carried_curtain;
 		carried_curtain = false;
 		bool cut_hold = false;             // this pass's picture stays on purpose (a camera cut's hold)
@@ -7887,7 +9053,8 @@ int main(int argc, char **argv)
 		tp = trace_pass{};
 		const int64_t pass = frames_run++;   // counted in every run: M1_MENU_KEYS and M1_SHOT_AT work without M1_QUIT_AFTER
 		if (quit_after >= 0 && pass >= quit_after) {
-			write_png("build/host_last.png", saved_frame(), shown_w(), shown_h());
+			if (const auto *picture = saved_frame())
+				write_png("build/host_last.png", picture, shown_w(), shown_h());
 			break;
 		}
 		if (frames_run >= 30 && (frames_run - 30) % 6 == 0 && size_t((frames_run - 30) / 6) < test_keys.size()) {
@@ -7947,14 +9114,98 @@ int main(int argc, char **argv)
 		const SDL_JoystickID next_touch_pad = android_touch_update();
 		pads_changed = next_touch_pad != touch_pad_id;
 		touch_pad_id = next_touch_pad;
-		if (!touch_pc_mode || *touch_pc_mode != g_pc_mode || touch_menu_open != menu.is_open()) {
+		if (!touch_pc_mode || *touch_pc_mode != g_pc_mode || touch_menu_open != menu.is_open() ||
+			touch_replay_open != race_replay_active) {
 			touch_menu_open = menu.is_open();
 			touch_pc_mode = g_pc_mode;
-			android_touch_ui_state(touch_menu_open, *touch_pc_mode);
+			touch_replay_open = race_replay_active;
+			android_touch_ui_state(touch_menu_open, *touch_pc_mode, race_replay_active);
 		}
 #endif
 		while (SDL_PollEvent(&e)) {
 			log_display_event(e, win, ren, display_trace);
+			if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_UP || e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) &&
+				!menu.is_open() && game_ctx.race_replay_enabled && !link_player && pads[0] &&
+				SDL_GetGamepadID(pads[0]) == e.gbutton.which &&
+				(e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK ||
+				 (pstate[0].back_was && back_combo_button(e.gbutton.button))))
+				gt.wait();
+			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_UP && !menu.is_open() &&
+				e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK && pads[0] &&
+				SDL_GetGamepadID(pads[0]) == e.gbutton.which && !is_touch_gamepad(pads[0], touch_pad_id) &&
+				(paused || (game_ctx.race_replay_enabled && !link_player && game_part.in_active_race() &&
+				 cfg.ctl[0].pad[C_MENU] == SDL_GAMEPAD_BUTTON_BACK))) {
+				if (pstate[0].back_was && !pstate[0].back_combo) open_menu(false);
+				pstate[0].back_was = pstate[0].back_combo = false;
+			}
+			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && !menu.is_open() &&
+				pads[0] && SDL_GetGamepadID(pads[0]) == e.gbutton.which) {
+				if (e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK && !is_touch_gamepad(pads[0], touch_pad_id) &&
+					(paused || (game_ctx.race_replay_enabled && !link_player && game_part.in_active_race() &&
+					 cfg.ctl[0].pad[C_MENU] == SDL_GAMEPAD_BUTTON_BACK))) {
+					pstate[0].back_was = true;
+					pstate[0].back_combo = false;
+					pstate[0].back_hold.started = SDL_GetTicks();
+					continue;
+				}
+				if (!race_replay_active && game_ctx.race_replay_enabled && !link_player &&
+					pstate[0].back_was && back_combo_button(e.gbutton.button) && game_part.in_active_race())
+					pstate[0].back_combo = true;
+				if (!race_replay_active && e.gbutton.button == SDL_GAMEPAD_BUTTON_START &&
+					menu.ready() && game_ctx.race_replay_enabled && !link_player) {
+					gt.wait();
+					if (game_part.in_active_race()) {
+						open_menu(false);
+						continue;
+					}
+				}
+				const auto global_action = race_replay_active
+					? race_session->global_button_action(SDL_GamepadButton(e.gbutton.button))
+					: replay_control_action::none;
+				if (global_action == replay_control_action::pause) {
+					pause_race_replay();
+					continue;
+				}
+				if (race_replay_active) {
+					const auto button = SDL_GamepadButton(e.gbutton.button);
+					const bool touch = is_touch_gamepad(pads[0], touch_pad_id);
+					const bool view_held = player_controls::pad_down(pads[0], SDL_GAMEPAD_BUTTON_BACK);
+					const auto action = race_session->button_action(button, SDL_GetGamepadButtonLabel(pads[0], button),
+						touch, view_held);
+					if ((action == replay_control_action::end || action == replay_control_action::menu) &&
+						!link_player && race_session->instant()) {
+						gt.wait();
+						if (solo_race_replay()) {
+							open_menu(false);
+							continue;
+						}
+					}
+					if (!touch && view_held) {
+						pstate[0].back_combo = true;
+					}
+					switch (action) {
+					case replay_control_action::toggle_inputs: toggle_replay_hud(); continue;
+					case replay_control_action::pause: pause_race_replay(); continue;
+					case replay_control_action::end: stop_race_replay(); continue;
+					case replay_control_action::menu: open_menu(false); continue;
+					case replay_control_action::restart: restart_race_replay(); continue;
+					case replay_control_action::slower: change_replay_speed(-1); continue;
+					case replay_control_action::faster: change_replay_speed(1); continue;
+					case replay_control_action::rewind: change_replay_direction(-1); continue;
+					case replay_control_action::forward_direction: change_replay_direction(1); continue;
+					case replay_control_action::forward:
+						forward_race_replay();
+						continue;
+					case replay_control_action::previous_car: change_race_replay_target(-1); continue;
+					case replay_control_action::next_car: change_race_replay_target(1); continue;
+					default: break;
+					}
+				}
+				if (global_action == replay_control_action::toggle_speed) {
+					change_replay_speed(0);
+					continue;
+				}
+			}
 			if (e.type == SDL_EVENT_QUIT) running = false;
 			else if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) { fprintf(stderr, "clock: back in the foreground, restarted\n"); resume_clock(true); }
 			else if (e.type == SDL_EVENT_RENDER_TARGETS_RESET || e.type == SDL_EVENT_RENDER_DEVICE_RESET) {
@@ -8010,27 +9261,90 @@ int main(int argc, char **argv)
 				if (SDL_GetKeyboardFocus() != win) SDL_RaiseWindow(win);   // (the move to a new Space can lose it)
 			}
 			else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
-				if (e.key.scancode == SDL_SCANCODE_ESCAPE) open_menu();
-				else if (e.key.scancode == SDL_SCANCODE_F4 && free_cam_supported && !menu.is_open()) {
-					m.set_free_cam(!m.free_cam());
-					menu.toast(m.free_cam() ? "Free camera on (WASD, Q/E, arrow keys; R resets)" : "Free camera off");
-					if (paused) redraw_if_stopped();
+				const auto replay_key = race_replay_active
+					? race_session->key_action(game_part.controls(), cfg.ctl[0],
+						e.key.scancode, e.key.mod, menu.is_open())
+					: replay_control_action::none;
+				if (e.key.scancode == SDL_SCANCODE_ESCAPE) open_menu(false);
+				else if (replay_key == replay_control_action::toggle_inputs)
+					toggle_replay_hud();
+				else if (replay_key == replay_control_action::camera_key) {
+					if (!race_replay_camera_was)
+						change_race_replay_camera(replay_session::camera_action::vr_view);
+					race_replay_camera_was = true;
 				}
-				else if (e.key.scancode == SDL_SCANCODE_R && m.free_cam()) {
-					m.free_cam_reset();
-					if (paused) redraw_if_stopped();
+				else if (replay_key == replay_control_action::camera_live)
+					change_race_replay_camera(replay_session::camera_action::toggle_live);
+				else if (replay_key == replay_control_action::restart)
+					restart_race_replay();
+				else if (replay_key == replay_control_action::pause) {
+					pause_race_replay();
+				}
+				else if (replay_key == replay_control_action::toggle_speed && free_camera_machine().free_cam()) {
+					auto &camera = free_camera_machine();
+					camera.free_cam_reset();
+					camera.set_stopped(true);
+					camera.redraw();
+					camera.set_stopped(false);
+					show_frame = true;
+				}
+				else if (replay_key == replay_control_action::toggle_speed)
+					change_replay_speed(0);
+				else if (race_replay_active && free_camera_machine().free_cam() &&
+					(replay_key == replay_control_action::rewind || replay_key == replay_control_action::forward ||
+					 replay_key == replay_control_action::faster || replay_key == replay_control_action::slower))
+					continue;
+				else if (replay_key == replay_control_action::rewind || replay_key == replay_control_action::forward) {
+					if (replay_key == replay_control_action::rewind) change_replay_direction(-1);
+					else forward_race_replay();
+				}
+				else if (replay_key == replay_control_action::faster || replay_key == replay_control_action::slower)
+					change_replay_speed(replay_key == replay_control_action::faster ? 1 : -1);
+				else if (replay_key == replay_control_action::end) {
+					gt.wait();
+					if (solo_race_replay()) open_menu(false);
+					else stop_race_replay();
+				}
+				else if (e.key.scancode == SDL_SCANCODE_F4 && free_cam_supported && !menu.is_open()) {
+					auto &camera = free_camera_machine();
+					camera.set_free_cam(!camera.free_cam());
+					camera.set_stopped(true);
+					camera.redraw();
+					camera.set_stopped(false);
+					notify_free_camera(camera.free_cam());
+					if (race_replay_active) show_frame = true;
+					else if (paused) redraw_if_stopped();
+				}
+				else if (e.key.scancode == SDL_SCANCODE_R && free_camera_machine().free_cam()) {
+					auto &camera = free_camera_machine();
+					camera.free_cam_reset();
+					camera.set_stopped(true);
+					camera.redraw();
+					camera.set_stopped(false);
+					if (race_replay_active) show_frame = true;
+					else if (paused) redraw_if_stopped();
 				}
 				else if (e.key.scancode == SDL_SCANCODE_P) {
-					paused = !paused;
+					gt.wait();
+					if (menu.ready() && game_ctx.race_replay_enabled && !link_player && game_part.in_active_race()) {
+						open_menu(false);
+					} else if (!paused && game_ctx.race_replay_enabled && !link_player && !m.free_cam() &&
+						race_replay_available(game_part)) {
+						start_race_replay(true);
+						paused = true;
+					} else paused = !paused;
 					if (replay_mode) SDL_SetWindowTitle(win, paused ? (std::string(host_window_title()) + ": manual play paused - P to play").c_str() : host_window_title());
 					if (paused) save_recording("paused");
 				}
 				else if (e.key.scancode == SDL_SCANCODE_F9 && !force_frame_timings) { perf.show = cfg.timings = !perf.show; cfg_dirty = true; if (!perf.show) present_shape(); }
 				else if (e.key.scancode == SDL_SCANCODE_F3) {
+					if (race_replay_active) stop_race_replay();
 					if ((e.key.mod & SDL_KMOD_SHIFT) && game_part.supports_quick_restart_race()) {
 						restart_solo_race(false);
 					} else reset_game();
 				}
+				else if (race_replay_active && (e.key.scancode == SDL_SCANCODE_F5 || e.key.scancode == SDL_SCANCODE_F6))
+					menu.toast("Close the replay before changing display geometry");
 				else if (e.key.scancode == SDL_SCANCODE_F5) player_scale_to(cfg.scale % 6 + 1);
 				else if (e.key.scancode == SDL_SCANCODE_F6) set_shape((aspect_i + 1) % N_ASPECTS);
 				else if (e.key.scancode == SDL_SCANCODE_F12) {
@@ -8041,7 +9355,9 @@ int main(int argc, char **argv)
 					char name[64];
 					do snprintf(name, sizeof name, "/%s_%04d.png", host_game().name.data(), ++shot);
 					while (std::filesystem::exists(shots + name, ec) && shot < 9999);
-					write_png((shots + name).c_str(), saved_frame(), shown_w(), shown_h());
+					if (const auto *picture = saved_frame())
+						write_png((shots + name).c_str(), picture, shown_w(), shown_h());
+					else menu.toast("Replay screenshot failed: picture size differs from the display");
 				} else if (e.key.scancode == SDL_SCANCODE_F11 || fullscreen_key(e.key))
 					set_fullscreen(!fullscreen_state.active(win));
 			}
@@ -8051,12 +9367,17 @@ int main(int argc, char **argv)
 			if (open_pads()) menu.refresh();
 			next_pad_scan = SDL_GetTicks() + 1000;
 		}
-		// the menu pauses the game and its sound
+		// The menu always silences the game, including when attract mode keeps running.
 		if (menu.is_open() != menu_was_open && audio) {
-			if (menu.is_open()) SDL_PauseAudioStreamDevice(audio.get());
-			else SDL_ResumeAudioStreamDevice(audio.get());
+			if (menu.is_open()) {
+				SDL_PauseAudioStreamDevice(audio.get());
+				if (menu_plays_attract && !SDL_ClearAudioStream(audio.get()))
+					fprintf(stderr, "sound: cannot clear audio for the menu: %s\n", SDL_GetError());
+			}
+			else if (!paused) SDL_ResumeAudioStreamDevice(audio.get());
 		}
 		if (menu.is_open() != menu_was_open && !menu.is_open()) {
+			menu_plays_attract = false;
 			// settings changed in the menu are saved as it closes (not only at quit: a crash or a
 			// force quit would lose them); test runs save nothing
 			if (cfg_dirty && quit_after < 0) {
@@ -8072,6 +9393,26 @@ int main(int argc, char **argv)
 			pstate[0].back_combo = pstate[1].back_combo = true;
 			pstate[0].start_was = pstate[1].start_was = true;
 			for (pad_state &s : pstate) s.menu_was = s.touch_was = s.sticks_was = true;
+		}
+		if (prepare_pause_replay) {
+			prepare_pause_replay = false;
+			start_race_replay(true);
+			if (!race_replay_active) {
+				paused = true;
+				if (audio) SDL_PauseAudioStreamDevice(audio.get());
+			}
+		}
+		if (resume_requested) {
+			resume_requested = false;
+			stop_race_replay();
+			paused = false;
+			sync.reset();
+			frame_clock = double(game_run);
+			if (audio) SDL_ResumeAudioStreamDevice(audio.get());
+		}
+		if (watch_replay_requested) {
+			watch_replay_requested = false;
+			start_race_replay(false, true);
 		}
 		if (paused || menu.is_open()) free_cam_paused_ticks++;
 		const double free_cam_time = double(game_run + free_cam_paused_ticks);
@@ -8096,7 +9437,8 @@ int main(int argc, char **argv)
 		const uint64_t free_cam_now = SDL_GetTicksNS();
 		const float free_cam_dt = float(std::clamp(double(free_cam_now - free_cam_last) / 1e9, 0.0, 0.1));
 		free_cam_last = free_cam_now;
-		if (m.free_cam() && !free_cam_path_enabled && !menu.is_open()) {
+		auto &free_camera = free_camera_machine();
+		if (free_camera.free_cam() && !free_cam_path_enabled && !menu.is_open()) {
 			const bool *keys = SDL_GetKeyboardState(nullptr);
 			const float speed = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT] ? 4.0f : 1.0f;
 			const float forward = float(int(keys[SDL_SCANCODE_W]) - int(keys[SDL_SCANCODE_S])) * 35.0f * speed * free_cam_dt;
@@ -8105,8 +9447,108 @@ int main(int argc, char **argv)
 			const float yaw = float(int(keys[SDL_SCANCODE_RIGHT]) - int(keys[SDL_SCANCODE_LEFT])) * 1.5f * free_cam_dt;
 			const float pitch = float(int(keys[SDL_SCANCODE_UP]) - int(keys[SDL_SCANCODE_DOWN])) * 1.5f * free_cam_dt;
 			if (forward || right || up || yaw || pitch) {
-				m.free_cam_move(forward, right, up, yaw, pitch);
-				if (paused) redraw_if_stopped();
+				free_camera.free_cam_move(forward, right, up, yaw, pitch);
+				if (race_replay_active) {
+					free_camera.redraw();
+					show_frame = true;
+				} else if (paused) redraw_if_stopped();
+			}
+		}
+		if (race_replay_active) {
+			if (race_replay_machine->m_g3.failed > race_replay_gpu_failed) {
+				race_replay_gpu_failed = race_replay_machine->m_g3.failed;
+				if (!a3.broken) {
+					fprintf(stderr, "3D renderer: the replay GPU failed: the CPU for this run\n");
+					on_cpu_because("the GPU's 3D stopped working", NEXT);
+				}
+				a3.broken = true;
+				a3.gpu = false;
+				apply_3d();
+			}
+			const bool render_settings_changed = race_replay_machine->sync_replay_render_settings(m);
+			if (render_settings_changed && !race_replay_player->seeking())
+				race_replay_machine->redraw();
+			const auto controls = race_session->controls(game_part.controls(), cfg.ctl[0], pads[0], touch_pad_id);
+			if (controls.camera && !race_replay_camera_was && !menu.is_open())
+				change_race_replay_camera(
+					controls.camera_key
+						? replay_session::camera_action::vr_view : replay_session::camera_action::cycle);
+			race_replay_camera_was = controls.camera;
+			if (controls.live && !race_replay_live_was && !menu.is_open())
+				change_race_replay_camera(replay_session::camera_action::toggle_live);
+			race_replay_live_was = controls.live;
+			if (controls.alternate && !race_replay_vr_was && !menu.is_open())
+				change_race_replay_camera(replay_session::camera_action::vr_view);
+			race_replay_vr_was = controls.alternate;
+			if (controls.target_direction && controls.target_direction != race_replay_target_was &&
+				!controls.camera && !menu.is_open())
+				change_race_replay_target(controls.target_direction);
+			race_replay_target_was = controls.target_direction;
+			// (paced in whole refreshes like the live game's smooth motion: at frame_clock)
+			static const bool replay_no_even = getenv("M1_NO_EVEN_PACE") != nullptr;
+			const double replay_refresh_hz = !replay_no_even && !hidden && vsync_now && screen_hz_now > 0 &&
+				!(SDL_GetWindowFlags(win) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) ? screen_hz_now : 0;
+			const auto replay_error = race_session->update(SDL_GetTicksNS(), replay_refresh_hz, true,
+				menu.is_open() || menu_was_open);
+			if (!replay_error.empty()) {
+				stop_race_replay();
+				menu.toast(std::string("Replay stopped: ") + replay_error);
+			} else if (!race_replay_player->seeking()) {
+				const bool rear = !menu.is_open() && controls.look_back;
+				const bool rear_changed = race_replay_machine->rear_view() != rear;
+				race_replay_machine->set_rear_view(rear);
+				if (rear_changed && !race_replay_machine->smooth()) race_replay_machine->redraw();
+				if (race_replay_machine->smooth()) {
+					const double now = double(race_replay_machine->frame_number() - 1) +
+						race_session->clock().presentation_offset();
+					if (on_gpu()) {
+						g3_prepare();
+						race_replay_machine->set_gpu3d_target(m.gpu3d_target());
+						race_replay_machine->set_gpu_edge(m.m_gpu_edge);
+						const int rendered = race_replay_machine->render_parts(now, parts, false);
+						if (m.gpu3d_target() && !race_replay_machine->gpu3d_target()) {
+							m.set_gpu3d_target(false);
+							g3_unwrap();
+						}
+						if (rendered == 0) replay_held = true;
+						if (rendered == 1) {
+							replay_composed = gc.draw(parts, race_replay_machine->frame_w(), race_replay_machine->frame_h(),
+								race_replay_machine->render_scale() > 1 ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST) &&
+								(aa_now() == 1 || gc.resolve(aa_now(), shown_w(), shown_h()));
+							if (!replay_composed) {
+								fprintf(stderr, "replay GPU composition failed at %dx (%s); drawing whole pictures\n",
+									race_replay_machine->render_scale(), SDL_GetError());
+								gpu_failed.insert(m.render_scale());
+								if (cfg.renderer3d != 0)
+									on_cpu_because("the GPU couldn't put the replay together at this size",
+										m.render_scale() > 1 ? "A lower Display > Render scale puts it back on the GPU." : NEXT);
+								gc.reset();
+								race_replay_machine->set_gpu3d_target(false);
+								race_replay_machine->set_gpu_edge(false);
+								race_replay_machine->render_smooth(now, false);
+							}
+						}
+					} else race_replay_machine->render_smooth(now, false);
+				}
+				if (replay_held) {
+					in_texture = cut_hold = true;
+				} else if (replay_composed && (m.frame_w() != race_replay_machine->frame_w() ||
+					m.frame_h() != race_replay_machine->frame_h())) {
+					stop_race_replay();
+					menu.toast("Replay picture size differs from the live display");
+					replay_composed = false;
+				} else if (replay_composed) {
+					show_frame = true;
+					cut_hold = false;
+					show_target = in_texture = true;
+				} else if (!m.copy_picture_from(*race_replay_machine)) {
+					stop_race_replay();
+					menu.toast("Replay picture size differs from the live display");
+				} else {
+					show_frame = true;
+					cut_hold = false;
+					show_target = in_texture = false;
+				}
 			}
 		}
 		uint64_t record_frames_due = 0;
@@ -8140,20 +9582,66 @@ int main(int argc, char **argv)
 				running = false;
 			}
 		}
-		if (paused || menu.is_open()) { restart_clock(); picture_budget = 1; }   // (no catching up afterwards)
+		if (paused || (menu.is_open() && !menu_plays_attract)) { restart_clock(); picture_budget = 1; }
 		if (wake_clock.update()) {
 			fprintf(stderr, "clock: sleep-inclusive clock detected a gap; restarting playback\n");
 			resume_clock(true);
 		} else if (sound_recovery.update(audio, spec, hidden ? 0 : cfg.volume / 100.0f,
-			!paused && !menu.is_open() && !SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB], SDL_GetTicks(), false, menu.is_open()))
+			(!paused || race_replay_active) && !menu.is_open() &&
+				!SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB], SDL_GetTicks(), false, menu.is_open()))
 			resume_clock();
-		if (!paused && !menu.is_open()) {
+		const bool replay_audio_now = race_replay_active && !menu.is_open() && !menu_was_open &&
+			!race_replay_player->seeking() && race_replay::audio_enabled(race_session->clock(), race_session->paused());
+		const int replay_audio_direction = race_replay_active ? race_session->clock().direction() : 1;
+		if (audio) {
+			const float playback_speed = race_replay_active ? float(race_session->clock().speed()) : 1;
+			if (!set_audio_playback_speed(audio.get(), playback_speed)) return 1;
+			const bool reset_audio = race_replay_active &&
+				(replay_audio_direction > 0 ? race_replay_player->position() < race_replay_audio_cursor
+					: race_replay_player->position() > race_replay_audio_cursor);
+			if ((reset_audio || replay_audio_direction != race_replay_audio_direction ||
+				(race_replay_audio_eligible && !replay_audio_now)) && !SDL_ClearAudioStream(audio.get())) {
+				fprintf(stderr, "replay: cannot clear audio: %s\n", SDL_GetError());
+				return 1;
+			}
+			if (replay_audio_now && !reset_audio) {
+				try {
+					std::vector<int16_t> samples;
+					if (const auto error = race_replay::append_audio(*race_replay_player, race_replay_audio_cursor,
+						race_replay_player->position(), samples); !error.empty()) {
+						fprintf(stderr, "replay: cannot prepare audio: %s\n", error.c_str());
+						return 1;
+					}
+					if (samples.size() > size_t(INT_MAX) / sizeof(int16_t)) {
+						fprintf(stderr, "replay: audio batch is too large\n");
+						return 1;
+					}
+					const int bytes = int(samples.size() * sizeof(int16_t));
+					if (bytes && !SDL_PutAudioStreamData(audio.get(), samples.data(), bytes)) {
+						fprintf(stderr, "replay: cannot queue audio: %s\n", SDL_GetError());
+						return 1;
+					}
+					sound_recovery.submitted(bytes);
+				} catch (const std::bad_alloc &) {
+					fprintf(stderr, "replay: audio allocation failed\n");
+					return 1;
+				}
+				if (!race_replay_audio_eligible && !SDL_ResumeAudioStreamDevice(audio.get())) {
+					fprintf(stderr, "replay: cannot resume audio: %s\n", SDL_GetError());
+					return 1;
+				}
+			}
+		}
+		race_replay_audio_cursor = race_replay_active ? race_replay_player->position() : 0;
+		race_replay_audio_direction = replay_audio_direction;
+		race_replay_audio_eligible = replay_audio_now;
+		if (!paused && (!menu.is_open() || menu_plays_attract)) {
 			// Run the game by its clock (frame_clock): the frames it has passed, however often the
 			// screen comes round (a 30 or 15 fps limit runs 2 or 4 frames a pass), and more at once if
 			// the sound is about to run dry. Tab held: flat out. The controls are read for each frame
 			// the game runs, so their timing is the game's, not the screen's.
 			const bool *ks = SDL_GetKeyboardState(nullptr);
-			const bool ff = ks[SDL_SCANCODE_TAB];
+			const bool ff = !menu_plays_attract && ks[SDL_SCANCODE_TAB];
 			const uint64_t now_ns = SDL_GetTicksNS();
 			// testing: M1_STEP_HZ=n steps the game's clock 1/n s a pass, whatever the time the pass took (with
 			// M1_HIDDEN, M1_HZ high and M1_CAPTURE: every in-between picture, on a machine too slow to keep up)
@@ -8191,7 +9679,7 @@ int main(int argc, char **argv)
 			double rate = FRAME_HZ;
 			int low = 0;                         // frames the sound needs at once (it's nearly run dry)
 			bool sound_full = false;             // over 300 ms queued: no frames run this pass
-			if (audio && !ff) {
+			if (audio && !ff && !menu_plays_attract) {
 				const int q = SDL_GetAudioStreamQueued(audio.get());
 				// a sound device that stopped taking data without going away, or takes it slower than
 				// the 1% trim can follow (Wine's on a Mac: 5%): the queue would grow without end, the
@@ -8256,6 +9744,7 @@ int main(int argc, char **argv)
 				for (int i = 0; i < due; i++) {
 					if (!frame_inputs()) break;
 					if (arcade_skip) m.set_arcade_draw_next(i == due - 1 && game_run + 1 >= arcade_next_picture);
+					if (auto *replay = game_part.replay()) replay->begin_race_record_frame();
 					m.run_frame();
 					if (!after_frame(ff)) break;
 				}
@@ -8471,7 +9960,7 @@ int main(int argc, char **argv)
 				auto_tick();
 			}
 		}
-		if (!m.smooth() && !paused && !menu.is_open()) {
+		if (!m.smooth() && !paused && (!menu.is_open() || menu_plays_attract)) {
 			// Arcade motion advances every two board ticks, not on a separate 30 Hz clock.
 			picture_due = game_run >= arcade_next_picture;
 			show_frame = picture_due && arcade_picture_pending && !sync.holding();
@@ -8499,8 +9988,17 @@ int main(int argc, char **argv)
 			}
 		}
 		const uint64_t t1 = SDL_GetTicksNS();
-		const bool show_frame_was_new = show_frame && !paused && !menu.is_open();
+		const bool show_frame_was_new = show_frame && !paused && (!menu.is_open() || menu_plays_attract);
 		display_trace.log("picture preparation returned", win);
+		if (race_replay_active && !race_replay_player->seeking() && !replay_composed && !replay_held) {
+			if (!m.copy_picture_from(*race_replay_machine)) {
+				stop_race_replay();
+			} else {
+				show_frame = true;
+				show_target = in_texture = false;
+				cut_hold = false;
+			}
+		}
 		if (show_frame && !in_texture) {
 			const uint64_t tu = SDL_GetTicksNS();
 			display_trace.log("texture upload begin", win);
@@ -8518,14 +10016,17 @@ int main(int argc, char **argv)
 			// the counter: pictures shown a second, where a picture held on purpose (a scene change
 			// held until it's whole, a camera cut's hold) counts as shown: the screen kept its pace,
 			// and counting it as missed showed a drop to 80-odd at every scene change
-			if (show_frame_was_new || (picture_due && !paused && !menu.is_open() && (sync.holding() || cut_hold))) shown++;
+			if (show_frame_was_new || (picture_due && !paused && (!menu.is_open() || menu_plays_attract) &&
+				(sync.holding() || cut_hold))) shown++;
 			static const char *cap = getenv("M1_CAPTURE");
 			static int captured = 0;
 			if (cap && show_frame_was_new && g_plan_i >= g_rec_from && g_plan_i < g_rec_to) {
 				char path[512];
 				snprintf(path, sizeof path, "%s/%05d.png", cap, captured++);
-				write_png(path, saved_frame(), shown_w(), shown_h());
-				fprintf(stderr, "CAP %d frame %zu\n", captured - 1, g_plan_i);
+				if (const auto *picture = saved_frame()) {
+					write_png(path, picture, shown_w(), shown_h());
+					fprintf(stderr, "CAP %d frame %zu\n", captured - 1, g_plan_i);
+				}
 			}
 			if (cap && g_rec_to != SIZE_MAX && g_plan_i >= g_rec_to) running = false;
 			const uint64_t now = SDL_GetTicksNS();
@@ -8544,7 +10045,7 @@ int main(int argc, char **argv)
 		// and again only when it's redrawn, not every refresh
 		{
 			static bool was_stopped = false;
-			const bool stopped = paused || menu.is_open();
+			const bool stopped = paused || (menu.is_open() && !menu_plays_attract);
 			if (stopped != was_stopped) still_dirty = true;
 			// stopped in a held scene change: the picture to keep is the one on screen, not the
 			// scene being built that was drawn to look at
@@ -8568,7 +10069,37 @@ int main(int argc, char **argv)
 		crt_on = cfg.crt_colours || cfg.brightness != 100 || cfg.gamma != 100;
 		draw_filter();
 		display_trace.log("picture/filter draw returned; menu render begin", win);
-		menu.render();
+		bool status_ready = true;
+		if (!menu.ready()) menu.clear_replay_inputs();
+		else if (race_replay_active) {
+			status_ready = menu.set_replay_progress(
+				race_replay::progress_fraction(race_replay_player->position(), race_replay_player->length(), race_session->clock()),
+				race_replay::speed_label(race_session->clock().speed()),
+				race_replay::elapsed_label(race_replay_player->position(), race_replay_player->length(), race_session->clock(), FRAME_HZ),
+				race_replay::duration_label(race_replay_player->length(), FRAME_HZ));
+			const double position = double(race_replay_player->position()) + race_session->clock().presentation_offset();
+			const auto *input = race_replay_player->analog_input_at(position);
+			if (input) {
+				const auto values = race_session->input_indicators(*input);
+				if (values)
+					status_ready = menu.set_replay_inputs((*values)[0], (*values)[1], (*values)[2]) && status_ready;
+				else menu.clear_replay_inputs();
+			} else status_ready = false;
+		} else {
+			menu.clear_replay_inputs();
+			status_ready = menu.set_notice(paused && game_ctx.race_replay_enabled ? "Paused" : "", false,
+				paused && game_ctx.race_replay_enabled ? game_menu::notice_style::notification : game_menu::notice_style::banner);
+		}
+		if (!status_ready) {
+			fprintf(stderr, "replay: session status notice unavailable\n");
+			return 1;
+		}
+		SDL_FRect replay_viewport{};
+		if (race_replay_active && !SDL_GetRenderLogicalPresentationRect(ren, &replay_viewport)) {
+			fprintf(stderr, "replay: could not get the game picture bounds: %s\n", SDL_GetError());
+			return 1;
+		}
+		menu.render(race_replay_active ? &replay_viewport : nullptr);
 		display_trace.log("menu render returned", win);
 		for (uint64_t i = 0; i < record_frames_due && recorder.active(); i++) {
 			if (!recorder.write_frame(ren)) {
@@ -8610,7 +10141,7 @@ int main(int argc, char **argv)
 		}
 		// a pass whose picture stays on purpose (a held scene change, a camera cut's hold): not one
 		// the governor counts as missed
-		if (!paused && !menu.is_open() && (sync.holding() || cut_hold)) perf.held++;
+		if (!paused && (!menu.is_open() || menu_plays_attract) && (sync.holding() || cut_hold)) perf.held++;
 		// the next frame, if it'll be due by the next refresh, run while this present waits
 		bool ahead = ahead_early;
 		if (!ahead && inputs_early && running) {   // (read for a start mid-picture that didn't come: not read again)
@@ -8636,6 +10167,7 @@ int main(int argc, char **argv)
 		}
 		if (!presented)
 			fprintf(stderr, "display: SDL_RenderPresent failed: %s\n", SDL_GetError());
+		wait_for_gpu_when_unseen(ren, win);
 		display_trace.log("SDL_RenderPresent returned", win);
 		display_trace.presented();
 		{   // (VF3's pace log: a pass over 1.5 refreshes, by what it ran)
@@ -8664,7 +10196,7 @@ int main(int argc, char **argv)
 			carried_on_gpu = curtain_on_gpu;
 		}
 		if (trace) {
-			const bool stopped = paused || menu.is_open();
+			const bool stopped = paused || (menu.is_open() && !menu_plays_attract);
 			if (stopped) tp.kind = 'X';
 			else if (sync.holding() && tp.kind == 'S') tp.kind = 'H';
 			tp.present = SDL_GetTicksNS() - t1;
