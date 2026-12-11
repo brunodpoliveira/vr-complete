@@ -268,8 +268,8 @@ The roadmap names four corrections in the builder for a set of 15 entries:
 | --- | --- |
 | `cardir.py` (637 lines, named `cars.py` before 2026-12-02) | The program sets cells in the extra battery RAM on each frame. MAME cannot do this. |
 | The mixed pack and the unified pack in `pack.py` and `cli.py` | They need the extension files. |
-| Report 14: the cars start in one line on a converted course | The notes of the builder (`docs/deviations.md`) describe its grids as a decision. No correction exists here. |
-| Report 15: two START arches on Alpine and Diablo Canyon | The same notes describe it as a decision. No correction exists here. |
+| Report 14: the cars start in one line on a converted course | The notes of the builder (`docs/deviations.md`) describe its grids as a decision. Corrected in this project on 2026-12-01 (873ec7a: `pack.two_row_grid` and `TWO_ROW_GRID` in `arcade/pack.py`). Not offered upstream yet. |
+| Report 15: two START arches on Alpine and Diablo Canyon | The same notes describe it as a decision. Corrected in this project on 2026-12-03 (6f51898: `gates.far_start_as_checkpoint` and `startbit` in `arcade/direction.py`). Not offered upstream yet. |
 | The frame rate on Beltway in rain | Measured in our program on the unified pack only. Measure the normal PS2 set first. |
 | A lap below 2,100 metres: the other drivers drive in circles | A fact about the arcade program. The cause is not known. |
 
