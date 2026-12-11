@@ -4,7 +4,9 @@ settles it with the vote's rule (vote.py) and every cabinet races the settled ca
 the first frame that draws a car, its slot, driving and field cells, its clock's scale and its mark on the winner's record; a member
 that never presses votes its cursor and the group waits for it no longer than CAR SELECT's one-cabinet time; WAITING FOR
 CHALLENGERS comes on CAR SELECT's locked look, the instruction blanked under it; no car reaches the next game; a group not all ours
-races the F-1. Every run that races also holds the frame limits on every cabinet (linked.frame_problems); the vote's, the draws' and
+races the F-1. Linked car colours (docs/superpowers/plans/2026-12-06-linked-car-colours.md, task 3): every human drawn on every
+cabinet with the car's player model in its cabinet's CAR COLOR, the computer cars in their liveries; one-cabinet races and the
+F-1 as before. Every run that races also holds the frame limits on every cabinet (linked.frame_problems); the vote's, the draws' and
 the line's runs also hold the select's limit on every cabinet (`_select_held`, fix round 1), the lock pass that copies a car
 included; the result line names the settled car on the screen. Needs MAME, VR_ROMDIR and
 VR_PS2_DISC (skips without them; FAILS under VR_REQUIRE_REFERENCE_SETS=1); linked tests run with VR_MAME_JOBS=4."""
@@ -29,6 +31,10 @@ BIG_FOREST = 0                   # an original (menu entry 0, template 2)
 COUPE = 3                        # cars.screen.NAMES' index
 WFC_ROWS = (30, 47)              # layer 0's rows WAITING FOR CHALLENGERS changes (A2's stage plan, section 7)
 RECORD_WORDS = 24                # the time record (cars.field.RECORD_WORDS)
+MOUNTAIN = 4                     # a converted course (the PS2 pack's menu entry 4)
+ENTITY0, ENTITY_STRIDE, ENTITIES = 0x400D00, 0x280, 16   # the sixteen cars' entities (cars.install's)
+CAR_NUMBER = 4                   # an entity's car number (a linked cabinet drives car node - 1, the stage plan section 4)
+CAR_COLOR = 0x40DC80 + ring.CAR_COLOR_CELL      # the game's settings copy's CAR COLOR (dirscreen.LINKED is its cell 0x0C)
 
 
 @pytest.fixture(autouse=True)
@@ -158,14 +164,6 @@ def car_fields(run) -> list[tuple[int, tuple[int, ...]]]:
     return out
 
 
-def _as_player_zero(fields: tuple[int, ...], slot: int) -> tuple[int, ...]:
-    """The 16 cars' model fields (4 words a car) with car `slot`'s and car 0's swapped: a linked cabinet drives car node - 1 (the
-    stage plan, section 4), a one-cabinet game car 0."""
-    rows = [fields[4 * k:4 * k + 4] for k in range(16)]
-    rows[0], rows[slot] = rows[slot], rows[0]
-    return tuple(w for row in rows for w in row)
-
-
 def _polyram(run):
     """polyram_log.lua's uploads [(frame, address, words, sum)] and drawn sets [(frame, the polygon-RAM objects drawn)]."""
     ups, drawn = [], []
@@ -193,27 +191,96 @@ def _drawn_after(run, lo: int) -> set[int]:
     return set().union(*(held + [s for f, s in drawn if f > lo]))
 
 
-def _field_cab(**kw):
+def _field_cab(watch=(), env=None, extra_lua=(), **kw):
+    """A cabinet logging the cars (cars_log.lua, polyram_log.lua) and watching the cars' cells, the time record, the level, its CAR
+    COLOR and the sixteen entities' car numbers; `watch`, `env`, `extra_lua` added to those."""
     from vrtools.arcade.cars import layout as cars_layout
     from vrtools.mame.runner import LUA_DIR, cars_env
     from tests.test_link_records_mame import LEVEL
-    watch = ((cars_layout.CELLS, cars_layout.COPY_SIZE), (cars_layout.FIELD_RECORD, 4 * RECORD_WORDS), (LEVEL, 1))
-    return Cab(watch=watch, env={**cars_env(Path("cars.txt"), ()), "VR_POLYRAM_LOG": "polyram.txt"},
-               extra_lua=(LUA_DIR / "cars_log.lua", LUA_DIR / "polyram_log.lua"), **kw)
+    watch = ((cars_layout.CELLS, cars_layout.COPY_SIZE), (cars_layout.FIELD_RECORD, 4 * RECORD_WORDS), (LEVEL, 1), (CAR_COLOR, 1),
+             *((ENTITY0 + ENTITY_STRIDE * e + CAR_NUMBER, 1) for e in range(ENTITIES)), *watch)
+    return Cab(watch=watch, env={**cars_env(Path("cars.txt"), ()), "VR_POLYRAM_LOG": "polyram.txt", **(env or {})},
+               extra_lua=(LUA_DIR / "cars_log.lua", LUA_DIR / "polyram_log.lua", *extra_lua), **kw)
+
+
+@pytest.fixture(scope="module")
+def human(std, tmp_path_factory):
+    return human_rows(std, tmp_path_factory)
+
+
+def human_rows(std, tmp_path_factory):
+    """({car index: its eight human rows, CAR COLOR c's four model fields (+0xAC, +0x18, +0xA2, +0xA8) at c}, the game's eight
+    colour-body records): where the cars install lays them out (`install._install` on the session's pack 2 without the cars, as
+    tests/test_cars_cockpit_mame.py reads its records), read from `std`, which holds the same bytes there (the `human` fixture's;
+    tests/test_link_gates.py's four-cabinet colour rule reads them too)."""
+    import struct
+    from tests.pack_sets import arcade_cars, built
+    from tests.reference_sets import required_romset_zip
+    from vrtools.arcade.cars import install
+    from vrtools.arcade.romset import V60_PROGRAM, RomSet
+    nocars = RomSet.from_zip(built("ps2", required_romset_zip(), tmp_path_factory, ps2_disc=DISC, cars=False) / "vr.zip", verify=False)
+    out, inst = install._install(nocars, arcade_cars(DISC), None)
+    rs = _rs(std)
+    at = lambda a, n: (rs.program[a - V60_PROGRAM:a - V60_PROGRAM + n], out.program[a - V60_PROGRAM:a - V60_PROGRAM + n])
+    rows = {}
+    for k, a in inst.human.items():
+        got, laid = at(a, 16 * install.COLOURS)
+        assert got == laid, (k, "the set's human rows are not where the install lays them")
+        rows[k] = tuple(struct.unpack_from("<4I", got, 16 * c) for c in range(install.COLOURS))
+    got, laid = at(inst.human_table, 4 * install.COLOURS)
+    assert got == laid
+    table = struct.unpack("<8I", got)
+    assert table == install.human_bodies(nocars)
+    return rows, table
+
+
+def _humans(runs) -> dict[str, dict[int, int]]:
+    """{cabinet: {entity: CAR COLOR}}: on each linked cabinet of `runs`, the entities whose car number at the green names a cabinet
+    of the group (car number node - 1), each with that cabinet's CAR COLOR (its settings copy's cell at the green). AssertionError
+    unless each cabinet's own car is its entity 0 and every cabinet holds every human."""
+    colour = {node(x) - 1: x.cell("green", CAR_COLOR) for x in runs}
+    out = {}
+    for x in runs:
+        cars = {e: x.cell("green", ENTITY0 + ENTITY_STRIDE * e + CAR_NUMBER) for e in range(ENTITIES)}
+        assert cars[0] == node(x) - 1, (x.wd.name, "the own car is not entity 0", cars)
+        out[x.wd.name] = {e: colour[j] for e, j in cars.items() if j in colour}
+        assert sorted(cars[e] for e in out[x.wd.name]) == sorted(colour), (x.wd.name, "humans", cars)
+    return out
+
+
+def _rows(fields, entities) -> tuple:
+    return tuple(tuple(fields[4 * e:4 * e + 4]) for e in entities)
+
+
+def _check_models(x, got, ref, humans: dict[int, int], rows) -> None:
+    """car_fields `got` of cabinet `x`: on every line each human entity (`humans`: entity -> CAR COLOR) holds its colour's human row
+    (`rows`: the car's), and the computer cars' rows change as `ref`'s (a NO LINK run's car_fields of the same car and entry) do."""
+    others = [e for e in range(ENTITIES) if e not in humans]
+    for i, f in got:
+        assert {e: _rows(f, (e,))[0] for e in humans} == {e: rows[c] for e, c in humans.items()}, (x.wd.name, "a human's row", humans)
+
+    def seq(lines):
+        out = []
+        for i, f in lines:
+            if not out or out[-1] != (i, _rows(f, others)):
+                out.append((i, _rows(f, others)))
+        return out
+    assert seq(got) == seq(ref), (x.wd.name, "the computer cars' rows")
 
 
 @pytest.mark.parametrize("entry_at,cars,settled", [(ISLAND, (3, 4, 4), 4), (ISLAND, (3, 0, 0), 0), (BIG_FOREST, (1, 3, 3), 3)],
                          ids=["classic", "f1", "original"])
-def test_every_cabinet_draws_the_settled_car_whatever_it_picked(std, nolink, tmp_path, entry_at, cars, settled, record_property):
+def test_every_cabinet_draws_the_settled_car_whatever_it_picked(std, nolink, human, tmp_path, entry_at, cars, settled,
+                                                                  record_property):
     """Three cabinets against a NO LINK run of the settled car on the same entry (Island, a converted course; Big Forest, an original,
     which races the arcade's linked table of computer-driven cars, the stage plan section 13): on every cabinet the race's car is the
     settled one. The cars' cells (slot, driving and field: COPY_SIZE from cars.layout.CELLS) at the green are the one-cabinet run's
     (the clock's factor among them: one scale on every cabinet of the group). The time record at the green: the set's one-cabinet
     record at the cabinet's own level (the linked level is the arcade's linked one, A1's ruling: not the one-cabinet run's) x the
     car's clock factor, which FIELD_RECORD holds (the same rule checked on the NO LINK run at its level); the F-1's: the record
-    unscaled. car_fields: the index the settled car's on every line, and the model fields those of the NO LINK run with the
-    cabinet's own car (node - 1) in car 0's place; with the F-1 settled, those of the arcade's own linked game (the --no-link build,
-    three cabinets: its linked models). Polygon RAM: the lock pass's uploads (address, words, sum) are the NO LINK run's, the last of
+    unscaled. car_fields: the index the settled car's on every line, and the model fields (linked car colours, task 3): each human's
+    (`_humans`) the car's human row of its cabinet's CAR COLOR, the computer cars' those of the NO LINK run (`_check_models`); with the
+    F-1 settled, those of the arcade's own linked game (the --no-link build, three cabinets: its linked models). Polygon RAM: the lock pass's uploads (address, words, sum) are the NO LINK run's, the last of
     them before the first frame that draws from polygon RAM, the objects drawn the NO LINK run's, every CAR SELECT preview upload
     inside the settled car's copy, and no upload from the green on; with the F-1 settled, no upload from the lock pass on and nothing
     drawn from polygon RAM. Fix round 1: the group holds one level, one time record, one clock factor and one index (the record's
@@ -251,6 +318,7 @@ def test_every_cabinet_draws_the_settled_car_whatever_it_picked(std, nolink, tmp
     assert {k: len(v) for k, v in group_wide.items()} == dict.fromkeys(group_wide, 1), ("the group differs", group_wide)
     held = _select_held(runs)
     record_property("select_worst_lock_us", held)
+    humans = _humans(runs)
     for x in runs:
         assert x.cell("green", cars_layout.CELLS, cars_layout.COPY_SIZE) == cells, (x.wd.name, "the cars' cells")
         assert x.time_record() == record_rule(x), (x.wd.name, "the time record", x.cell("load", LEVEL))
@@ -260,8 +328,7 @@ def test_every_cabinet_draws_the_settled_car_whatever_it_picked(std, nolink, tmp
         got = car_fields(x)
         assert {i for i, f in got} == {settled}, (x.wd.name, "the index", {i for i, f in got})
         if settled:
-            slot = node(x) - 1
-            assert [(i, _as_player_zero(f, slot)) for i, f in got] == ref, (x.wd.name, "the model fields", slot)
+            _check_models(x, got, ref, humans[x.wd.name], human[0][settled])
         else:
             assert (tuple(got),) == tuple(models), (x.wd.name, "the F-1's models are not the arcade's linked game's")
         ups, drawn = _polyram(x)
@@ -281,6 +348,237 @@ def test_every_cabinet_draws_the_settled_car_whatever_it_picked(std, nolink, tmp
             assert all(any(a <= u[1] and u[1] + u[2] <= b for a, b in spans) for u in preview), (x.wd.name, "a preview outside the copy")
         else:
             assert lock == [] and first is None, (x.wd.name, "the F-1's race used polygon RAM")
+
+
+# ---- each human in its colour (linked car colours, task 3) ---------------------------------------------------------------------
+
+MODEL_WORDS = (0x18, 0xA8, 0xAC)  # the human's model fields the write log covers (+0xA2 is not word-aligned: car_fields covers it)
+VIEW_DELAY = 400                  # frames from the race mode's first frame to the cockpit view's press (view_press.lua): after the green
+VIEW_SETTLE = 16                  # frames after the press within which the camera's mode must change (the press is held 8)
+POSITION = 0x1C                   # the write log's 8 bytes there hold the car's x (+0x1E, two halfwords)
+CONTACT_PUSH = (0xFEBAEF, 0xFEBB15)  # the game's car-to-car contact routine's writes of the two cars' x (R19's, R22's) [V] below
+
+
+def _alone(std, tmp_path_factory, colour: int):
+    """The NO LINK COUPE race on Mountain at CAR COLOR `colour`, once a session."""
+    return linked.cached(f"colour alone {colour}", lambda: group(
+        std, tmp_path_factory.mktemp(f"colour_alone_{colour}"),
+        [_field_cab(entry=MOUNTAIN, car=COUPE, link_id=ring.NO_LINK, settings={ring.CAR_COLOR_CELL: colour})], 90)[0])
+
+
+def _words_written(x) -> list[tuple[int, int, int, int]]:
+    """(frame, pc, address, value) of each 32-bit write the W lines log (link_cab.lua: one line a halfword, the low half first):
+    AssertionError naming a half written alone."""
+    out, pend = [], None
+    for fr, pc, a, d, m in linked.writes_of(x):
+        if (a - ENTITY0) % ENTITY_STRIDE not in {o + h for o in MODEL_WORDS for h in (0, 2)}:
+            continue                                    # (the position taps: `_contacts`)
+        if pend is not None and (fr, pc, a) == (pend[0], pend[1], pend[2] + 2):
+            out.append((fr, pc, pend[2], pend[3] | d << 16))
+            pend = None
+            continue
+        assert pend is None and (a - ENTITY0) % ENTITY_STRIDE in MODEL_WORDS, (x.wd.name, "a half written alone", pend, (fr, pc, a, d))
+        pend = (fr, pc, a, d)
+    assert pend is None, (x.wd.name, "a half written alone", pend)
+    return out
+
+
+def _contacts(x, humans, after: int) -> list[tuple[int, int, int]]:
+    """(frame, pc, entity) of each push of a human's x (`humans`' entities) by the game's car-to-car contact routine (CONTACT_PUSH)
+    from frame `after` on, in cabinet `x`'s position taps."""
+    return [(fr, pc, (a - ENTITY0) // ENTITY_STRIDE) for fr, pc, a, d, m in linked.writes_of(x)
+            if fr >= after and pc in CONTACT_PUSH and (a - ENTITY0) % ENTITY_STRIDE == POSITION + 2
+            and (a - ENTITY0) // ENTITY_STRIDE in humans]
+
+
+def _view_changed(run) -> tuple[int, int, int]:
+    """view_press.lua's log of `run`: (the press's frame, the camera mode before it, the mode it changed to within VIEW_SETTLE
+    frames); AssertionError unless one press was logged and the camera's mode changed after it."""
+    lines = [p for p in (line.split() for line in open(run.wd / "view.txt")) if p and p[0] in ("V", "A")]
+    (press,) = [int(p[1]) for p in lines if p[0] == "V"]
+    modes = [(int(p[1]), int(p[2], 16)) for p in lines if p[0] == "A"]
+    before = [m for f, m in modes if f <= press][-1:]
+    changed = [m for f, m in modes if press < f <= press + VIEW_SETTLE]
+    assert before and changed and changed[0] != before[0], (run.wd.name, "the press changed no camera mode", press, modes[-6:])
+    return press, before[0], changed[0]
+
+
+@pytest.mark.parametrize("n", [2, 4])
+def test_each_human_is_drawn_in_its_cabinets_colour(std, human, tmp_path, tmp_path_factory, n, record_property):
+    """n cabinets, the COUPE on Mountain, cabinet k at CAR COLOR (k * 3) % 8 (0, 3, 6, 1): from the green, on every cabinet, each
+    human entity's +0xAC/+0x18/+0xA2/+0xA8 are the COUPE's human row of that human's colour (its own entity's and, by the link copy,
+    the others'); the computer cars' are the NO LINK run's; every write to a human's +0x18/+0xA8/+0xAC after the green is one of its
+    colour's records. Through a contact and a view change: every cabinet drives road line 0 (Drive(lines=...)) and the group must
+    log at least one push of a human's x by the game's car-to-car contact routine after the green (`_contacts`; [V] task 3 fix round
+    1's probes, out/p103colour/t3/probe: on Mountain with every cabinet on line 0, each cabinet of each 2-cabinet group logged one
+    push of its own car at 0xfebaef, frames 2134-2563, 300-750 after the green; in a 4-cabinet group two cabinets logged the
+    routine's spin timer and smoke writes on a human, 0xfebbc4 / 0xfebbee, three and two times; this test's own runs logged two
+    humans pushed apart in one frame, 0xfebaef on the own car and 0xfebb15 on another human, on every cabinet of both groups); the last cabinet presses the cockpit
+    view after the green (VIEW_DELAY) and its camera's mode must change (`_view_changed`). The 90-s runs end long before the race's
+    end and see no repair: a pit stop is `test_a_linked_pit_stop_keeps_the_cars_colour`'s."""
+    from vrtools.mame.runner import LUA_DIR
+    rows, _ = human
+    colours = [(k * 3) % 8 for k in range(n)]
+    alone = _alone(std, tmp_path_factory, 0)
+    writes = tuple((ENTITY0 + ENTITY_STRIDE * e + o, 4) for e in range(n) for o in MODEL_WORDS) + \
+        tuple((ENTITY0 + ENTITY_STRIDE * e + POSITION, 8) for e in range(n))
+    view = dict(env={"VR_VIEW_PRESS": f"VR1 (Red):{VIEW_DELAY}", "VR_VIEW_LOG": "view.txt"}, extra_lua=(LUA_DIR / "view_press.lua",))
+    cabs = [_field_cab(entry=MOUNTAIN, car=COUPE, settings={ring.CAR_COLOR_CELL: c}, writes=writes, **(view if k == n - 1 else {}))
+            for k, c in enumerate(colours)]
+    runs = group(std, tmp_path, cabs, 90, drive=Drive(lines=(0,) * n))
+    assert check_vote(runs, ALL).car == COUPE and alone.raced.car == COUPE
+    assert [x.cell("green", CAR_COLOR) for x in runs] == colours
+    view_change = _view_changed(runs[-1])
+    assert view_change[0] > runs[-1].frame_of("green"), (view_change, runs[-1].frame_of("green"))
+    record_property("view_change", view_change)
+    humans = _humans(runs)
+    ref = car_fields(alone)
+    counts, contacts = {}, {}
+    for x in runs:
+        mine = humans[x.wd.name]
+        assert sorted(mine) == list(range(n)), (x.wd.name, mine)
+        _check_models(x, car_fields(x), ref, mine, rows[COUPE])
+        green = x.frame_of("green")
+        after = [w for w in _words_written(x) if w[0] >= green]
+        wrong = [(fr, hex(pc), (a - ENTITY0) // ENTITY_STRIDE, hex((a - ENTITY0) % ENTITY_STRIDE), hex(v)) for fr, pc, a, v in after
+                 if v not in rows[COUPE][mine[(a - ENTITY0) // ENTITY_STRIDE]]]
+        assert wrong == [], (x.wd.name, "a human's model field written another record after the green", len(wrong), wrong[:5])
+        counts[x.wd.name] = len(after)
+        contacts[x.wd.name] = [(fr, hex(pc), e) for fr, pc, e in _contacts(x, mine, green)]
+    record_property("writes_after_green", counts)
+    record_property("contacts", contacts)
+    assert all(counts.values()), counts
+    assert any(contacts.values()), ("no human car touched another after the green", contacts)
+
+
+# ---- a pit stop in a linked race (linked car colours, the final review's fix wave) -------------------------------------------
+
+PIT_COLOURS = (1, 6)              # cabinet 0 blue, cabinet 1 (the one that stops) light blue: no human in colour 0, whose records
+                                  # are the ones the damage and repair cells hold (cars.install.cell_block)
+PIT_SECONDS = 150                 # the stop's trigger about 3 800 frames after the green, its release about 700 after it ([V] below)
+RACE_MODE, LINKED_PLAYERS = 0x501105, 0x40D826    # the game's copy of RACE MODE (link.settle.RACE_MODE); the linked players'
+                                  # count: the race start grants +0x1bf stops 5 when RACE MODE is GRANDPRIX, else none when this is 2
+                                  # or more (0xfe8bd8..0xfe8c03, the `pitstops` routine keeps that rule) [R], [V] below
+OWN_BODY_DRAW = 0xFF0D83          # the return address of the own car's chase-view body draw (`jsr FF84A2` at 0xff0d7d), after the
+                                  # pit's swap to the damaged bodies (0xff0d4d..0xff0d72: +0x191 != 0 and +0 bit 4 or 3) [R]
+REPAIR_WRITES = (0xFF6394, 0xFF6496)  # the crew's writes of the damage-body cell 0 into the player's +0x18 (crew steps 17-18,
+                                      # 22-23) [R]
+LOAD_PASS_DRAW = 1                # frames after "load": the load's last pass draws the own car once with the game's record before
+                                  # hook A's a_load writes the model fields in that pass ([V] this test's runs and
+                                  # out/p103colour/pit/runs/gp2: that D line and a_load's write both at load + 1, about 260 frames
+                                  # before the green); the colour record from the next pass on
+
+
+def _island_pit_path(rs):
+    """Island's normal pit path (tests/test_pack_gates.py's gate c: line 6 with the conversion's lane spliced in,
+    `pitpaths.normal_pit_path`), the lane read from the disc as the build reads it; the set's pit quad checked against it."""
+    from tests.reference_sets import required_romset_zip
+    from vrtools.arcade import tencourse as T
+    from vrtools.arcade.course import course_entry_at, road_lines
+    from vrtools.arcade.directory import decode_directory
+    from vrtools.arcade.pack import ISLAND as ISLAND_PLAN
+    from vrtools.arcade.romset import RomSet
+    from vrtools.convert import ps2course as PC
+    from vrtools.mame.pitpaths import normal_pit_path
+    from vrtools.ps2.course import load_from_disc
+    from vrtools.ps2.disc import Ps2Disc
+    e = decode_directory(rs)[ISLAND]
+    conv = PC.convert(load_from_disc(Ps2Disc(DISC), ISLAND_PLAN.index),
+                      PC.Frame.for_host(RomSet.from_zip(required_romset_zip()), T.HOST_OF_BANK[ISLAND_PLAN.bank]), pit=True)
+    assert e.name == "ISLAND" and e.pit_quad == conv.pit_quad, (e.name, e.pit_quad, conv.pit_quad)
+    line6 = [(p.x, p.z) for p in road_lines(rs, course_entry_at(rs, e.bank, window_base=e.header_base))[6]]
+    return normal_pit_path(line6, conv.pit.line), e.pit_quad
+
+
+def _draws(run, after: int) -> list[tuple[int, int, int]]:
+    """(frame, caller, record) of cars_log.lua's D lines from frame `after` on (each caller and record once a game: the set is
+    emptied at the lock pass, so every pair drawn from the load on is listed at its first draw)."""
+    return [(int(p[1]), int(p[2], 16), int(p[3], 16)) for p in (line.split() for line in open(run.wd / "cars.txt"))
+            if len(p) == 5 and p[0] == "D" and int(p[1]) >= after]
+
+
+def test_a_linked_pit_stop_keeps_the_cars_colour(std, human, tmp_path, record_property):
+    """Pascal: "Car dont change color half way through a race". Two cabinets, the COUPE on Island (a pit lane), RACE MODE GRANDPRIX
+    (the only linked race with pit stops: [V] out/p103colour/pit/runs, a linked NORMAL race grants none, +0x1bf 0 on every cabinet
+    with LINKED_PLAYERS 2 and 4, the car driven over the pit pair; GRANDPRIX grants 5), CAR COLOR PIT_COLOURS; cabinet 1 drives
+    Island's pit path and must stop: the pit handler runs after the green, the car parks at the box with the crew out (pit_log.lua),
+    and the race goes on after the release. The stop is work state 1: in a linked race the damage flags +0x1ab are cleared
+    (0xfeb8f3) or never set (0xfec0ae), so the trigger (0xff222f) picks state 1, whose crew never runs the steps that write the
+    damage-body cell 0 into +0x18 (REPAIR_WRITES) or set +0 bit 4 or 3 (the chase view's swap to the damaged bodies) [R]. Then, on
+    both cabinets from the green to the run's end: each human's +0xAC/+0x18/+0xA2/+0xA8 its colour's human row on every car_fields
+    line, every write to a human's +0x18/+0xA8/+0xAC one of its colour's records and none by REPAIR_WRITES; from the load on no
+    object drawn is one of the colour-0 records the damage and repair cells hold (C_DAMAGED, C_DAMAGE_BODIES, C_COCKPIT_DAMAGED at
+    the green), and the own car's chase-view body (OWN_BODY_DRAW) is drawn, only in its colour's body record, from the pass after the
+    load's (LOAD_PASS_DRAW)."""
+    from vrtools.arcade.cars import layout as cars_layout
+    from vrtools.mame.runner import PARK_FLAG, PIT_HANDLER, PLAYER_HANDLER, parse_pit_log
+    rows, _ = human
+    path, quad = _island_pit_path(_rs(std))
+    n = len(PIT_COLOURS)
+    writes = tuple((ENTITY0 + ENTITY_STRIDE * e + o, 4) for e in range(n) for o in MODEL_WORDS)
+    cabs = [_field_cab(entry=ISLAND, car=COUPE, settings={ring.CAR_COLOR_CELL: c, ring.RACE_MODE_CELL: 1}, writes=writes,
+                       watch=((RACE_MODE, 1), (LINKED_PLAYERS, 1)), env={"VR_PIT_LOG": "pit.txt"})
+            for c in PIT_COLOURS]
+    runs = group(std, tmp_path, cabs, PIT_SECONDS, drive=Drive(lines=(0, {ISLAND: path})))
+    r = check_vote(runs, ALL)
+    assert (r.entry, r.car) == (ISLAND, COUPE)
+    assert [x.cell("green", CAR_COLOR) for x in runs] == list(PIT_COLOURS)
+    assert [(x.cell("green", RACE_MODE), x.cell("green", LINKED_PLAYERS)) for x in runs] == [(1, n)] * n, "a linked GRANDPRIX race"
+    pitter = runs[1]
+    green = pitter.frame_of("green")
+    log = [f for f in parse_pit_log(pitter.wd / "pit.txt") if f.frame >= green]
+    stop = [f for f in log if f.handler == PIT_HANDLER]
+    assert stop, ("the car never stopped: the crew never ran", sorted({f.stops for f in log}))
+    parked = [f for f in stop if f.flags & PARK_FLAG and f.crew]
+    assert parked, ("the car never parked at the box with the crew out", stop[0], stop[-1])
+    released = [f for f in log if f.frame > stop[-1].frame and f.handler == PLAYER_HANDLER]
+    assert released and log[-1].frame - stop[-1].frame >= 300, ("no race after the release", stop[-1].frame, log[-1].frame)
+    work = stop[0].state
+    record_property("stop", {"trigger": stop[0].frame, "quad": stop[0].quad, "park": parked[0].frame, "release": stop[-1].frame + 1,
+                             "work_state": work, "crew": len(parked[0].crew)})
+    assert stop[0].quad in (quad, quad + 1) and work == 1, ("not a work state 1 stop at Island's pit pair", stop[0])
+    humans = _humans(runs)
+    for x in runs:
+        mine = humans[x.wd.name]
+        assert sorted(mine) == list(range(n)), (x.wd.name, mine)
+        for i, f in car_fields(x):
+            assert {e: _rows(f, (e,))[0] for e in mine} == {e: rows[COUPE][c] for e, c in mine.items()}, (x.wd.name, "a human's row")
+        after = [w for w in _words_written(x) if w[0] >= x.frame_of("green")]
+        wrong = [(fr, hex(pc), (a - ENTITY0) // ENTITY_STRIDE, hex((a - ENTITY0) % ENTITY_STRIDE), hex(v)) for fr, pc, a, v in after
+                 if v not in rows[COUPE][mine[(a - ENTITY0) // ENTITY_STRIDE]] or pc in REPAIR_WRITES]
+        assert after and wrong == [], (x.wd.name, "a human's model field written another record", len(wrong), wrong[:5])
+        at = lambda off, k: [x.cell("green", cars_layout.CELLS + off + 4 * j, 4) for j in range(k)]
+        damage = set(at(cars_layout.C_DAMAGED, 3) + at(cars_layout.C_DAMAGE_BODIES, 16) + at(cars_layout.C_COCKPIT_DAMAGED, 3))
+        assert damage == set(rows[COUPE][0]) | {at(cars_layout.C_DAMAGED, 3)[1]}, (x.wd.name, "the damage cells",
+                                                                                     sorted(map(hex, damage)))
+        draws = _draws(x, x.frame_of("load"))
+        assert [(f, hex(c), hex(rec)) for f, c, rec in draws if rec in damage] == [], (x.wd.name, "a damage cell's record drawn")
+        own = {rec for f, c, rec in draws if c == OWN_BODY_DRAW and f > x.frame_of("load") + LOAD_PASS_DRAW}
+        assert own == {rows[COUPE][mine[0]][1]}, (x.wd.name, "the own car's chase-view body", sorted(map(hex, own)))
+
+
+def test_a_one_cabinet_race_is_unchanged(std, tmp_path_factory):
+    """NO LINK, the COUPE, CAR COLOR 5: the entities' model fields at the green are those of CAR COLOR 0 (the setting is linked
+    play's only, as on the arcade's own set), and so is every change of them to the run's end."""
+    five, zero = _alone(std, tmp_path_factory, 5), _alone(std, tmp_path_factory, 0)
+    assert (five.cell("green", CAR_COLOR), zero.cell("green", CAR_COLOR)) == (5, 0)
+    assert five.raced.car == zero.raced.car == COUPE
+    assert car_fields(five) == car_fields(zero)
+
+
+def test_the_f1s_linked_colours_are_the_games(std, nolink, human, tmp_path):
+    """Two cabinets, the F-1, CAR COLOR 0 and 1: each cabinet's model fields from the green are the --no-link build's cabinet of the
+    same node (the game's own colour handling untouched), its own entity's +0xAC the game's colour-body record of its colour."""
+    _, table = human
+    cabs = lambda: [_field_cab(entry=ISLAND, car=0, settings={ring.CAR_COLOR_CELL: c}) for c in (0, 1)]
+    runs = group(std, tmp_path / "std", cabs(), 90)
+    arcade = linked.run_group(nolink, tmp_path / "arcade", cabs(), 90)
+    assert {x.raced.car for x in runs + arcade} == {0}
+    theirs = {node(x): car_fields(x) for x in arcade}
+    for x in runs:
+        got = car_fields(x)
+        assert got == theirs[node(x)], (x.wd.name, "the F-1's model fields are not the arcade's linked game's")
+        assert got[0][1][0] == table[x.cell("green", CAR_COLOR)], (x.wd.name, hex(got[0][1][0]))
 
 
 # ---- the result line ------------------------------------------------------------------------------------------------------------

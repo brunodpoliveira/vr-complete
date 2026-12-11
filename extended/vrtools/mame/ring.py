@@ -6,7 +6,8 @@ the tests run whole rings with `run_ring`.
 
 THE SETTINGS. A cabinet's operator settings are the I/O board's EEPROM, which MAME saves as `nvram/vr/ioboard_eeprom` (SETTINGS_FILE)
 under its -nvram_directory: 64 big-endian words, so the file's byte i ^ 1 is the game's settings cell i (0x80 cells, the game's copy
-in work RAM). The cells this project writes: LINK ID (LINK_ID_CELL: NO_LINK, MASTER, SLAVE), COURSE SELECT and RACE MODE. The game
+in work RAM). The cells this project writes: LINK ID (LINK_ID_CELL: NO_LINK, MASTER, SLAVE), COURSE SELECT and RACE MODE; the tests also CAR
+COLOR (CAR_COLOR_CELL). The game
 checks cells 0x0a..0x80 against a 16-bit sum in cells 8 and 9 (little-endian), each byte b folded as
 `crc = (crc << 8) ^ T[(crc >> 8) ^ b]` with T the 256 halfwords of the game's own table (`crc_table`, read from the set's boot ROM,
 never typed here). `write_settings` refuses a file whose sum is not its own (the game would reset it at boot) and keeps the file as it
@@ -45,6 +46,7 @@ from vrtools.mame import runner
 MAX_CABINETS = 4
 NO_LINK, MASTER, SLAVE = 0, 1, 2
 LINK_ID_CELL, COURSE_SELECT_CELL, RACE_MODE_CELL = 0x0C, 0x21, 0x23     # in the 0x80-cell settings block ([Nov] Q1)
+CAR_COLOR_CELL = 0x22                                                   # GAME ASSIGNMENTS' CAR COLOR, 0..7 (the operator car table's rows)
 SETTINGS_FILE = Path("vr") / "ioboard_eeprom"                           # under a cabinet's -nvram_directory
 KEPT = "ioboard_eeprom.before-link"                                     # the file as it was, beside it
 CELLS = 0x80

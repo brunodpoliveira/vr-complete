@@ -172,7 +172,10 @@ def _screen_sites() -> tuple[Site, ...]:
     )
 
 
-CAR_GATES = (0x28B74B, 0x28B9E1)   # A3: the cars' `_f1_only` LINK ID tests in hook A and in hook B (cars/install.py)
+CAR_GATES = (0x28BCEB, 0x28BFEE)   # A3: the cars' `_f1_only` LINK ID tests in hook A and in hook B (cars/install.py; linked car
+                                   # colours: 0x5A0 bytes on for both since the colour records and the human rows, hook B 0x23 more
+                                   # since a_load's colour search, 0x4A more since its one-cabinet loop (the suite fix);
+                                   # tests/test_cars_install.py ties them to the install's hooks)
 CHECKED_ONLY = ("car chain",)      # A3: site kinds install_link checks and never writes (not blocks of `tables`)
 CAR_CHAIN = 0x2DFB3A               # A3: the weather lock's handler write `mov.w #carsel, A[R25]` in wxsel (screens.chain finds it there)
 

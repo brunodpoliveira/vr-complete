@@ -236,7 +236,8 @@ def test_prepare_writes_master_then_slaves_and_keeps_each_earlier_settings_file(
     for k, f in enumerate(folders):
         assert (f / "nvram" / "vr" / KEPT).read_bytes() == before, "the earlier settings file kept beside the new one"
         cells, old = ring.read_settings(f / "nvram"), bytes(before[i ^ 1] for i in range(ring.CELLS))
-        assert {i for i in range(ring.CELLS) if cells[i] != old[i]} - {8, 9} == {LINK_ID_CELL}
+        assert {i for i in range(ring.CELLS) if cells[i] != old[i]} - {8, 9} <= {LINK_ID_CELL, ring.CAR_COLOR_CELL}
+        assert cells[LINK_ID_CELL] != old[LINK_ID_CELL]
         for name in ("vr.zip", *cli.EXTRA_ZIPS, "build-report.txt"):
             assert (f / name).read_bytes() == (synthetic / name).read_bytes()
         name, text = session.start_file(k, cabs)
@@ -245,6 +246,21 @@ def test_prepare_writes_master_then_slaves_and_keeps_each_earlier_settings_file(
         if os.name != "nt":
             assert os.access(f / name, os.X_OK), "the shell start file is executable"
     assert _link_id(synthetic) == NO_LINK, "--set itself is not touched"
+
+
+def test_prepare_gives_each_new_cabinet_its_own_car_colour(synthetic, tmp_path):
+    folders = session.prepare(synthetic, _cabs(4), tmp_path / "out")
+    assert [ring.read_settings(f / "nvram")[ring.CAR_COLOR_CELL] for f in folders] == [0, 1, 3, 2], "red, blue, green, yellow"
+    assert [_link_id(f) for f in folders] == [MASTER, SLAVE, SLAVE, SLAVE], "the sum holds"
+
+
+def test_prepare_keeps_a_colour_already_chosen(synthetic, tmp_path):
+    mine = _player(synthetic, tmp_path / "mine")
+    ring.write_settings(mine / "nvram", {ring.CAR_COLOR_CELL: 6}, TABLE)
+    folders = session.prepare(synthetic, [Cabinet("10.0.0.1", 15112, "linux"), Cabinet("10.0.0.2", 15112, "linux", mine)],
+                              tmp_path / "out")
+    assert ring.read_settings(folders[1] / "nvram")[ring.CAR_COLOR_CELL] == 6
+    assert _link_id(folders[1]) == SLAVE
 
 
 def test_a_players_own_folder_changes_only_in_its_link_role(synthetic, tmp_path):
@@ -486,12 +502,37 @@ def test_vrtools_link_prepares_and_prints_every_cabinet(synthetic, tmp_path, cap
     assert rc == 0
     assert "link signature: ps2 layer 1 checksum 12345678" in printed
     cabs = [Cabinet("10.0.0.1", 15112, "linux"), Cabinet("10.0.0.2", 15113, "windows")]
-    for k, (role, name) in enumerate((("MASTER", "start-linked.sh"), ("SLAVE", "start-linked.bat"))):
+    for k, (role, name, colour) in enumerate((("MASTER", "start-linked.sh", "red"), ("SLAVE", "start-linked.bat", "blue"))):
         assert f"cabinet {k + 1} of 2, {role}" in printed and str(out / f"cabinet{k + 1}" / name) in printed
+        assert f", car colour {colour}: {out / f'cabinet{k + 1}' / name}" in printed
         assert " ".join(session.command(k, cabs)) in printed
+    assert "warning:" not in printed, "two colours: nothing shared"
     assert [_link_id(out / f"cabinet{k}") for k in (1, 2)] == [MASTER, SLAVE]
     assert cli.main(["link", "--set", str(synthetic), "--off", str(out / "cabinet1"), str(out / "cabinet2")]) == 0
     assert [_link_id(out / f"cabinet{k}") for k in (1, 2)] == [NO_LINK, NO_LINK]
+
+
+def test_vrtools_link_warns_when_two_cabinets_share_a_colour(synthetic, tmp_path, capsys):
+    """A player's own folder whose settings already hold red (an earlier version's folder: CAR COLOR 0) keeps it, as cabinet 1's
+    new copy gets red: both lines name red and one warning names the two cabinets; the third cabinet's green is not in it."""
+    mine = _player(synthetic, tmp_path / "mine")
+    ring.write_settings(mine / "nvram", {ring.CAR_COLOR_CELL: 0}, TABLE)
+    out = tmp_path / "out"
+    assert cli.main(["link", "--set", str(synthetic), "--cabinet", "10.0.0.1,linux", "--cabinet", f"10.0.0.2,linux,{mine}",
+                     "--cabinet", "10.0.0.3,linux", "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert [line.split(", car colour ")[1].split(":")[0] for line in printed.splitlines() if ", car colour " in line] == \
+        ["red", "red", "green"]
+    warnings = [line for line in printed.splitlines() if line.startswith("warning:")]
+    assert len(warnings) == 1 and "cabinets 1 and 2 share the car colour red" in warnings[0], warnings
+    assert "GAME ASSIGNMENTS" in warnings[0]
+
+
+def test_the_colour_names_are_the_games_order():
+    assert [session.colour_name(c) for c in range(8)] == ["red", "blue", "yellow", "green", "black", "pink", "light blue", "orange"]
+    assert session.colour_name(9) == "CAR COLOR 9 (not 0..7)"
+    assert [session.colour_name(c) for c in session.DEFAULT_COLOURS] == ["red", "blue", "green", "yellow"]
+    assert session.shared_colours([0, 1, 0, 1]) == [(0, [1, 3]), (1, [2, 4])] and session.shared_colours([0, 1, 3, 2]) == []
 
 
 def test_vrtools_link_off_alone_puts_the_set_back_and_a_refusal_is_a_problem(synthetic, tmp_path, capsys):

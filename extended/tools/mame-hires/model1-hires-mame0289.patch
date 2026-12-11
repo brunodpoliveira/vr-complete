@@ -1,0 +1,280 @@
+diff --git a/src/mame/sega/model1.cpp b/src/mame/sega/model1.cpp
+index fce5122b..a3259386 100644
+--- a/src/mame/sega/model1.cpp
++++ b/src/mame/sega/model1.cpp
+@@ -946,7 +946,7 @@ TIMER_DEVICE_CALLBACK_MEMBER(model1_state::model1_interrupt)
+ {
+ 	int scanline = param;
+ 
+-	if (scanline == 384)
++	if (scanline == 384 * model1_hires_scale())
+ 	{
+ 		if (m_m1comm != nullptr)
+ 			m_m1comm->check_vint_irq();
+@@ -965,6 +965,8 @@ void model1_state::machine_reset()
+ 	m_irq_status = 0;
+ 	m_last_irq = 0;
+ 	m_irq_mask = 0xff;
++
++	apply_hires();
+ }
+ 
+ void netmerc_state::machine_reset()
+@@ -1046,6 +1048,13 @@ void model1_state::model1_comm_mem(address_map &map)
+ }
+ 
+ static INPUT_PORTS_START( ioboard_dipswitches )
++	PORT_START("HIRES")
++	PORT_CONFNAME( 0x07, 0x01, "3D resolution (applied at reset)" )
++	PORT_CONFSETTING(    0x01, "1x (496x384, the board's)" )
++	PORT_CONFSETTING(    0x02, "2x (992x768)" )
++	PORT_CONFSETTING(    0x03, "3x (1488x1152)" )
++	PORT_CONFSETTING(    0x04, "4x (1984x1536)" )
++
+ 	PORT_START("ioboard:dsw1")
+ 	PORT_DIPUNUSED_DIPLOC(0x01, 0x01, "DSW1:1")
+ 	PORT_DIPUNUSED_DIPLOC(0x02, 0x02, "DSW1:2")
+diff --git a/src/mame/sega/model1.h b/src/mame/sega/model1.h
+index fcbc31c5..d8a4b159 100644
+--- a/src/mame/sega/model1.h
++++ b/src/mame/sega/model1.h
+@@ -26,6 +26,10 @@
+ 
+ #include <functional>
+ 
++// high resolution 3D: the integer factor in use (1 = the board's 496x384). Chosen in the machine configuration
++// ("3D resolution"), applied at reset; the environment variable MODEL1_HIRES (1 to 8), if set, takes its place.
++int model1_hires_scale();
++
+ class model1_state : public driver_device
+ {
+ public:
+@@ -54,6 +58,7 @@ public:
+ 		, m_digits(*this, "digit%u", 0U)
+ 		, m_outs(*this, "out%u", 0U)
+ 		, m_throttle(*this, "THROTTLE")
++		, m_hires_conf(*this, "HIRES")
+ 	{
+ 	}
+ 
+@@ -279,6 +284,8 @@ protected:
+ 	};
+ 
+ 	std::unique_ptr<view_t> m_view;
++	void apply_hires();
++	bitmap_rgb32 m_tile_bitmap;   // the 2D layers at the board's resolution, scaled up into the screen when MODEL1_HIRES > 1
+ 	std::unique_ptr<point_t[]> m_pointdb;
+ 	point_t *m_pointpt;
+ 	std::unique_ptr<quad_t[]> m_quaddb;
+@@ -367,6 +374,7 @@ protected:
+ 	output_finder<2> m_digits;
+ 	output_finder<8> m_outs;
+ 	optional_ioport m_throttle;
++	optional_ioport m_hires_conf;
+ 	u8 dpram_r(offs_t offset);
+ 	void gen_outputs_w(uint8_t data);
+ 	void vf_outputs_w(uint8_t data);
+diff --git a/src/mame/sega/model1_v.cpp b/src/mame/sega/model1_v.cpp
+index e386603c..0fe31f8a 100644
+--- a/src/mame/sega/model1_v.cpp
++++ b/src/mame/sega/model1_v.cpp
+@@ -20,6 +20,36 @@
+ enum { FRAC_SHIFT = 16 };
+ enum { MOIRE = 0x01000000 };
+ 
++static int s_hires = 1;
++
++int model1_hires_scale()
++{
++	return s_hires;
++}
++
++// The factor from the machine configuration (or the environment variable MODEL1_HIRES), applied at reset: the screen
++// gets that many times the board's pixels and lines at the same frame rate, the 3D is drawn at the screen's
++// resolution and the 2D layers at the board's, scaled up.
++void model1_state::apply_hires()
++{
++	int scale = m_hires_conf.found() ? (m_hires_conf->read() & 7) : 1;
++	if (const char *const e = getenv("MODEL1_HIRES"))
++		scale = atoi(e);
++	if (scale < 1 || scale > 8)
++		scale = 1;
++
++	if (scale != s_hires || m_screen->width() != 656 * scale)
++	{
++		s_hires = scale;
++		m_screen->configure(656 * scale, 424 * scale, rectangle(0, 496 * scale - 1, 0, 384 * scale - 1),
++				HZ_TO_ATTOSECONDS(16'000'000.0 / (656 * 424)));
++	}
++	m_overlay_stride = m_screen->width();
++	const int overlay_pixels = m_overlay_stride * m_screen->height();
++	m_overlay_block = std::make_unique<uint8_t[]>(overlay_pixels);
++	m_overlay_hud_snapshot = std::make_unique<uint32_t[]>(overlay_pixels);
++}
++
+ uint32_t model1_state::readi(int adr) const
+ {
+ 	return m_display_list_current[(adr + 0)&0x7fff] | (m_display_list_current[(adr + 1)&0x7fff] << 16);
+@@ -80,16 +110,32 @@ void model1_state::view_t::project_point(point_t *p) const
+ {
+ 	p->xx = p->x / p->z;
+ 	p->yy = p->y / p->z;
+-	p->s.x = xc + (p->xx * zoomx + viewx);
+-	p->s.y = yc - (p->yy * zoomy + viewy);
++	if (s_hires == 1)
++	{
++		p->s.x = xc + (p->xx * zoomx + viewx);
++		p->s.y = yc - (p->yy * zoomy + viewy);
++	}
++	else
++	{
++		p->s.x = floorf((xc + (p->xx * zoomx + viewx)) * s_hires);
++		p->s.y = floorf((yc - (p->yy * zoomy + viewy)) * s_hires);
++	}
+ }
+ 
+ void model1_state::view_t::project_point_direct(point_t *p) const
+ {
+ 	p->xx = p->x /*/ p->z*/;
+ 	p->yy = p->y /*/ p->z*/;
+-	p->s.x = xc + p->xx;
+-	p->s.y = yc - p->yy;
++	if (s_hires == 1)
++	{
++		p->s.x = xc + p->xx;
++		p->s.y = yc - p->yy;
++	}
++	else
++	{
++		p->s.x = floorf((xc + p->xx) * s_hires);
++		p->s.y = floorf((yc - p->yy) * s_hires);
++	}
+ }
+ 
+ void model1_state::draw_hline(bitmap_rgb32 &bitmap, int x1, int x2, int y, int color)
+@@ -107,7 +153,7 @@ void model1_state::draw_hline_moired(bitmap_rgb32 &bitmap, int x1, int x2, int y
+ 	uint32_t *const base = &bitmap.pix(y);
+ 	while(x1 <= x2)
+ 	{
+-		if(!((x1^y) & 1))
++		if(!(((x1 / s_hires) ^ (y / s_hires)) & 1))
+ 		{
+ 			base[x1] = color;
+ 		}
+@@ -268,9 +314,14 @@ static void draw_wireframe_line(bitmap_rgb32 &bitmap, const rectangle &clip, int
+ 	int err = dx - dy;
+ 	for (;;)
+ 	{
+-		if (x1 >= 0 && x1 < bitmap.width() && y1 >= 0 && y1 < bitmap.height())
+-			if (!moire || !((x1 ^ y1) & 1))
+-				bitmap.pix(y1, x1) = color;
++		for (int oy = 0; oy < s_hires; oy++)
++			for (int ox = 0; ox < s_hires; ox++)
++			{
++				const int px = x1 + ox - s_hires / 2, py = y1 + oy - s_hires / 2;
++				if (px >= clip.min_x && px <= clip.max_x && py >= clip.min_y && py <= clip.max_y && px >= 0 && px < bitmap.width() && py >= 0 && py < bitmap.height())
++					if (!moire || !(((px / s_hires) ^ (py / s_hires)) & 1))
++						bitmap.pix(py, px) = color;
++			}
+ 		if (x1 == x2 && y1 == y2)
+ 			break;
+ 		int e2 = 2 * err;
+@@ -298,12 +349,15 @@ void model1_state::fill_quad(bitmap_rgb32 &bitmap, view_t *view, const quad_t& q
+ 	// screen vertices (A,A,B,B); rasterize it as a line so near-horizontal wires
+ 	// keep their full span instead of collapsing to one pixel per row.
+ 	{
++		// at a higher resolution, vertices are compared at the board's pixel grid, so a quad the board collapses to a
++		// line (rain, thin markers) is still drawn as a line of the board's width
++		auto const grid = [] (int v) { return (s_hires == 1) ? v : int(floorf(float(v) / s_hires)); };
+ 		int ax = q.p[0]->s.x, ay = q.p[0]->s.y;
+ 		int bx = ax, by = ay, ndist = 1;
+ 		for (int i = 1; i < 4; i++)
+ 		{
+ 			int vx = q.p[i]->s.x, vy = q.p[i]->s.y;
+-			if (vx == ax && vy == ay)
++			if (grid(vx) == grid(ax) && grid(vy) == grid(ay))
+ 				continue;
+ 			if (ndist == 1)
+ 			{
+@@ -311,7 +365,7 @@ void model1_state::fill_quad(bitmap_rgb32 &bitmap, view_t *view, const quad_t& q
+ 				by = vy;
+ 				ndist = 2;
+ 			}
+-			else if (vx != bx || vy != by)
++			else if (grid(vx) != grid(bx) || grid(vy) != grid(by))
+ 			{
+ 				ndist = 3;
+ 				break;
+@@ -577,10 +631,10 @@ void model1_state::draw_quads(bitmap_rgb32 &bitmap, const rectangle &cliprect)
+ 	int save_x2 = view->x2;
+ 	int save_y1 = view->y1;
+ 	int save_y2 = view->y2;
+-	view->x1 = std::max(view->x1, cliprect.min_x);
+-	view->x2 = std::min(view->x2, cliprect.max_x);
+-	view->y1 = std::max(view->y1, cliprect.min_y);
+-	view->y2 = std::min(view->y2, cliprect.max_y);
++	view->x1 = std::max(view->x1 * s_hires, cliprect.min_x);
++	view->x2 = std::min(view->x2 * s_hires + s_hires - 1, cliprect.max_x);
++	view->y1 = std::max(view->y1 * s_hires, cliprect.min_y);
++	view->y2 = std::min(view->y2 * s_hires + s_hires - 1, cliprect.max_y);
+ 
+ 	for (int i = 0; i < count; i++)
+ 	{
+@@ -1722,6 +1776,8 @@ void model1_state::tgp_scan()
+ void model1_state::video_start()
+ {
+ 	m_view = std::make_unique<model1_state::view_t>();
++	s_hires = 1;
++	m_tile_bitmap.allocate(496, 384);
+ 
+ 	m_poly_ram = make_unique_clear<uint32_t[]>(0x400000);
+ 	m_tgp_ram = make_unique_clear<uint16_t[]>(0x100000-0x40000);
+@@ -1845,6 +1901,48 @@ uint32_t model1_state::screen_update_model1(screen_device &screen, bitmap_rgb32
+ 	view->ayyc = cos(view->ayy);
+ 	view->ayys = sin(view->ayy);
+ 
++	if (s_hires > 1)
++	{
++		// the 2D layers are drawn at the board's resolution and scaled up; the 3D is drawn at the screen's
++		const rectangle native(0, 495, 0, 383);
++		auto const upscale = [this, &bitmap, &cliprect] (bool keyed)
++		{
++			for (int y = cliprect.min_y; y <= cliprect.max_y; y++)
++			{
++				uint32_t const *const src = &m_tile_bitmap.pix(y / s_hires);
++				uint32_t *const dst = &bitmap.pix(y);
++				for (int x = cliprect.min_x; x <= cliprect.max_x; x++)
++				{
++					const uint32_t c = src[x / s_hires];
++					if (!keyed || (c >> 24))
++						dst[x] = c | 0xff000000;
++				}
++			}
++		};
++
++		screen.priority().fill(0);
++		m_tile_bitmap.fill(m_palette->pen(0) | 0xff000000, native);
++		m_tiles->draw(screen, m_tile_bitmap, native, 6, 0, TILEMAP_DRAW_OPAQUE);
++		m_tiles->draw(screen, m_tile_bitmap, native, 4, 0, TILEMAP_DRAW_OPAQUE);
++		m_tiles->draw(screen, m_tile_bitmap, native, 2, 0, 0);
++		m_tiles->draw(screen, m_tile_bitmap, native, 0, 0, 0);
++		upscale(false);
++
++		tgp_render(bitmap, cliprect, RENDER_BELOW_HUD);
++
++		m_tile_bitmap.fill(0, native);   // alpha 0 = nothing drawn
++		m_tiles->draw(screen, m_tile_bitmap, native, 7, 0, 0);
++		m_tiles->draw(screen, m_tile_bitmap, native, 5, 0, 0);
++		m_tiles->draw(screen, m_tile_bitmap, native, 3, 0, 0);
++		m_tiles->draw(screen, m_tile_bitmap, native, 1, 0, 0);
++		upscale(true);
++
++		build_overlay_mask(bitmap, cliprect);
++		tgp_render(bitmap, cliprect, RENDER_ABOVE_HUD);
++		apply_overlay_stencil(bitmap, cliprect);
++		return 0;
++	}
++
+ 	screen.priority().fill(0);
+ 	bitmap.fill(m_palette->pen(0), cliprect);
+ 

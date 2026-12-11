@@ -1,4 +1,4 @@
-# Virtua Racing Extended v0.7
+# Virtua Racing Extended v0.7.1
 
 Virtua Racing Extended is the 1992 Sega Model 1 arcade Virtua Racing with more courses, in two separate sets that the same
 tool builds. The first set has ten courses: the arcade's own three (Big Forest, Bay Bridge, Acropolis) and the seven the 1995
@@ -21,7 +21,8 @@ for byte v0.4.1's. v0.6.1 corrects how the four new cars look from behind (see "
 New in v0.7, the second set can be **played linked: two to four players, each on their own computer** running
 MAME, race each other on any of its courses, in either direction, DRY or RAIN, in any of the five cars, each choice voted (see
 "Linked play: two to four cabinets"). It has not been run by us on Windows, on Linux or over a real network yet. The first
-set has no linked additions yet.
+set has no linked additions yet. v0.7.1 draws each player's car in its own cabinet's colour, and corrects how the other
+cabinets' cars looked with the four new cars (see "What's new in v0.7.1").
 
 The project page, with videos and screenshots: https://continuearcade.com/virtua-racing-extended/
 
@@ -29,14 +30,14 @@ This repository is a patch: one command builds the game on your machine from you
 arcade game and of the Saturn port (and, for the second set, of the PS2 release). It holds none of them (see "What is in
 the patch").
 
-> **v0.7 is an early release, not a finished one.** In both sets every course loads and races, with opponents,
+> **v0.7.1 is an early release, not a finished one.** In both sets every course loads and races, with opponents,
 > walls, checkpoints, the in-race map and a best-time table per course (and a pit lane wherever the course has one: all of the first set's but Bay Bridge; Big Forest, Acropolis and Island in the second), and every course can be raced in reverse and in the rain, but the tuning and the finish
 > are still being worked on (the PS2 courses' pace, time limits and race lengths are not tuned yet; **the four new cars were
 > measured with the test autopilot and driven by the project's owner for a few minutes only, and their driving, their
 > opponents' pace and their clock are early values**). **A set built on another kind of machine than ours (an Apple
 > silicon Mac) differs in some files from the one we tested.** **Linked play (new in v0.7) was tested only in MAME on one
 > Mac, two to four instances on that computer with the test autopilot: not on Windows or Linux, not over a real network
-> and not by a person.** See "Known issues in v0.7" and "Planned".
+> and not by a person.** See "Known issues in v0.7.1" and "Planned".
 
 ## What you need
 
@@ -55,7 +56,7 @@ the patch").
 - **Systems:** built and played on macOS (Apple silicon) with Homebrew's MAME 0.289. On **Windows** and Linux the
   tool installs and passes its tests that need no game data (run on each release by GitHub Actions on Windows, macOS
   and Ubuntu); a full build has not been run by us on Windows or Linux yet, and a build on another kind of machine gives
-  files that differ from the tested ones (see "Known issues in v0.7"). If you build there, an issue saying how it went is
+  files that differ from the tested ones (see "Known issues in v0.7.1"). If you build there, an issue saying how it went is
   welcome.
 
 None of the game is included here, linked to, or sent on request.
@@ -198,7 +199,7 @@ screen shows a turning car and five names: F-1, F-1 70'S, PROTOTYPE (the PS2 dis
   autopilot (F-1 / F-1 70'S / PROTOTYPE / COUPE / CLASSIC): top speed 328 / 313 / 338 / 328 / 305 km/h; 0 to 200 km/h in 3.6 /
   1.8 / 4.9 / 3.5 / 3.5 seconds. In RAIN each car loses grip as the F-1 does.
 - **The opponents and the clock follow the car:** the field runs at the car's own pace and the race clock (the start time and
-  every checkpoint's extension) is scaled for it, one pair of factors a car. They are first values: see "Known issues in v0.7".
+  every checkpoint's extension) is scaled for it, one pair of factors a car. They are first values: see "Known issues in v0.7.1".
 - **Best times:** the tables are v0.5's (one per course and direction; a RAIN race saves none). An entry now remembers its car,
   and the ranking pages show two letters between the time and the view's picture: F1, 70, PR, CP, CL. Every row has them, the
   F-1's too. A battery RAM written by v0.5's PS2 Tracks set keeps its best times (they show as F1), and the new one still loads
@@ -276,6 +277,11 @@ running MAME 0.289, joined by a local network. MAME emulates the arcade's link b
   storm, the car for every player and every opponent. The arcade's rule ends it: the first cabinet across the line ends the race
   for everyone. The winner's best time goes into the raced course's table for the raced direction, with the car's mark; a RAIN
   race saves none, as alone.
+- **New in v0.7.1: each player's car is drawn in its cabinet's colour,** on every screen, with the car's full model (the same on
+  the first cabinet and on the others), for the whole race. The colour is the cabinet's CAR COLOR (the game's test menu, GAME
+  ASSIGNMENTS) and works with all five cars. `vrtools link` gives cabinets 1 to 4 red, blue, green and yellow, prints each
+  cabinet's colour and warns when two share one (a colour already chosen in a cabinet's settings is kept, so a folder prepared by
+  an earlier version stays red). One-player games ignore CAR COLOR, as the arcade does.
 - Each cabinet runs its own computer-driven cars, as the arcade does: the traffic differs from screen to screen.
 
 **What you need:**
@@ -402,10 +408,91 @@ vote, its draws and ties at two, three and four cabinets; every choice applied o
 select (coined within the window), one coining during the race, one of two cabinets quitting before the race, GRANDPRIX, a fixed
 course, a group clock running out; mixed groups (another build, the arcade's own set); the frame rate at two and four cabinets
 on the heaviest courses, DRY and RAIN, the F-1 and each new car, in the chase view and the cockpit; the one-cabinet game (LINK
-ID "NO LINK") frame for frame as v0.6.1's; folders prepared by `vrtools link` linking and racing. **Not run by us:** the link on
+ID "NO LINK") frame for frame as v0.6.1's; each human's car in its cabinet's colour on every cabinet (two to four cabinets, the
+four new cars, through a car-to-car contact, a change of view and a linked GRANDPRIX pit stop); folders prepared by `vrtools link`
+linking and racing. **Not run by us:** the link on
 Windows, on Linux, or over a real network between two computers; cabinets started long apart. MAME's link emulation lets the
 cabinets run a few frames apart (measured -4 to +4, once -14 on a heavily loaded test machine; the arcade's own set does the
 same).
+
+## Sharper 3D: a high-resolution patch for MAME (experimental)
+
+Not part of the game patch, and optional. Stock MAME draws Virtua Racing at the arcade board's own resolution, 496x384,
+and scales that picture to your screen. `tools/mame-hires/model1-hires-mame0289.patch` is a small change to MAME 0.289's
+Model 1 driver (three files, about 130 lines) that draws the 3D at two, three or four times that resolution. It changes
+the emulator only: the ROM sets this project builds are the same, and they play the same on stock MAME.
+
+**What changes in the picture:**
+
+- The polygons (road, kerbs, scenery, cars, the tachometer needle, the course map) have clean edges, and thin far-away
+  lines hold together.
+- The 2D layers (the text, the timer, the sky and sea backdrops) are the board's bitmaps: they are enlarged, not redrawn.
+- The board's see-through effect, a checkerboard of pixels (shadows, puddles), keeps its original grain. Most of the
+  rain's streaks, one pixel wide on the board, keep that width; some come out finer, so RAIN is a little lighter than on
+  stock MAME (on Mountain, about nine tenths of stock's streaks by a rough count).
+- At 1x, the default, the picture is the same as stock MAME 0.289's, pixel for pixel.
+- The view is not wider: the game decides what is on screen, the patch only draws it finer.
+
+**Build it** (macOS with Homebrew; it downloads MAME's source, about 1 GB, and compiles the Model 1 driver, which takes
+a while):
+
+```sh
+brew install sdl3 pkgconf
+tools/build-mame-hires.sh
+```
+
+The result is `build/mame-hires/model1`: a MAME that runs the Model 1 games only. On another system, or by hand: get
+MAME's source at the tag `mame0289`, apply the patch, and build as MAME's own documentation says for your system
+(https://docs.mamedev.org/initialsetup/compilingmame.html):
+
+```sh
+git clone --depth 1 --branch mame0289 https://github.com/mamedev/mame.git
+cd mame
+git apply /path/to/virtua-racing-extended/tools/mame-hires/model1-hires-mame0289.patch
+make SUBTARGET=model1 SOURCES=src/mame/sega/model1.cpp TOOLS=0 -j8
+```
+
+**Use it:**
+
+1. Start the game with the new program in place of `mame`, with the same options, for example
+   `build/mame-hires/model1 vr -rompath /path/to/your/built/set -window`.
+2. Press Tab, open **Machine Configuration**, and set **3D resolution** to 2x (992x768), 3x (1488x1152) or 4x (1984x1536).
+3. Reset the game (F3). The setting is applied at a reset and MAME remembers it for the next start.
+
+For a start without the menu, the environment variable `MODEL1_HIRES` (1 to 8) takes the setting's place:
+`MODEL1_HIRES=4 build/mame-hires/model1 vr -rompath ...`. In linked play, use the same program on every cabinet's computer;
+each cabinet's resolution is its own choice.
+
+**How far it is tested.** On one Mac, with Virtua Racing only: the original ROM set's attract mode (at 1x identical to stock
+MAME 0.289 on six frames compared; 2x and 4x looked at), and this project's v0.7 PS2 Tracks set, in a window at 4x by a person
+and in two linked cabinets driven by the test autopilot (Mountain in the RAIN, Beltway from the cockpit). Speed measured
+without a window, four runs sharing the machine: stock MAME 350% of full speed, 2x 266%, 4x 141%, so 4x leaves the least
+room on a slow computer. **Not tested:** the first set (Saturn tracks) at a higher resolution; changing the setting from the
+menu rather than from a settings file; Windows and Linux; and MAME's other Model 1 games (Virtua Fighter, Star Wars Arcade,
+Wing War), which share the changed code.
+
+The patch is a change to MAME's own files and carries their licence (BSD-3-Clause), not this repository's. It is not part of
+MAME and was not submitted to it. No program built from it is offered here.
+
+## What's new in v0.7.1
+
+A correction and an addition to linked play, in the second set only. With LINK ID "NO LINK" (one cabinet) the second set still
+plays as v0.6.1's, frame for frame in our tests. The first set is byte for byte v0.4.1's.
+
+- **Each player's car in its cabinet's colour** (see "Linked play: two to four cabinets"): on every screen, for the whole race,
+  with any of the five cars. The colour is each cabinet's CAR COLOR (the test menu, GAME ASSIGNMENTS); `vrtools link` gives
+  cabinets 1 to 4 red, blue, green and yellow, prints them and warns when two cabinets share one. A folder prepared by v0.7's
+  `vrtools link` keeps its colour (red on every cabinet): set CAR COLOR in the test menu, or prepare the folders again.
+- **Corrected: the other cabinets' cars with the four new cars.** In v0.7, in a linked race in the F-1 70'S, the PROTOTYPE, the
+  COUPE or the CLASSIC, a cabinet other than the first drew its own player's car with the opponents' simpler model, and its
+  cockpit and body in two different colours. Every player's car now has the car's full model, the same on every cabinet. With
+  the F-1 it was always right.
+- **What changed in the built set:** the program files that hold the cars' code and their colour lists. The courses and the four
+  cars' models are v0.7's (the same digests). A set built with `--no-link` differs from v0.6.1's in those places only (the cars'
+  code moved); every other byte is v0.6.1's.
+- **Update every computer:** the link signature changed (`b71b8e31`), so a cabinet running v0.7's set and one running v0.7.1's
+  do not get linked play together: they race the arcade's own linked game. Build v0.7.1's set once and copy it to every
+  computer, as before.
 
 ## What's new in v0.7
 
@@ -418,8 +505,8 @@ v0.6.1's, frame for frame in our tests. The first set is byte for byte v0.4.1's 
   course and direction.
 - **`vrtools link`:** prepares a folder for each computer (the link role and a start file for Windows, macOS or Linux) from one
   built set, and puts a folder back to one-cabinet play (`--off`).
-- **`--no-link`** builds v0.6.1's PS2 Tracks set, file for file.
-- **Not run by us on Windows, on Linux or over a real network, and not yet driven by a person.** See "Known issues in v0.7",
+- **`--no-link`** builds v0.6.1's PS2 Tracks set, file for file (in v0.7; see v0.7.1 above).
+- **Not run by us on Windows, on Linux or over a real network, and not yet driven by a person.** See "Known issues in v0.7.1",
   linked play.
 
 ## What's new in v0.6.1
@@ -438,7 +525,7 @@ byte v0.4.1's and a set built with `--no-cars` is file for file v0.5's, as befor
 - **Tested as v0.6's cars were:** each car's races in MAME with the test autopilot, DRY and RAIN, in the default chase view
   and in the cockpit view, at the arcade's rate with no stale picture; with the F-1 chosen a recorded race is still v0.5's
   frame for frame. The new look was checked on frames taken from the running game, not on a drive.
-- **The cars' digests changed** with their models: the tested ones are in "Known issues in v0.7".
+- **The cars' digests changed** with their models: the tested ones are in "Known issues in v0.7.1".
 
 ## What's new in v0.6
 
@@ -454,7 +541,7 @@ Tracks**, and with the F-1 chosen a race in that set is v0.5's.
   and right reaches all five. The course wheel is as before.
 - **`--no-cars`** builds v0.5's PS2 Tracks set, file for file.
 - **An early release of the cars:** they were measured with the test autopilot and driven by a person for a few minutes only.
-  What that means for the driving, the pace and the clock is in "Known issues in v0.7".
+  What that means for the driving, the pace and the clock is in "Known issues in v0.7.1".
 
 ## What's new in v0.5
 
@@ -466,7 +553,7 @@ it, best times included. Everything new is the second set.
   the Japanese release, SLPM-62443) with `vrtools build --pack ps2 --ps2 <disc>`. No Saturn disc is needed for it.
 - **Each PS2 course** has the arcade's fifteen opponents, checkpoints, the in-race map and its own best-time table, both
   directions (Island's pit stop in both), and DRY or RAIN with the storm as in the first set. What it has, what it is not and
-  how it was tested: "The second set: Virtua Racing Extended: PS2 Tracks"; its known issues: "Known issues in v0.7".
+  how it was tested: "The second set: Virtua Racing Extended: PS2 Tracks"; its known issues: "Known issues in v0.7.1".
 - **The PS2 disc in three forms:** its `.cue` with the `.bin` beside it, the `.bin` itself, or a plain `.iso` of 2048-byte
   sectors. The tool tells them apart by what is in the file.
 - **Each set its own battery-RAM folder:** build the second set into a folder of its own and run it with the `run:` line the
@@ -514,7 +601,7 @@ Each item says how it was tested. Upgrading from v0.3 keeps every best time alre
 ## What's new in v0.3
 
 Each item says how it was tested. The release build itself was tested in MAME with the test autopilot and has not
-been played by hand (see "Known issues in v0.7"). Upgrading from v0.2 or v0.2.1 keeps every best time already saved.
+been played by hand (see "Known issues in v0.7.1"). Upgrading from v0.2 or v0.2.1 keeps every best time already saved.
 
 - **The table you just raced comes first:** after a race you finish, the attract mode's first ranking page now shows
   the best-time table of the course and direction you just raced (normal or reverse, with or without a new best time),
@@ -555,7 +642,7 @@ The trees, the far buildings and the palms were tested in MAME with the test aut
 
 ## What's new in v0.2.1
 
-Built and tested with the test autopilot in MAME; not yet played by hand (see "Known issues in v0.7").
+Built and tested with the test autopilot in MAME; not yet played by hand (see "Known issues in v0.7.1").
 
 - **Best times for reverse races:** each of the seven converted courses keeps its four best reverse times, apart from
   its normal table. A reverse race that finishes at or under the fourth time asks for your name, as a normal race does,
@@ -625,7 +712,7 @@ Built and tested with the test autopilot in MAME; not yet played by hand (see "K
 
 The game the patch builds changes on those four courses only. v0.1.1 changed the tests only.
 
-## Known issues in v0.7
+## Known issues in v0.7.1
 
 **The first set** (v0.4.1's, unchanged):
 
@@ -671,11 +758,11 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
 **The second set, Virtua Racing Extended: PS2 Tracks** (since v0.5):
 
 - **The built files differ from one machine to another, and only ours were tested** (issue #5 of this repository, known
-  since v0.5 and not fixed in v0.6, v0.6.1 or v0.7). The conversion of the PS2 courses uses floating-point arithmetic whose last digits
+  since v0.5 and not fixed in v0.6, v0.6.1, v0.7 or v0.7.1). The conversion of the PS2 courses uses floating-point arithmetic whose last digits
   depend on the processor and the system's libraries, and the rounding that follows turns that into different bytes.
   People who built v0.5's PS2 Tracks set on x86-64 Linux, on ARM Linux and on Windows each got a different pair of files
   for `mpr-14894.30` and `mpr-14896.32`, and none got our pair (built on an Apple silicon Mac; our CRCs, for v0.5's set,
-  v0.6's, v0.6.1's and v0.7's: `10b3ac58` and `b7134b3a`; the Windows build's first file is ours, its second is not). Every test and every
+  v0.6's, v0.6.1's, v0.7's and v0.7.1's: `10b3ac58` and `b7134b3a`; the Windows build's first file is ours, its second is not). Every test and every
   drive this README reports was made on our files. Whether the other machines' files differ in anything a player can see
   is not known. A soft-lock on Island was reported with a set built on x86-64 Linux and run in another emulator (FBNeo);
   it has been neither reproduced nor ruled out in MAME 0.289. The same holds for the four new cars (below) and may hold
@@ -757,6 +844,10 @@ The game the patch builds changes on those four courses only. v0.1.1 changed the
 - **Coin on every cabinet within about 20 seconds of the first one's COURSE SELECT appearing.** A cabinet that coins later
   does not join, even while the others are still choosing: it waits until their select is over and plays its own game. The
   arcade's own rule.
+- **Three cabinets with a new car can overrun a frame (new in v0.7.1):** on Island with three cabinets in the CLASSIC, in two
+  of the six runs of that test, one cabinet's frames needed more than the arcade's frame budget for a fraction of a second, and
+  one of them left out one object. The other four runs stayed within it. Suspected, not yet measured: since v0.7.1 every player's car is drawn
+  with the car's full model, a few hundred more of the frame's records when two are close in view.
 - **If one cabinet had no room to load the voted car,** it would race the F-1 while the others race the voted car. Never
   reached in our runs: the car list uses 40 bytes then, against 4 564 of room.
 - **Every computer must run a copy of one built set** (issue #5): cabinets whose sets differ race the arcade's own linked
@@ -833,5 +924,8 @@ This is a personal, non-commercial technical study; nothing is sold.
   is linked to, and nothing will be sent on request. Build it from your own lawfully obtained copies.
 - The code and documents in this repository are under the MIT licence (`LICENSE`), which covers them
   only.
+- `tools/mame-hires/model1-hires-mame0289.patch` is a change to files of MAME (https://www.mamedev.org), which
+  belong to their authors; it is offered under those files' own licence, BSD-3-Clause. No MAME program is
+  distributed here.
 - If you hold rights in the games and object to anything here, open an issue and it will be taken
   down promptly.

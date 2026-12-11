@@ -78,6 +78,8 @@ FORMS = [
     ("cmp.h abs,disp[reg]", (0x51F174, 0x154, "r25"), "cmp.h 51F174, 154[R25]"),
     ("mov.w abs,[reg]", (0x51F140, "r24"), "mov.w 51F140, [R24]"),
     ("cmp.w abs,reg", (0x51F17C, "r1"), "cmp.w 51F17C, R1"),
+    # linked car colours (cars/install.py's a_load): an entity's +0xAC against the game's colour-body records
+    ("cmp.w abs(reg),reg", (0x28B000, "r0", "r4"), "cmp.w 28B000(R0), R4"),
 ]
 
 

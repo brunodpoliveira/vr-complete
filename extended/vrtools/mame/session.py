@@ -2,7 +2,8 @@
 the stage plan docs/superpowers/plans/2026-12-02-linked-stage-A5-session.md).
 
 Given ONE built set and each cabinet's address, `prepare` makes a folder a cabinet: the link role written into its I/O board settings
-(the first cabinet MASTER, the others SLAVE; `ring.write_settings`, the earlier settings file kept once beside it) and a start file
+(the first cabinet MASTER, the others SLAVE; `ring.write_settings`, the earlier settings file kept once beside it), its car colour
+when this run makes its settings file (DEFAULT_COLOURS: red, blue, green, yellow; a file that existed keeps its own) and a start file
 for the system that cabinet runs on, holding its MAME command with paths relative to the folder (`command`, `start_file`). A
 cabinet's folder is the player's own set folder when one is given (its best times stay: only the link role is written), or a copy
 of the set under `out/cabinet<n>` (it takes the set's settings file as a one-cabinet one, LINK ID NO LINK, so its kept earlier
@@ -51,6 +52,8 @@ from vrtools.mame import ring
 
 DEFAULT_PORT = 15112                     # MAME 0.289's own default for -comm_localport and -comm_remoteport (src/emu/emuopts.cpp)
 SYSTEMS = ("windows", "macos", "linux")
+DEFAULT_COLOURS = (0, 1, 3, 2)      # CAR COLOR by cabinet 1..4: red, blue, green, yellow (the operator car table's rows)
+COLOUR_NAMES = ("red", "blue", "yellow", "green", "black", "pink", "light blue", "orange")   # CAR COLOR 0..7, the game's order
 START_FILES = {"windows": "start-linked.bat", "macos": "start-linked.command", "linux": "start-linked.sh"}
 MIN_CABINETS = 2
 COPIED = ("vr.zip", "model1io.zip", "m1comm.zip", "build-report.txt")   # what a copy of the set takes (the settings file apart)
@@ -73,6 +76,21 @@ class Cabinet:
     port: int = DEFAULT_PORT
     system: str = ""                     # one of SYSTEMS; "": the system this runs on
     folder: Path | None = None           # the player's own set folder; None: a copy of the set
+
+
+def colour_name(value: int) -> str:
+    """CAR COLOR `value` by name (COLOUR_NAMES), or "CAR COLOR <value> (not 0..7)" for a cell no colour has."""
+    return COLOUR_NAMES[value] if 0 <= value < len(COLOUR_NAMES) else f"CAR COLOR {value} (not 0..7)"
+
+
+def colours(folders: Sequence[Path]) -> list[int]:
+    """Each prepared folder's CAR COLOR (its settings file's cell `ring.CAR_COLOR_CELL`)."""
+    return [ring.read_settings(Path(f) / "nvram")[ring.CAR_COLOR_CELL] for f in folders]
+
+
+def shared_colours(values: Sequence[int]) -> list[tuple[int, list[int]]]:
+    """(colour, the cabinets 1.. that hold it) for each colour two cabinets or more of `values` share, in colour order."""
+    return [(c, [k + 1 for k, v in enumerate(values) if v == c]) for c in sorted(set(values)) if values.count(c) > 1]
 
 
 def this_system() -> str:
@@ -243,7 +261,7 @@ def prepare(set_dir: Path, cabinets: Sequence[Cabinet], out: Path, *, mame: str 
     table = _table(set_dir)
     members = _members(set_dir / "vr.zip")
     set_settings = _check_folder(set_dir, "--set", members, table)
-    folders, fresh, needs, seen = [], [], [], set()
+    folders, fresh, needs, seen, wrote = [], [], [], set(), []
     for k, cab in enumerate(cabinets):
         if cab.folder is not None:
             folder, copy = Path(cab.folder), False
@@ -260,6 +278,7 @@ def prepare(set_dir: Path, cabinets: Sequence[Cabinet], out: Path, *, mame: str 
         folders.append(folder)
         fresh.append(copy)
         needs.append(not has and not (copy and set_settings))
+        wrote.append(needs[-1] or (copy and bool(set_settings)))      # this run writes the settings file: the colour goes in
     texts = [start_file(k, cabinets, mame=mame) for k in range(len(cabinets))]      # a word a start file cannot hold: refused here
     settings = _first_boot(set_dir) if any(needs) else None
     made, done, k = [], [], 0                                    # (copy this run made, it existed empty), the cabinets prepared
@@ -279,7 +298,10 @@ def prepare(set_dir: Path, cabinets: Sequence[Cabinet], out: Path, *, mame: str 
             if need:
                 (folder / "nvram" / "vr").mkdir(parents=True, exist_ok=True)
                 (folder / "nvram" / ring.SETTINGS_FILE).write_bytes(settings)
-            ring.write_settings(folder / "nvram", {ring.LINK_ID_CELL: ring.MASTER if k == 0 else ring.SLAVE}, table)
+            cells = {ring.LINK_ID_CELL: ring.MASTER if k == 0 else ring.SLAVE}
+            if wrote[k]:                         # a settings file that existed keeps the colour its player chose
+                cells[ring.CAR_COLOR_CELL] = DEFAULT_COLOURS[k]
+            ring.write_settings(folder / "nvram", cells, table)
             name, text = texts[k]
             for other in START_FILES.values():
                 if other != name:

@@ -180,7 +180,7 @@ def test_the_blocks_check_and_the_colour_room(base, installed, record_property):
         install.check_sites(dataclasses.replace(base, boot=bytes(boot)))
     assert inst.colour_entries <= inst.colour_room
     record_property("colour_entries", {"used": inst.colour_entries, "left": inst.colour_room - inst.colour_entries})
-    print("colour entries used", inst.colour_entries, "left", inst.colour_room - inst.colour_entries)
+    assert inst.colour_room - inst.colour_entries >= 300
 
 
 def test_an_object_over_its_cap_is_refused_naming_the_car_and_the_object(base, cars):
@@ -632,3 +632,130 @@ def test_the_see_through_check_finds_a_hole(base, cars):
     ey, ex = next((yy, xx) for yy, xx in zip(*np.nonzero(drawn)) if not drawn[yy, max(xx - 1, 0)] or xx == 0)
     edge[ey, ex] = -1
     assert _see_through(full, edge) == (0, 1)
+
+
+def test_recolour_changes_only_the_main_red():
+    """`recolour` swaps exactly the entries equal to the car's main red for colour c's target scaled by the red's brightness
+    (the F-1's 248 being full); colour 0 is the list as it is."""
+    from vrtools.arcade.cars.install import recolour
+    red = (167, 1, 2)
+    cols = (red, (0, 0, 0), (202, 202, 202), red)
+    assert recolour(cols, 0, red) == cols
+    blue = recolour(cols, 1, red)
+    assert blue[1:3] == cols[1:3] and blue[0] == blue[3] == (0, 0, 167)
+    assert recolour(cols, 4, red)[0] == (22, 22, 22)
+
+
+def test_the_human_rows_name_each_colours_records(base, installed):
+    """Each car's human rows (`tabs["human"]`, 16 bytes a CAR COLOR 0..7) are (body, body, cockpit, body) records of that colour
+    (colour 0: `body`, `cockpit`); the table at `human_table` is the game's eight colour-body records (`human_bodies`)."""
+    from vrtools.arcade.cars import install
+    from vrtools.arcade.romset import V60_PROGRAM
+    rs, inst = installed
+    for k in range(1, install.CARS):
+        rec = inst.records[k]
+        for c in range(install.COLOURS):
+            b, ck = (rec["body"], rec["cockpit"]) if c == 0 else (rec[f"body/colour{c}"], rec[f"cockpit/colour{c}"])
+            assert struct.unpack_from("<4I", rs.program, inst.human[k] - V60_PROGRAM + 16 * c) == (b, b, ck, b), (k, c)
+    table = struct.unpack_from("<8I", rs.program, inst.human_table - V60_PROGRAM)
+    assert table == install.human_bodies(base)
+    assert table == (0x2e9660, 0x2e96a0, 0x2e96e0, 0x2e9720, 0x2e9760, 0x2e97a0, 0x2e97e0, 0x2e9820)
+    for k in range(1, install.CARS):                            # fix round 1: colour 0's row is the player's row (car 0), byte for byte
+        row = lambda a: rs.program[a - V60_PROGRAM:a - V60_PROGRAM + 16]
+        assert row(inst.human[k]) == row(inst.rows[k]) and inst.human[k] == inst.rows[k] + 16 * install.ENTITIES, k
+
+
+
+def test_human_bodies_refuses_a_colour_record_another_table_names(base):
+    """`human_bodies` (final review, Minor 9): each colour-body record must name its colour alone: PatchError when two colours share
+    one, or one is also a row of the car table or of the linked computer-car table (whose rows hold 0x2e98f0, the record every
+    computer car holds at a_load in a linked race, measured)."""
+    from vrtools.arcade.cars import install
+    from vrtools.arcade.patch import PatchError
+    from vrtools.arcade.romset import V60_BOOT
+    first = lambda table, k: struct.unpack_from("<I", base.boot, table + 0x20 * k - V60_BOOT)[0]
+    assert {first(install.LINKED_CAR_TABLE, k) for k in range(install.COLOURS)} == {0x2E98F0}
+    bodies = install.human_bodies(base)
+
+    def with_row(table, k, value):
+        boot = bytearray(base.boot)
+        struct.pack_into("<I", boot, table + 0x20 * k - V60_BOOT, value)
+        return dataclasses.replace(base, boot=bytes(boot))
+    for rs, said in ((with_row(install.OPERATOR_TABLE, 3, bodies[5]), "not eight different ones"),
+                     (with_row(install.CAR_TABLE, 7, bodies[2]), "rows of the car table"),
+                     (with_row(install.OPERATOR_TABLE, 4, 0x2E98F0), "rows of the linked computer-car table"),
+                     (with_row(install.LINKED_CAR_TABLE, 6, bodies[1]), "rows of the linked computer-car table")):
+        with pytest.raises(PatchError, match=said):
+            install.human_bodies(rs)
+
+def test_the_link_layers_car_gates_are_the_hooks_link_id_tests(installed):
+    """link.layout.CAR_GATES (the link layer's A3 sites, a constant install_link checks at the build) name the one `cmp.b #0, LINKED`
+    of hook A (before `a_lock`) and of hook B (before `b_cells`) as this install places them: a change of the cars' program block
+    before or inside the hooks moves them (linked car colours: the colour records, the human rows and a_load's search did, unseen
+    until a linked set was built)."""
+    from vrtools.arcade.dirscreen import LINKED
+    from vrtools.arcade.link import layout as link_layout
+    from vrtools.arcade.romset import V60_PROGRAM
+    from vrtools.arcade.v60asm import asm
+    rs, inst = installed
+    old = asm("cmp.b imm,abs", 0, LINKED)
+    found = []
+    for lo, hi in ((inst.labels["hook_a"], inst.labels["a_lock"]), (inst.labels["hook_b"], inst.labels["b_cells"])):
+        seg = rs.program[lo - V60_PROGRAM:hi - V60_PROGRAM]
+        found.append([lo + i for i in range(len(seg)) if seg[i:i + len(old)] == old])
+    assert found == [[a] for a in link_layout.CAR_GATES], ([[hex(a) for a in f] for f in found], link_layout.CAR_GATES)
+
+
+def test_a_load_searches_the_colours_only_in_a_linked_game(installed):
+    """The suite fix (tests/test_link_one_cabinet.py's island_coupe: the colour search cost a one-player load 344 us): a_load tests
+    LINK ID (`cmp.b #0, 40DC8C`, then `bne a_entity`) before any entity; at 0 it runs v0.7's loop (a_plain: each entity its
+    car-number row, back to a_plain, then on to a_rows_done), which never reads the colour-body table; the search (a_entity, its
+    own loop back to a_entity) reads it."""
+    from vrtools.arcade.dirscreen import LINKED
+    from vrtools.arcade.disasm import listing_bytes
+    from vrtools.arcade.romset import V60_PROGRAM
+    rs, inst = installed
+    lab = inst.labels
+
+    def text(lo, hi):
+        return [l.text.split() for l in listing_bytes(rs.program[lab[lo] - V60_PROGRAM:lab[hi] - V60_PROGRAM], lab[lo])]
+    pre, plain, search = text("a_load", "a_plain"), text("a_plain", "a_entity"), text("a_entity", "a_rows_done")
+    assert pre[-2:] == [["cmp.b", "#0,", f"{LINKED:X}"], ["bne", f"{lab['a_entity']:X}"]], pre[-2:]
+    assert [t for t in pre if t[0] == "cmp.b"] == [pre[-2]]
+    table = f"{inst.human_table:X}"
+    assert not any(table in w for t in plain for w in t), plain
+    assert any(table in w for t in search for w in t), search
+    assert plain[-2:] == [["bne", f"{lab['a_plain']:X}"], ["br", f"{lab['a_rows_done']:X}"]], plain[-2:]
+    assert search[-1] == ["bne", f"{lab['a_entity']:X}"], search[-1]
+
+
+def test_the_eight_colours_fit_and_each_car_has_them(base, installed, cars, record_property):
+    """Every car's body and cockpit lists in colours 1..7 (the records `body/colour{c}`, `cockpit/colour{c}`) are as long as colour
+    0's and differ from it only where colour 0 is the car's main red, there the palette's nearest to colour c's scaled target; the
+    colour lists of all the cars fit the colour room (the entries used and left are recorded)."""
+    from vrtools.arcade.cars import install
+    from vrtools.arcade.colours import colour_of, colour_table, nearest, palette_from_rom, rgb
+    rs, inst = installed
+    pal = palette_from_rom(rs, 0)
+    table = colour_table(rs)
+    by_index = {c.index: c for c in cars}
+    for k in range(1, install.CARS):
+        red = install.player_red(by_index[k])
+        for n in ("body", "cockpit"):
+            r0 = _record(rs, inst.records[k][n])
+            list0 = [colour_of(table, pal, r0[1] + 1 + i)[0] for i in range(r0[2])]
+            assert r0[2] == len(install.colour_lists(by_index[k])[(n, install.PLAYER)])
+            n0 = len(by_index[k].objects[n].colours[install.PLAYER])
+            for c in range(1, install.COLOURS):
+                rc = _record(rs, inst.records[k][f"{n}/colour{c}"])
+                assert rc[0] == r0[0] and rc[2] == r0[2], (k, n, c)
+                listc = [colour_of(table, pal, rc[1] + 1 + i)[0] for i in range(n0)]
+                target = tuple(round(v * red[0] / 248) for v in install.COLOUR_TARGETS[c])
+                want = rgb(pal.entries[nearest(pal, target) & 0x3FF])
+                is_red = [tuple(int(v) for v in e) == red for e in by_index[k].objects[n].colours[install.PLAYER]]
+                assert any(is_red), (k, n)
+                for i in range(n0):
+                    assert listc[i] == (want if is_red[i] else list0[i]), (k, n, c, i)
+    assert inst.colour_entries <= inst.colour_room
+    record_property("colour_entries", {"used": inst.colour_entries, "left": inst.colour_room - inst.colour_entries})
+

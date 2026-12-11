@@ -71,11 +71,12 @@ class Drive:                       # the race, once loaded
     one_lap: bool = False          # race_end.lua's one-lap finish
     hold_clock: bool = True
     winner: int | None = None      # with one_lap: only this cabinet's autopilot steers ([Dec] Q6, q6_end3_n2)
-    lines: Sequence[int | str] | None = None        # per cabinet, its autopilot's road line (tests/test_pack_rate.COURSES' second field),
-                                                    # taken as given; None (stage A1, the session lead's ruling on finding A1-F1):
-                                                    # cabinet k drives the (k mod n)-th of the n distinct road lines of the entry
-                                                    # loaded (`cabinet_line`; reversed in REVERSE, as every line here), so that the
-                                                    # players do not collide by sitting on one line (until A1 every cabinet drove line 0)
+    lines: Sequence[int | str | Mapping] | None = None
+    """Per cabinet, its autopilot's road line (tests/test_pack_rate.COURSES' second field), taken as given; None (stage A1, the
+    session lead's ruling on finding A1-F1): cabinet k drives the (k mod n)-th of the n distinct road lines of the entry loaded
+    (`cabinet_line`; reversed in REVERSE, as every line here), so that the players do not collide by sitting on one line (until A1
+    every cabinet drove line 0); a mapping {menu entry: (x, z) points} (linked car colours, the final review's fix wave: a pit
+    path): those points on those entries, cabinet k's `cabinet_line` on the others."""
 
 
 @dataclass(frozen=True)
@@ -157,18 +158,21 @@ def cabinet_line(k: int, lines) -> int:
 
 def _lines_of(rs, menu: int, line, wd: Path, k: int = 0) -> dict[tuple[int, int], Path]:
     """The autopilot's line file of each entry of the wheel, both ways (tests/test_pack_rate.rain_run's lines): road line `line`
-    (an index or "right"), or with `line` None cabinet k's (`cabinet_line`)."""
+    (an index or "right"), or with `line` None cabinet k's (`cabinet_line`); `line` a mapping {entry: (x, z) points}: those points
+    on its entries, cabinet k's line on the others."""
     from tests.test_pack_rate import _moved_right
     from vrtools.arcade.course import course_entry_at, road_lines
     from vrtools.arcade.directory import decode_directory
     from vrtools.convert.reverse import reverse_points
     from vrtools.mame.runner import write_centreline
     d = decode_directory(rs)
+    paths = dict(line) if isinstance(line, Mapping) else {}
+    line = None if paths else line
     out = {}
     for e in range(menu):
         pts = road_lines(rs, course_entry_at(rs, d[e].bank, window_base=d[e].header_base))
         slot = cabinet_line(k, pts) if line is None else 0 if line == "right" else line
-        xz = [(p.x, p.z) for p in pts[slot]]
+        xz = [(float(x), float(z)) for x, z in paths[e]] if e in paths else [(p.x, p.z) for p in pts[slot]]
         if line == "right":
             xz = _moved_right(xz)
         out[(e, 0)] = write_centreline(wd / f"line_{e}_0.csv", xz)

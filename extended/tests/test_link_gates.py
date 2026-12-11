@@ -13,7 +13,7 @@ above SKIP_ADMITTED_COURSE, the findings section 11 and the stage plan section 1
   before the green and through the measured window (the game's own crash camera, which returns to it, aside); no list skipped, except
   on Big Forest where a skipped list is admitted only when skip_list.lua proves it a scenery cell (Pascal's decisions); need at most
   10 100 (FRAME_BUDGET - MARGIN_FLOOR) off Big Forest.
-- ASSERTED on the five four-cabinet car cases only (FOUR_CARS): the swap (F-d) and the start clock (F-e), below.
+- ASSERTED on the five four-cabinet car cases only (FOUR_CARS): the cars and their colours (F-d) and the start clock (F-e), below.
 - REPORTED, not asserted, on linked cabinets: need over 10 100 on Big Forest; the line's room in RAIN on every course (ruling A4-R6:
   per case and cabinet the passes on the racing line over RECORDS_MAX and the worst count, with the other players' cars' records on
   them); the passes off the racing line over it with their road points; the scenery cells skipped; each cabinet's laps, longest stay
@@ -25,8 +25,9 @@ above SKIP_ADMITTED_COURSE, the findings section 11 and the stage plan section 1
 Every reported value is written to REPORT (reported.txt) in the run's basetemp and printed, so a run keeps them:
   $VRPY -m pytest -o addopts="" -p no:cacheprovider --basetemp <dir> tests/test_link_gates.py -q -rA   ->  <dir>/reported.txt
 On the four-cabinet cases of the new cars, against a NO LINK run of the same car on cabinet 0's line (the stage plan section 5): each
-cabinet drives car node - 1 and shows the other players with the settled car (`test_four_cabinets_show_the_others_in_the_settled_car`,
-at the green), and the start clock on every cabinet is the master's level's one-cabinet record x the car's clock factor
+cabinet, at `vrtools link`'s default CAR COLOR (red, blue, green, yellow), drives car node - 1 and shows every player with the
+settled car's player model in that player's colour (`test_four_cabinets_show_the_others_in_the_settled_car`, from the green), and the
+start clock on every cabinet is the master's level's one-cabinet record x the car's clock factor
 (`test_the_start_clock_is_the_masters_record_times_the_cars_factor`). The pack of four on one line on Big Forest REVERSE in RAIN (the
 stage's finding F-a, not a gate case: it does not race by the plan's rule, four autopilots on one line) is held to the hard
 frame rules with Big Forest's skip rule (`test_a_pack_of_four_repeats_no_picture`); its laps and stays are reported. Needs MAME, VR_ROMDIR and VR_PS2_DISC (skips without them; FAILS under
@@ -184,10 +185,14 @@ def _cab(case, k, **kw) -> linked.Cab:
     rain_count.lua (the rain drawn), view_press.lua for the cockpit; cars_log.lua for the new cars (the model fields); the level and
     the field cells watched (the start clock's rule); cabinet k's lookahead (LINES); VR_PLAYER_RECORD=1 on every gate cabinet and
     one-cabinet reference (ruling A4-R8: on a logic pass without the player's collision cluster the autopilot gets the player's own
-    recorded place, never a stale one)."""
+    recorded place, never a stale one). On the four-cabinet car cases (FOUR_CARS, linked car colours' suite fix) each linked cabinet
+    k carries `vrtools link`'s default CAR COLOR (session.DEFAULT_COLOURS[k]: red, blue, green, yellow) and every cabinet watches its
+    CAR COLOR and the sixteen entities' car numbers (tests/test_link_car_mame.py's `_humans`)."""
+    from tests.test_link_car_mame import CAR_COLOR, CAR_NUMBER, ENTITIES, ENTITY0, ENTITY_STRIDE
     from tests.test_link_records_mame import LEVEL
     from vrtools.arcade.cars import layout as cars_layout
     from vrtools.mame.runner import LUA_DIR, cars_env
+    from vrtools.mame.session import DEFAULT_COLOURS
     n, entry, direction, weather, car, view = case
     env = {"VR_HANDLING_LOG": "h.txt", "VR_RAIN_COUNT_LOG": "rain_count.txt", "VR_AUTOPILOT_LOOKAHEAD": str(_lines(case)[k][1]),
            "VR_PLAYER_RECORD": "1"}     # ruling A4-R8: the autopilot never steers on a stale place (collision_log.lua's header)
@@ -205,6 +210,10 @@ def _cab(case, k, **kw) -> linked.Cab:
         env.update({"VR_RIVAL_RECORDS_LOG": "rival_records.txt", "VR_RIVAL_CARS": f"1-{n - 1}"})
         lua.append(LUA_DIR / "rival_records.lua")
     watch = ((LEVEL, 1), (cars_layout.FIELD, cars_layout.FIELD_SIZE))
+    if case in FOUR_CARS:
+        watch += ((CAR_COLOR, 1), *((ENTITY0 + ENTITY_STRIDE * e + CAR_NUMBER, 1) for e in range(ENTITIES)))
+        if kw.get("link_id") != ring.NO_LINK:
+            kw["settings"] = {ring.CAR_COLOR_CELL: DEFAULT_COLOURS[k]}
     return Cab(entry=entry, direction=direction, weather=weather, car=car, env=env, extra_lua=tuple(lua), watch=watch, **kw)
 
 
@@ -408,19 +417,36 @@ def test_the_one_cabinet_reference_races_and_keeps_the_rain_s_room(std, tmp_path
     assert [f for f, _, _ in on] == ALONE_ROOM[_ref_id(case)], (_ref_id(case), "alone, on-line passes over RECORDS_MAX", on)
 
 
+@pytest.fixture(scope="module")
+def human(std, tmp_path_factory):
+    """tests/test_link_car_mame.py's human rows and colour-body records (`human_rows`), read from this module's set."""
+    from tests.test_link_car_mame import human_rows
+    return human_rows(std, tmp_path_factory)
+
+
 @pytest.mark.parametrize("case", FOUR_CARS, ids=_id)
-def test_four_cabinets_show_the_others_in_the_settled_car(std, tmp_path_factory, case):
-    """F-d: at the green each cabinet's sixteen cars' model fields are the NO LINK run's with the cabinet's own car (node - 1) in car
-    0's place (tests/test_link_car_mame.py's rule, there measured on trios) and the index the settled car's."""
-    from tests.test_link_car_mame import _as_player_zero, car_fields
+def test_four_cabinets_show_the_others_in_the_settled_car(std, human, tmp_path_factory, case):
+    """F-d with the linked car colours (the plan docs/superpowers/plans/2026-12-06-linked-car-colours.md, review focus 2; the suite
+    fix: the swap rule this test imported went with task 3): the four cabinets at `vrtools link`'s default CAR COLORs (red, blue,
+    green, yellow: `_cab`), all four different. From the green to the run's end, on every cabinet: the index the settled car's on
+    every line; each cabinet drives car node - 1, its own car its entity 0 and the four humans its entities 0-3 (`_humans`); every
+    human, its own car and the three others, holds the car's human row of its cabinet's colour, and the computer cars' rows are the
+    NO LINK run's (`_check_models`): tests/test_link_car_mame.py's colour rule, there measured on two and four cabinets on Mountain."""
+    from tests.test_link_car_mame import CAR_COLOR, _check_models, _humans, car_fields
+    from vrtools.mame.session import DEFAULT_COLOURS
     runs = _runs(std, tmp_path_factory, case)
-    ref = car_fields(_alone(std, tmp_path_factory, case))[0]
-    assert ref[0] == case[4]
+    ref = car_fields(_alone(std, tmp_path_factory, case))
+    assert {i for i, f in ref} == {case[4]}, ("the NO LINK run's index", {i for i, f in ref})
     slots = sorted(node(r) - 1 for r in runs)
     assert slots == list(range(len(runs))), ("the cabinets' cars", slots)
+    colours = [r.cell("green", CAR_COLOR) for r in runs]
+    assert colours == list(DEFAULT_COLOURS[:len(runs)]) and len(set(colours)) == len(runs), ("the cabinets' CAR COLORs", colours)
+    humans = _humans(runs)
     for r in runs:
-        index, fields = car_fields(r)[0]
-        assert (index, _as_player_zero(fields, node(r) - 1)) == ref, (r.wd.name, node(r))
+        got = car_fields(r)
+        assert {i for i, f in got} == {case[4]}, (r.wd.name, "the index", {i for i, f in got})
+        assert sorted(humans[r.wd.name]) == list(range(len(runs))), (r.wd.name, "the humans' entities", humans[r.wd.name])
+        _check_models(r, got, ref, humans[r.wd.name], human[0][case[4]])
 
 
 @pytest.mark.parametrize("case", FOUR_CARS, ids=_id)

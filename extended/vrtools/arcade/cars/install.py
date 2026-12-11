@@ -16,8 +16,14 @@ list that holds a car. Index 0: no upload.
 
 THE SLOTS. The car table's fields are copied by the game into each car's entity (0xfe8de9, twice a load); hook A, in the load's last
 pass (mode 0x11) with index != 0, writes `+0xac`, `+0x18`, `+0xa2`, `+0xa8` of the sixteen entities from the car's rows (`+0xb0`,
-the map dot, stays the game's). Every other slot is read by a boot-ROM instruction rewritten in place to read a RAM cell
-(layout.SITES); hook B copies the chosen car's cell block over the cells at every course load, attract included: index 0's block is
+the map dot, stays the game's): an entity whose `+0xac` holds the game's colour-c body record (`human_bodies`: 0xfe8de9 writes it
+into each human's entity earlier in that pass, in a linked race only; [V] out/p103check wr_*: never a computer car's) gets the car's
+human row c (CAR COLOR c's body and cockpit), every other entity the row of its car number (car 0 the player's, the others their
+livery's); in a one-cabinet game (LINK ID 0) hook A skips that search, every entity the row of its car number, at v0.7's cost.
+In a linked race each pass then copies the other cabinets' `+0x18`, `+0xac`, `+0xa8` into their humans' entities
+(0xfe1aab..0xfe1ac9): every screen draws every human in its colour. A one-cabinet race's player holds the car table's row 0 there
+([V] solo): the player row, whatever CAR COLOR says, as on the arcade's own set. Every other slot is read by a boot-ROM
+instruction rewritten in place to read a RAM cell (layout.SITES); hook B copies the chosen car's cell block over the cells at every course load, attract included: index 0's block is
 the game's own values, read from the set at the build, so with the F-1 every site reads what it read before.
 
 THE COCKPIT (stage 2b, docs/superpowers/plans/2026-11-27-cars-stage-2b-cockpit.md). The cells also hold the view routine's table,
@@ -41,9 +47,10 @@ Each car's field cells follow its driving block (index 0's: the game's own value
 end modes runs `a_mark` (the record's entry gets the car); `field.install` writes the field's sites and "cars field"'s force tables,
 `records.install` the ranking row's mark (in "cars field" after the tables). Hook A's and hook B's index-0 instructions are unchanged.
 
-COLOURS. One list per object and scheme in the colour table's erased run (layout "cars colours"): the player's objects in scheme
+COLOURS. One list per object and scheme in the colour table's erased run (layout "cars colours", then "cars colours 2" when a list does not fit the first): the player's objects in scheme
 "player", the opponents' near and far models in the seven liveries (car k's livery is the arcade's: the boot car table's row k),
-the shadows and the wheel set in "shared" (the stored frames share one list when their colours agree). A record's colour address is
+the shadows and the wheel set in "shared" (the stored frames share one list when their colours agree); the player's body and cockpit also in "colour1".."colour7"
+(the arcade's CAR COLOR values, the car's main red recoloured: `recolour`). A record's colour address is
 its list's first entry less one (each record advances it before it draws)."""
 from __future__ import annotations
 
@@ -51,6 +58,7 @@ import dataclasses
 import hashlib
 import math
 import struct
+from collections import Counter
 from dataclasses import dataclass
 
 from vrtools.arcade.cars import field, layout, slots
@@ -72,7 +80,11 @@ GAME_ROOM = 0x800                       # kept for the game's own entries in a l
 ROW, RECORD = 12, 16
 ENTITY0, ENTITY_STRIDE, ENTITIES = 0x400D00, 0x280, 16      # the sixteen cars' entities ([V] p1: every load)
 ENTITY_FIELDS = (0xAC, 0x18, 0xA2, 0xA8)                    # what a car's row gives each entity, in this order
+OPERATOR_TABLE = 0xFCD195               # the boot ROM's operator car table: eight rows of 0x20 bytes, the game's colour-body record of each CAR COLOR
 CAR_TABLE = 0xFCD395                    # the boot ROM's car table (the originals'): the arcade's livery of each car
+LINKED_CAR_TABLE = 0xFCD295             # the boot ROM's linked computer-car table: eight 0x20-byte rows between the two above,
+                                        # each first word 0x2e98f0 in the arcade's set, the record every computer car holds at
+                                        # a_load in a linked race ([V] out/p103check wr_*, the plan's Spec)
 NEAR0, LIVERY_STRIDE = 0x2E0BF0, 0x30   # the first livery's near record; one livery's three records
 SAVE = 0x1FFF | (3 << 27)               # R0-R12, R27, R28 (movcu.h leaves R27 / R28 at its ends; the bank routine is the game's)
 
@@ -86,6 +98,11 @@ ALIAS = {f"opponent_wheels_{k}": f"opponent_wheels_{max(d for d in slots.WHEEL_S
 STORED = tuple(n for n in ORDER if n not in ALIAS)
 PLAYER, SHARED = "player", "shared"
 LIVERIES = tuple(f"livery{k}" for k in range(1, 8))
+COLOURS = 8                             # the arcade's CAR COLOR values 0..7 (the operator car table's rows)
+COLOUR_SCHEMES = (PLAYER,) + tuple(f"colour{c}" for c in range(1, COLOURS))
+# the arcade's own colour order (0xfcd195's rows): red, blue, yellow, green, black, pink, light blue, orange; each one the F-1's main
+# red (248, 0, 0) in that row; a disc car's main red (its player body's commonest saturated colour) is darker, so recolour scales
+COLOUR_TARGETS = ((248, 0, 0), (0, 0, 248), (248, 248, 0), (0, 248, 0), (32, 32, 32), (248, 88, 160), (112, 168, 248), (248, 112, 0))
 CARS = 5                                # index 0..4
 
 
@@ -140,10 +157,31 @@ def car_image(car) -> CarImage:
 
 
 # ---- the colour lists -----------------------------------------------------------------------------------------------------------
+def player_red(car) -> tuple[int, int, int]:
+    """The car's main red: the commonest saturated colour (red > 2 x (green + blue) + 64) of its player body's colour list (all four
+    disc cars: (167, 1, 2)). PatchError naming the car when no entry is saturated red."""
+    reds = Counter(tuple(int(v) for v in c) for c in car.objects["body"].colours[PLAYER]
+                   if c[0] > 2 * (c[1] + c[2]) + 64)
+    if not reds:
+        raise PatchError(f"car {car.index} ({car.name}): its player body's colour list has no main red")
+    return reds.most_common(1)[0][0]
+
+
+def recolour(cols: tuple, c: int, red: tuple[int, int, int]) -> tuple:
+    """`cols` with every entry equal to `red` replaced by colour c's target (COLOUR_TARGETS[c]) scaled by red's brightness
+    (red[0] / 248, the F-1's main red being 248), each channel rounded; colour 0 is `cols` itself."""
+    if c == 0:
+        return cols
+    new = tuple(round(v * red[0] / 248) for v in COLOUR_TARGETS[c])
+    return tuple(new if tuple(int(v) for v in e) == red else e for e in cols)
+
+
 def colour_lists(car) -> dict[tuple[str, str], tuple]:
     """{(object, scheme): its colours (one RGB a record)} for every list the car needs; the wheel set's frames as
-    ("opponent_wheels", SHARED) when their colours agree."""
+    ("opponent_wheels", SHARED) when their colours agree. The player's body and cockpit also in the schemes "colour1".."colour7":
+    their player lists with the car's main red (`player_red`) recoloured to the arcade's colour c."""
     out = {}
+    red = player_red(car)
     for n in ORDER:
         if n.startswith("opponent_wheels_"):
             continue
@@ -154,6 +192,9 @@ def colour_lists(car) -> dict[tuple[str, str], tuple]:
             if s not in obj.colours:
                 raise PatchError(f"car {car.index} ({car.name}): {n} has no colour list {s!r}")
             out[(n, s)] = obj.colours[s]
+        if n in ("body", "cockpit"):
+            for c in range(1, COLOURS):
+                out[(n, COLOUR_SCHEMES[c])] = recolour(obj.colours[PLAYER], c, red)
     frames = {k: car.objects[f"opponent_wheels_{k}"].colours[SHARED] for k in slots.WHEEL_SET_DRAWN}
     if all(f == frames[0] for f in frames.values()):
         out[("opponent_wheels", SHARED)] = frames[0]
@@ -715,10 +756,27 @@ def _f1_only(b: Block, zero: str) -> None:
     b.branch("bne", zero)
 
 
+def _entity_row(b: Block) -> None:
+    """a_load: R0 the row's number among the car's rows (R1), R2 the entity: the row's four words into the entity's ENTITY_FIELDS."""
+    b.emit("shl.w imm,reg", 4, "r0")
+    b.emit("add.w reg,reg", "r1", "r0")
+    for k, slot in enumerate(ENTITY_FIELDS):
+        b.emit("mov.w disp[reg],reg", 4 * k, "r0", "r4")
+        b.emit("mov.w reg,disp[reg]", "r4", slot, "r2")
+
+
+def _entity_next(b: Block, loop: str) -> None:
+    """a_load: the next entity (R2), R3 entities left; back to `loop` while any is left."""
+    b.emit("add.w imm,reg", ENTITY_STRIDE, "r2")
+    b.emit("sub.w imm,reg", 1, "r3")
+    b.branch("bne", loop)
+
+
 def code(at: int, tabs: dict[str, int], need1: int, need2: int, fixed: int, bank_routine: int,
          force_room_fail: bool = False) -> tuple[bytes, dict[str, int]]:
     """The cars' routines at `at`: "hook_a" (the main loop's submit), "hook_b" (the load's re-sync submit), "carclear", "carbank".
-    `tabs`: the addresses of the per-index tables ("chunk1", "chunk2", "rows", "cells": five words each, index 0 first).
+    `tabs`: the addresses of the per-index tables ("chunk1", "chunk2", "rows", "cells": five words each, index 0 first) and of the
+    game's eight colour-body records ("human_table", `human_bodies`); each car's human rows follow its sixteen car-number rows.
     Fix round 1: an index no car has, linked play and the operator's fixed course clear the index (`_f1_only`); an upload that
     does not fit its list clears it too ("a_fail", "b_zero"), so that race is the F-1's (the F-1's cells and fields, no pointer to
     a polygon RAM copy that was not made). `force_room_fail`: a test build whose room guards always fail."""
@@ -767,20 +825,42 @@ def code(at: int, tabs: dict[str, int], need1: int, need2: int, fixed: int, bank
     b.emit("mov.w abs(reg),reg", tabs["rows"], "r1", "r1")
     b.emit("mov.w imm,reg", ENTITY0, "r2")
     b.emit("mov.w imm,reg", ENTITIES, "r3")
-    b.label("a_entity")
+    # a one-cabinet game (LINK ID 0, the cell the game's own damage code tests at 0xfeb8d6): no human holds a colour record, so the
+    # colour search is skipped and every entity takes its car-number row in v0.7's loop, at v0.7's cost (the suite fix: the search
+    # cost a one-player load 344 us). A linked cabinet holds LINK ID 1 (master) or 2 (slave) from the boot on ([V] suite fix)
+    b.emit("cmp.b imm,abs", 0, LINKED)
+    b.branch("bne", "a_entity")
+    b.label("a_plain")
     b.emit("movz.bw disp[reg],reg", 4, "r2", "r0")          # the car's number
     b.emit("cmp.w imm,reg", ENTITIES - 1, "r0")
+    b.branch("bh", "a_plain_next")
+    _entity_row(b)
+    b.label("a_plain_next")
+    _entity_next(b, "a_plain")
+    b.branch("br", "a_rows_done")
+    b.label("a_entity")
+    # linked car colours: a human's +0xAC holds the game's colour-c body record (0xfe8de9, earlier in this pass): the car's human
+    # row c, row ENTITIES + c of its rows (the human rows follow the sixteen car-number rows)
+    b.emit("mov.w disp[reg],reg", ENTITY_FIELDS[0], "r2", "r4")
+    b.emit("mov.w imm,reg", 0, "r0")
+    b.label("a_colour")
+    b.emit("cmp.w abs(reg),reg", tabs["human_table"], "r0", "r4")
+    b.branch("be", "a_human")
+    b.emit("add.w imm,reg", 1, "r0")
+    b.emit("cmp.w imm,reg", COLOURS, "r0")
+    b.branch("bne", "a_colour")
+    b.emit("movz.bw disp[reg],reg", 4, "r2", "r0")          # any other entity: the row of its car number
+    b.emit("cmp.w imm,reg", ENTITIES - 1, "r0")
     b.branch("bh", "a_next")
-    b.emit("shl.w imm,reg", 4, "r0")
-    b.emit("add.w reg,reg", "r1", "r0")
-    for k, slot in enumerate(ENTITY_FIELDS):
-        b.emit("mov.w disp[reg],reg", 4 * k, "r0", "r4")
-        b.emit("mov.w reg,disp[reg]", "r4", slot, "r2")
+    b.branch("br", "a_row")
+    b.label("a_human")
+    b.emit("add.w imm,reg", ENTITIES, "r0")
+    b.label("a_row")
+    _entity_row(b)
     b.label("a_next")
-    b.emit("add.w imm,reg", ENTITY_STRIDE, "r2")
-    b.emit("sub.w imm,reg", 1, "r3")
-    b.branch("bne", "a_entity")
-    field.emit_scale(b, "a_scaled")                         # stage 5: the field's pace and the clock, once a load
+    _entity_next(b, "a_entity")
+    b.label("a_rows_done")
+    field.emit_scale(b, "a_scaled")                       # stage 5: the field's pace and the clock, once a load
     b.label("a_scaled")
     b.emit("popm imm", 0x1F)
     b.emit("jmp abs", SUBMIT)
@@ -847,6 +927,22 @@ def code(at: int, tabs: dict[str, int], need1: int, need2: int, fixed: int, bank
     return data, labels
 
 
+def human_bodies(rs: RomSet) -> tuple[int, ...]:
+    """The eight colour-body record addresses of the game's operator car table (the first word of each of its eight 0x20-byte
+    rows, CAR COLOR 0..7). PatchError when two are equal or one is also the first word of a row of the car table (`CAR_TABLE`) or
+    of the linked computer-car table (`LINKED_CAR_TABLE`, the record a linked race's computer cars hold at a_load): each must name
+    its colour alone, so that a_load never takes a computer car for a human."""
+    out = tuple(_u32(rs.boot, V60_BOOT, OPERATOR_TABLE + 0x20 * c) for c in range(COLOURS))
+    if len(set(out)) != len(out):
+        raise PatchError(f"the operator car table's colour-body records are not eight different ones: {[hex(v) for v in out]}")
+    for name, table, rows in (("the car table", CAR_TABLE, 16), ("the linked computer-car table", LINKED_CAR_TABLE, COLOURS)):
+        firsts = {_u32(rs.boot, V60_BOOT, table + 0x20 * k) for k in range(rows)}
+        clash = [hex(v) for v in out if v in firsts]
+        if clash:
+            raise PatchError(f"the operator car table's colour-body records {clash} are also rows of {name}")
+    return out
+
+
 # ---- the install ----------------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Installed:
@@ -859,11 +955,15 @@ class Installed:
     colour_room: int                        # the run's entries
     labels: dict[str, int]
     sources: dict[int, int]                 # car index (1..4) -> its words' address in the payload (bank 1's window)
+    human: dict[int, int] = dataclasses.field(default_factory=dict)     # car index (1..4) -> its eight human rows' address (16 bytes each)
+    human_table: int = 0                    # the address of the eight `human_bodies` values (32 bytes)
 
 
 def record_names(n: str) -> tuple[str, ...]:
     if n in ("opponent_near", "opponent_far"):
         return tuple(f"{n}/{s}" for s in LIVERIES)
+    if n in ("body", "cockpit"):
+        return (n, *(f"{n}/{s}" for s in COLOUR_SCHEMES[1:]))
     return (n,)
 
 
@@ -910,23 +1010,28 @@ def _install(rs: RomSet, cars: list, fixed_car: int | None, force_room_fail: boo
     livery = liveries(rs)
     pal = palette_from_rom(rs, 0)
     # colour lists
-    colours_block = layout.block("cars colours")
-    tex = TABLE_BASE + (colours_block.start - V60_PROGRAM) // 2
-    room = colours_block.size // 2
-    col_words = bytearray()
+    blocks = [layout.block("cars colours"), layout.block("cars colours 2")]      # the lists fill the first, then the second
+    room = sum(b.size // 2 for b in blocks)
+    col_words = [bytearray() for _ in blocks]
     tex_of: dict[int, dict[tuple[str, str], int]] = {}
     cache: dict[int, int] = {}
     for k in range(1, CARS):
         tex_of[k] = {}
         for key, cols in colour_lists(by_index[k]).items():
-            tex_of[k][key] = tex + len(col_words) // 2 - 1             # a record advances before it draws
+            words = bytearray()
             for c in cols:
                 c = tuple(int(v) for v in c)
                 if c not in cache:
                     cache[c] = nearest(pal, c) & 0x3FF
-                col_words += struct.pack("<H", cache[c])
-    if len(col_words) // 2 > room:
-        raise PatchError(f"the cars' colour lists take {len(col_words) // 2} entries, the colour table's run has {room}")
+                words += struct.pack("<H", cache[c])
+            for b, buf in zip(blocks, col_words):                  # a list never straddles two blocks
+                if len(buf) + len(words) <= b.size:
+                    tex_of[k][key] = TABLE_BASE + (b.start - V60_PROGRAM) // 2 + len(buf) // 2 - 1     # a record advances before it draws
+                    buf += words
+                    break
+            else:
+                raise PatchError(f"the cars' colour lists do not fit the colour table's runs ({room} entries; car {k}, {key})")
+    entries = sum(len(buf) for buf in col_words) // 2
     # the program block: tables, records, rows, cell blocks, then the code
     prog = layout.block("cars program")
     payload = layout.block("cars payload")
@@ -943,7 +1048,9 @@ def _install(rs: RomSet, cars: list, fixed_car: int | None, force_room_fail: boo
         at += len(images[k].words)
     if at > payload.start + payload.size:
         raise PatchError(f"the four cars' {at - payload.start} bytes do not fit the payload block ({payload.size})")
-    tabs = {"chunk1": [0] * CARS, "chunk2": [0] * CARS, "rows": [0] * CARS, "cells": [0] * CARS}
+    tabs = {"chunk1": [0] * CARS, "chunk2": [0] * CARS, "rows": [0] * CARS, "cells": [0] * CARS,
+            "human": [0] * CARS}
+    bodies = human_bodies(rs)
     records: dict[int, dict[str, int]] = {}
     for k in range(1, CARS):
         img = images[k]
@@ -973,6 +1080,16 @@ def _install(rs: RomSet, cars: list, fixed_car: int | None, force_room_fail: boo
                 j = LIVERIES[livery[car]]
                 row = (rec[f"opponent_near/{j}"], rec[f"opponent_near/{j}"], rec["cockpit"], rec[f"opponent_far/{j}"])
             blob.extend(struct.pack("<4I", *row))
+        tabs["human"][k] = here()                               # the human's rows: CAR COLOR c's body and cockpit records, c = 0..7
+        row_bytes = 4 * len(ENTITY_FIELDS)
+        if tabs["human"][k] != tabs["rows"][k] + row_bytes * ENTITIES:          # a_load reads human row c as row ENTITIES + c
+            raise PatchError(f"car {k}'s human rows do not follow its {ENTITIES} car-number rows")
+        for c in range(COLOURS):
+            b, ck = (rec["body"], rec["cockpit"]) if c == 0 else (rec[f"body/colour{c}"], rec[f"cockpit/colour{c}"])
+            blob.extend(struct.pack("<4I", b, b, ck, b))
+        at = tabs["rows"][k] - prog.start                       # colour 0's human row is car 0's (the one-cabinet player's) row,
+        if blob[at:at + row_bytes] != blob[at + row_bytes * ENTITIES:at + row_bytes * (ENTITIES + 1)]:      # byte for byte
+            raise PatchError(f"car {k}'s human row of colour 0 is not its player row")
         tabs["cells"][k] = here()
         # ArcadeCar.eye (stage 1's name) is the disc's steering wheel place (stage 2b)
         blob.extend(cell_block(rec, by_index[k].wheel_offsets, cockpit_cells(rs, by_index[k].eye, f1_wheel)))
@@ -983,7 +1100,9 @@ def _install(rs: RomSet, cars: list, fixed_car: int | None, force_room_fail: boo
     blob.extend(drive.blocks[0])
     blob.extend(fl.blocks[0])
     align()
-    tab_at = {}
+    human_table = here()
+    blob.extend(struct.pack(f"<{COLOURS}I", *bodies))
+    tab_at = {"human_table": human_table}
     for name in ("chunk1", "chunk2", "rows", "cells"):
         tab_at[name] = here()
         blob.extend(struct.pack(f"<{CARS}I", *tabs[name]))
@@ -997,7 +1116,8 @@ def _install(rs: RomSet, cars: list, fixed_car: int | None, force_room_fail: boo
     # write
     program, boot, rdata = bytearray(rs.program), bytearray(rs.boot), bytearray(rs.data)
     program[prog.start - V60_PROGRAM:prog.start - V60_PROGRAM + len(blob)] = blob
-    program[colours_block.start - V60_PROGRAM:colours_block.start - V60_PROGRAM + len(col_words)] = col_words
+    for b, buf in zip(blocks, col_words):
+        program[b.start - V60_PROGRAM:b.start - V60_PROGRAM + len(buf)] = buf
     off = layout.BANK * layout.BANK_SIZE + payload.start - layout.WINDOW
     for k in range(1, CARS):
         o = off + src_of[k] - payload.start
@@ -1025,7 +1145,8 @@ def _install(rs: RomSet, cars: list, fixed_car: int | None, force_room_fail: boo
     out = marks.install(dataclasses.replace(out, program=bytes(program)), page_labels["mark"])
     labels = {**labels, "mark": page_labels["mark"]}
     return out, Installed(images, records, {k: tabs["cells"][k] for k in range(CARS)}, {k: tabs["rows"][k] for k in range(1, CARS)},
-                          len(col_words) // 2, room, labels, dict(src_of))
+                          entries, room, labels, dict(src_of),
+                          {k: tabs["human"][k] for k in range(1, CARS)}, human_table)
 
 
 def cell_block(rec: dict[str, int], wheel_offsets, cockpit: bytes) -> bytes:

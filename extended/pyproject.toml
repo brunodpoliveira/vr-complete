@@ -1,6 +1,6 @@
 [project]
 name = "vrtools"
-version = "0.7.0"
+version = "0.7.1"
 description = "Virtua Racing Extended: build the arcade Virtua Racing with the Saturn port's seven courses, or the PS2 release's three courses and four other cars, from your own copies"
 requires-python = ">=3.12"
 dependencies = ["numpy>=2"]

@@ -546,12 +546,17 @@ def link(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     print(signature.text(sig) if sig is not None else
           "this set has no link layer (built with --no-link, --no-cars, --no-weather, --car or --tune): its cabinets race the "
           "arcade's own linked game")
+    colours = session.colours(folders)
     for k, (cab, folder) in enumerate(zip(cabs, folders)):
         name, _ = session.start_file(k, cabs, mame=args.mame)
         system = cab.system or session.this_system()
-        print(f"cabinet {k + 1} of {len(cabs)}, {'MASTER' if k == 0 else 'SLAVE'}, {cab.host}:{cab.port}, {system}: "
-              f"{folder / name}")
+        print(f"cabinet {k + 1} of {len(cabs)}, {'MASTER' if k == 0 else 'SLAVE'}, {cab.host}:{cab.port}, {system}, "
+              f"car colour {session.colour_name(colours[k])}: {folder / name}")
         print(f"  {session.line(session.start_command(folder), system)}")
+    for c, ks in session.shared_colours(colours):
+        print(f"warning: cabinets {', '.join(map(str, ks[:-1]))} and {ks[-1]} share the car colour {session.colour_name(c)}: their "
+              "players' cars look the same. A settings file that already existed keeps its colour (an earlier version's folder "
+              "keeps red): change CAR COLOR in the game's test menu (GAME ASSIGNMENTS) on all but one of them.")
     print("Copy each folder to its computer and start its file there. Every computer must run a copy of this one set: the "
           "signature above is the one in the set's build-report.txt.")
     return 0

@@ -212,13 +212,17 @@ TABLE = (
     *(Block(f"site: {s.name}", "boot site", s.address, s.length, "install") for s in SITES),
     Block("cars program", "program", 0x28A340, 0x2000, "install"),           # code, chunk tables, records, rows, cell blocks
     Block("cars colours", "program", 0x2B3AD6, 0x2BE160 - 0x2B3AD6, "install"),   # the colour table's erased run, whole
+    Block("cars colours 2", "program", 0x282FB0, 0x1100, "install"),         # the colour table's erased run past "cars field"
     Block("cars payload", "bank1", 0x1A0000, 0x60000, "install"),            # the four cars' words (by window address)
     Block("polyram copies", "polygon ram", POLY_RAM[0], POLY_RAM[1] - POLY_RAM[0], "install"),
     Block("cars RAM", "ram", CARS_RAM, 0x280, "install"),                    # CAR_BYTE, the cells, CAR SELECT's cells, the record
     Block("cars screen", "program", 0x28C340, 0x1000, "install"),            # stage 3a: CAR SELECT's code and tables
     Block("cars driving", "program", 0x28D340, 0x1FE0, "install"),           # stage 4: the cars' driving tables, the slide stub
     *(Block(f"site: driving {s[0]}", "boot site", s[1], s[2], "install") for s in DRIVING_SITES),
-    Block("cars field", "program", 0x2823B0, 0x1C00, "install"),             # stage 5: stretched force tables, the page's mark
+    # stage 5: stretched force tables, the page's mark. 2151 bytes used: one stretched force table (2048 bytes, the F-1 70'S's, the
+    # only car with pace > 1 today) and the mark. 0x0C00 leaves room for that one table only: a second car tuned above 1.0 would fail
+    # the build loudly (field.lay_out's PatchError: two tables are 4096 bytes)
+    Block("cars field", "program", 0x2823B0, 0x0C00, "install"),
     *(Block(f"site: field {s[0]}", "boot site", s[1], s[2], "install") for s in FIELD_SITES),
     Block(f"site: {PAGE_SITE[0]}", "boot site", PAGE_SITE[1], PAGE_SITE[2], "install"),
 )
