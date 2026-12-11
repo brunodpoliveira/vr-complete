@@ -87,6 +87,18 @@ Total: 2 to 3 days of work, plus the time of his choice. No pack build. It works
 4. **Best times:** recommended that the time of day is not a part of the key of a best time or a ghost. The time of day changes no lap time.
 5. **Saturation:** a setting for the full picture with the HUD, on the Video page, 0 to 200 percent. Is that correct?
 
+### 5.1 His answers, 2026-12-11
+
+| Question | His answer | What it changes |
+| --- | --- | --- |
+| 1. Which times? | Dawn, Morning, Afternoon, Twilight and Night. Day stays the default. His word on Night: "Study night first". | The first version has the 4 times of the issue. Night gets its own study, with estimates, before any work on it. That study looks at a dark grade, car headlights and lights of the scenery. |
+| 2. Where is the choice? | A row in the Game menu beside Weather, and a Random row on the cup page (as recommended). | None. |
+| 3. Fixed, or changes during a race? | "a for first version, stretch goal is b". | The first version keeps one time for each race. A light that changes during a race is a stretch goal. It needs a sky grade on the GPU for each frame (section 4.4). |
+| 4. Best times | The time of day is not a part of the key of a best time or a ghost (as recommended). | None. |
+| 5. Saturation | "Not the HUD". | The CRT shader cannot do this, because the HUD is a part of the game picture there. So the saturation goes into the grade of part 2: one more matrix for the pens and the 3D colours, with the same HUD exception. The setting stays on the Video page, 0 to 200 percent. Part 1 then needs the grade path of part 2 (steps 2 and 3 of section 4.5). Alone, it takes about 1 day, not 2 to 3 hours. With part 2, it adds about 2 hours. |
+
+The order of the work after these answers: part 2 with the saturation in it, then the night study.
+
 ## 6. Other options
 
 - **A grade for each course by the builder.** The builder writes a sky palette for each course and each time, as the rain writes its grey. This gives the most control for each course. It needs new game code, bank room for each time (up to 1 KB for each course and each time), new pack versions and a unified build of 55 minutes. Estimate: 1 to 2 weeks. Not recommended before the program-only grade shows its limits.
