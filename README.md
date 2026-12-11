@@ -42,7 +42,7 @@ The championship and RELODY work in each course set, also with the arcade course
 
 Known faults: the car shows below the road in some parts of Beltway. At a scale of 1x in the 4:3 shape, the backgrounds of the Saturn and PS2 courses still have blotches. [docs/ROADMAP.md](docs/ROADMAP.md) has the full list.
 
-The features of the runtime stay: widescreen, up to 120 frames a second, split screen, LAN rooms and a free camera.
+The features of the runtime stay: widescreen, up to 120 frames a second, split screen, LAN rooms, a free camera and race replays (the pause menu, **Replay**; the keys are in the [runtime's README](https://github.com/svera/model1-recomps#replays)).
 The [README of model1-recomps](https://github.com/svera/model1-recomps#readme) describes them.
 
 ### Pictures
