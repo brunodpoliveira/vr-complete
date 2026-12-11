@@ -44,7 +44,8 @@ A PASS (the carrier's SHOW state)
         random sight line through the part of the end opening the screen shows (WIN) taken a random factor 1..kmax along it (kmax
         where the line meets the corridor's wall, the road or D); drawn whole when wholly inside the opening (or wholly deeper than
         the end structure, KCOV, and clear of the corridor walls), else drop by drop (single-drop objects, each drop tested against
-        the opening and the walls); a loop breaker hides a cluster the rain brings back more than CLCALLS_MAX times in a pass.
+        the opening and the walls; deeper than the end structure, against the walls and the opening's heights only: vr-complete,
+        2026-12-10); a loop breaker hides a cluster the rain brings back more than CLCALLS_MAX times in a pass.
   release: under_cover and the mode back to 0 (nothing outside the storm's RAM is changed).
 
 ROOF_U0 (a finding, reported). Spike 68's code meant the pits roof's curtain to lie along the sight lines, u = -u0 (k - 1) beyond
@@ -115,7 +116,7 @@ CL_OBJ, CL_TILT, CL_LANDED, CL_SHAPE = 12, 16, 24, 28       # the rain's cluster
                                                             # landed, shape x NDROP x 8
 PD_CX, PD_CY, PD_HX, PD_HY = 0, 4, 8, 12                    # a single drop's entry of the drop table: centre, half width, half height
 NDROP, NSHAPE = 5, 8
-STATE = ("MODE INBOX MOUTH NNEAR HIDDEN PLACED CX CY CZ CURDRAWN LASTMODE FRESH G0M TM SILF LASTCL CLCALLS PDL PDS PDH PDE KCOV "
+STATE = ("MODE INBOX MOUTH NNEAR HIDDEN PLACED CX CY CZ CURDRAWN LASTMODE FRESH G0M TM SILF LASTCL CLCALLS PDAU PDBU PDE KCOV "
          "PDMODE PDCOUNT WALK NOSPLASH G0C TC NFRAMES LATE").split()
 NEARL, PL, FR = 4 * len(STATE), 4 * len(STATE) + 4 * NNEAR_MAX, 4 * len(STATE) + 4 * NNEAR_MAX + 16
 STATE_BYTES = FR + 60                   # FR: U(3) u0 S(3) s0 H(3) h0 Mc(3)
@@ -852,9 +853,6 @@ class Cover:
         fop(b, "subf.s", "r18", "r20")
         fop(b, "mulf.s", "r17", "r20")
         fop(b, "addf.s", "r18", "r20")                   # h*
-        b.emit("mov.w reg,abs", "r17", c["PDL"])
-        b.emit("mov.w reg,abs", "r19", c["PDS"])
-        b.emit("mov.w reg,abs", "r20", c["PDH"])
         fop(b, "mulf.s", ("f", KM), "r17")               # the cluster's spread at the opening
         b.emit("mov.w reg,reg", "r17", "r11")            # v0.4.1: its height spread at the opening, the rain's streaks this
         fop(b, "mulf.s", A(self.R["LEANK"]), "r11")      # pass (LEANK: 1 at rest; R11, g, is set again before the rain uses it)
@@ -874,8 +872,8 @@ class Cover:
         fop(b, "negf.s", "r4", "r4")
         fop(b, "cmpf.s", "r4", "r20")                    # wholly under the road at the opening
         b.branch("blt", "s_hide2")
-        # every drop deeper than the end structure (KCOV): the sort clips it at the opening's edges; only the corridor's walls beyond
-        # the end (long quads keyed by their far end) need care
+        # every drop deeper than the end structure (KCOV): the sort clips it at the opening's side edges; the corridor's walls beyond
+        # the end (long quads keyed by their far end) and the heights (the road and the roof slab: vr-complete, 2026-12-10) need care
         b.emit("mov.w reg,reg", "r3", "r0")
         fop(b, "subf.s", ("f", KDEPTH), "r0")
         fop(b, "movf.s", A(self.R["LEANT"]), "r4")       # v0.4.1: the leaning streaks reach nearer by the cluster's spread x LEANT
@@ -902,6 +900,17 @@ class Cover:
         fop(b, "addf.s", ("f", 0.1), "r18")              # the half spread
         fop(b, "cmpf.s", "r18", "r0")
         b.branch("blt", "s_drops")                       # too near a wall for the whole cluster: drop by drop (walls only)
+        # vr-complete (2026-12-10): the heights of s_edges too. A cluster keeps falling until the rain relaunches it; below the
+        # road the camera looks down at it, so it is deeper than every corner of the end structure (KCOV) and took this path.
+        # The road and the roof slab are a few huge polygons the sort cannot be trusted with: drops below the opening's road
+        # (down to y -14.8 at z 222.4, the road -10.45) and over its top were drawn (unit part A: Metropolis reverse 772 px).
+        b.emit("mov.w disp[reg],reg", cover_geom.MOUTH_H, "r9", "r4")
+        fop(b, "subf.s", "r11", "r4")
+        fop(b, "subf.s", ("f", HM_SIL), "r4")
+        fop(b, "cmpf.s", "r4", "r20")
+        b.branch("bgt", "s_drops")
+        fop(b, "cmpf.s", ("f", 0.3), "r20")              # its centre above the road at the opening
+        b.branch("blt", "s_drops")
         b.branch("br", "s_whole")
         b.label("s_edges")                              # wholly inside the opening (and clear of the corridor walls): one object
         b.emit("mov.w disp[reg],reg", cover_geom.MOUTH_SMIN, "r9", "r4")
@@ -1051,17 +1060,19 @@ class Cover:
 
     def pd(self, b: Block) -> None:
         """PD57: a pits-roof curtain cluster on an edge, drawn drop by drop. In R1-R3 (the cluster), R4 (slant x g), R11 (g), R5 (the
-        list), R6 (the cluster); PDL/PDS/PDH its lam, s*, h*. A drop j at (cx, cy) in the cluster is d = cx (g, 0, tilt) + cy (slant
-        g K, g K, g T) in view space (v0.4.1: the rain's leaning y column this pass, K / T its LEANK / LEANT: (slant g, g, 0) at rest);
-        its lateral and height in the mouth's frame move by t = S.d, th = H.d, its crossing by lam t, lam th; its half height in the
-        margins is hy K (the streak's length this pass; its lean in depth is not tested: the crossing is the centre's). Drawn as the
-        rain draws a cluster: the leaning matrix and the colour set of the cluster's band (the rain's PN / PM / PF by CUTA / CUTB).
-        Each drop a unit (the guard before it). Keeps R1-R7 R10 R11; uses R0 R8 R9 R12-R20."""
+        list), R6 (the cluster). A drop j at (cx, cy) in the cluster is d = cx (g, 0, tilt) + cy (slant g K, g K, g T) in view space
+        (v0.4.1: the rain's leaning y column this pass, K / T its LEANK / LEANT: (slant g, g, 0) at rest); in the mouth's frame it
+        moves by U.d, S.d, H.d. vr-complete (2026-12-10): each end of its streak (cy +- hy) is crossed with the end plane on its own,
+        lam_e = -u0 / (u_e - u0). The lean in depth is large at speed (g T per unit of cy: the low drops of a cluster on the plane
+        were 17 units inside the corridor, and the centre's crossing put them inside the opening: Metropolis reverse, frames
+        5286-5305). The streak is straight, so both ends inside the opening keep all of it there. Drawn as the rain draws a
+        cluster: the leaning matrix and the colour set of the cluster's band (the rain's PN / PM / PF by CUTA / CUTB). Each drop a
+        unit (the guard before it). Keeps R1-R7 R10 R11; uses R0 R8 R9 R12-R20."""
         c, k = self.c, self.k
         fr = c["FR"]
         b.label("pd")
         self._cst(b)
-        for ax, bx_, base in (("r14", "r15", fr + 16), ("r16", "r17", fr + 32)):   # As = g Sx + tilt Sz, Bs = K (sg Sx + g Sy) + g T Sz
+        for ax, bx_, base in (("r18", "r19", fr), ("r14", "r15", fr + 16), ("r16", "r17", fr + 32)):   # As = g Sx + tilt Sz, Bs = K (sg Sx + g Sy) + g T Sz
             b.emit("mov.w reg,reg", "r11", ax)
             fop(b, "mulf.s", A(base), ax)
             fop(b, "movf.s", D(CL_TILT, "r6"), "r12")
@@ -1077,6 +1088,9 @@ class Cover:
             fop(b, "mulf.s", A(self.R["LEANT"]), "r12")
             fop(b, "mulf.s", A(base + 8), "r12")
             fop(b, "addf.s", "r12", bx_)
+            if base == fr:                              # Au, Bu: kept in PDAU / PDBU (no register is free in the loop)
+                b.emit("mov.w reg,abs", "r18", c["PDAU"])
+                b.emit("mov.w reg,abs", "r19", c["PDBU"])
         b.emit("mov.w disp[reg],reg", CL_LANDED, "r6", "r13")   # j from the landed count
         b.label("pd_loop")
         b.emit("cmp.w imm,reg", NDROP, "r13")
@@ -1099,9 +1113,6 @@ class Cover:
         b.emit("mov.w reg,reg", "r19", "r12")
         fop(b, "mulf.s", "r15", "r12")
         fop(b, "addf.s", "r12", "r20")                   # t = As cx + Bs cy
-        fop(b, "mulf.s", "r16", "r18")
-        fop(b, "mulf.s", "r17", "r19")
-        fop(b, "addf.s", "r19", "r18")                   # th = Ah cx + Bh cy
         fop(b, "movf.s", D(CST_S, "r8"), "r19")
         fop(b, "addf.s", "r20", "r19")                   # s_j, clear of the corridor walls by its half width
         b.emit("mov.w abs,reg", c["PDE"], "r0")
@@ -1119,39 +1130,63 @@ class Cover:
         fop(b, "subf.s", "r12", "r0")
         fop(b, "cmpf.s", "r0", "r19")
         b.branch("bgt", "pd_next")
-        b.emit("cmp.w imm,abs", 0, c["PDMODE"])          # its crossing inside the opening by a drop's size (not when the sort clips)
-        b.branch("bne", "pd_draw")
-        fop(b, "movf.s", A(c["PDL"]), "r12")
-        fop(b, "mulf.s", "r12", "r20")
-        fop(b, "addf.s", A(c["PDS"]), "r20")             # s*_j
-        fop(b, "mulf.s", "r12", "r18")
-        fop(b, "addf.s", A(c["PDH"]), "r18")             # h*_j
-        fop(b, "mulf.s", "r11", "r12")                   # lam g
-        b.emit("mov.w abs,reg", c["PDE"], "r0")
-        fop(b, "movf.s", D(PD_HY, "r0"), "r19")
-        fop(b, "mulf.s", A(self.R["LEANK"]), "r19")
-        fop(b, "mulf.s", ("f", SMAX), "r19")
-        fop(b, "addf.s", D(PD_HX, "r0"), "r19")
-        fop(b, "mulf.s", "r12", "r19")
-        fop(b, "addf.s", ("f", SM_SIL), "r19")           # the lateral margin
-        b.emit("mov.w disp[reg],reg", cover_geom.MOUTH_SMIN, "r9", "r0")
-        fop(b, "addf.s", "r19", "r0")
-        fop(b, "cmpf.s", "r0", "r20")
-        b.branch("blt", "pd_next")
-        b.emit("mov.w disp[reg],reg", cover_geom.MOUTH_SMAX, "r9", "r0")
-        fop(b, "subf.s", "r19", "r0")
-        fop(b, "cmpf.s", "r0", "r20")
-        b.branch("bgt", "pd_next")
-        b.emit("mov.w abs,reg", c["PDE"], "r0")
-        fop(b, "mulf.s", D(PD_HY, "r0"), "r12")
-        fop(b, "mulf.s", A(self.R["LEANK"]), "r12")
-        fop(b, "addf.s", ("f", HM_SIL), "r12")           # the vertical margin: lam g hy K
-        b.emit("mov.w disp[reg],reg", cover_geom.MOUTH_H, "r9", "r0")
-        fop(b, "subf.s", "r12", "r0")
-        fop(b, "cmpf.s", "r0", "r18")
-        b.branch("bgt", "pd_next")
-        fop(b, "cmpf.s", "r12", "r18")                   # its bottom above the road at the opening
-        b.branch("blt", "pd_next")
+        for end in (-1, 1):                             # each end of the streak: its own crossing inside the opening
+            b.emit("mov.w abs,reg", c["PDE"], "r0")
+            fop(b, "movf.s", D(PD_HY, "r0"), "r20")
+            if end < 0:
+                fop(b, "negf.s", "r20", "r20")
+            fop(b, "addf.s", D(PD_CY, "r0"), "r20")      # cy_e = cy +- hy
+            fop(b, "movf.s", D(PD_CX, "r0"), "r18")
+            fop(b, "mulf.s", A(c["PDAU"]), "r18")
+            b.emit("mov.w reg,reg", "r20", "r19")
+            fop(b, "mulf.s", A(c["PDBU"]), "r19")
+            fop(b, "addf.s", "r19", "r18")
+            fop(b, "addf.s", D(CST_U, "r8"), "r18")      # u_e
+            fop(b, "subf.s", A(fr + 12), "r18")          # u_e - u0
+            fop(b, "cmpf.s", ("f", CEPS), "r18")         # at the camera or behind it: never drawn
+            b.branch("ble", "pd_next")
+            fop(b, "movf.s", A(fr + 12), "r12")
+            fop(b, "negf.s", "r12", "r12")
+            fop(b, "divf.s", "r18", "r12")               # lam_e = -u0 / (u_e - u0)
+            fop(b, "movf.s", D(PD_CX, "r0"), "r18")
+            fop(b, "mulf.s", "r16", "r18")
+            b.emit("mov.w reg,reg", "r20", "r19")
+            fop(b, "mulf.s", "r17", "r19")
+            fop(b, "addf.s", "r19", "r18")
+            fop(b, "addf.s", D(CST_H, "r8"), "r18")      # h_e
+            fop(b, "subf.s", A(fr + 44), "r18")
+            fop(b, "mulf.s", "r12", "r18")
+            fop(b, "addf.s", A(fr + 44), "r18")          # h*_e
+            b.emit("mov.w disp[reg],reg", cover_geom.MOUTH_H, "r9", "r19")
+            fop(b, "subf.s", ("f", HM_SIL), "r19")
+            fop(b, "cmpf.s", "r19", "r18")               # under the roof slab at the opening
+            b.branch("bgt", "pd_next")
+            fop(b, "cmpf.s", ("f", HM_SIL), "r18")       # above its road
+            b.branch("blt", "pd_next")
+            b.emit("cmp.w imm,abs", 0, c["PDMODE"])      # when the sort clips at the side edges (PDMODE 1): the heights only
+            b.branch("bne", f"pd_e{end + 1}")
+            fop(b, "movf.s", D(PD_CX, "r0"), "r18")
+            fop(b, "mulf.s", "r14", "r18")
+            b.emit("mov.w reg,reg", "r20", "r19")
+            fop(b, "mulf.s", "r15", "r19")
+            fop(b, "addf.s", "r19", "r18")
+            fop(b, "addf.s", D(CST_S, "r8"), "r18")      # s_e
+            fop(b, "subf.s", A(fr + 28), "r18")
+            fop(b, "mulf.s", "r12", "r18")
+            fop(b, "addf.s", A(fr + 28), "r18")          # s*_e
+            fop(b, "movf.s", D(PD_HX, "r0"), "r19")
+            fop(b, "mulf.s", "r11", "r19")
+            fop(b, "mulf.s", "r12", "r19")
+            fop(b, "addf.s", ("f", SM_SIL), "r19")       # the lateral margin: lam g hx
+            b.emit("mov.w disp[reg],reg", cover_geom.MOUTH_SMIN, "r9", "r0")
+            fop(b, "addf.s", "r19", "r0")
+            fop(b, "cmpf.s", "r0", "r18")
+            b.branch("blt", "pd_next")
+            b.emit("mov.w disp[reg],reg", cover_geom.MOUTH_SMAX, "r9", "r0")
+            fop(b, "subf.s", "r19", "r0")
+            fop(b, "cmpf.s", "r0", "r18")
+            b.branch("bgt", "pd_next")
+            b.label(f"pd_e{end + 1}")
         b.label("pd_draw")
         b.emit("mov.w abs,reg", REC_COUNT, "r0")         # the records budget (guard_records' test inline)
         b.emit("add.w imm,reg", k["sd_records"], "r0")

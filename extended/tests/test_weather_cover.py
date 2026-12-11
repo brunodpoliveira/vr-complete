@@ -1213,8 +1213,11 @@ COVERED = [pytest.param(e, r, id=f"{n}{'_reverse' if r else ''}") for (e, r) in 
 # change that moves the passes' time or the generator's use: the join, a new module before the rain, a fix in the cover) and the
 # prototype comparison, seeded the same, re-run and recorded in the findings beside the new figure.
 LEAK_TRIP = 1.5
-OWN_LEAKS = {(METROPOLIS, True): (318, 21), (ALPINE, False): (1404, 173), (ALPINE, True): (194, 7), (BAY_BRIDGE, True): (376, 17),
+OWN_LEAKS = {(METROPOLIS, True): (318, 21), (ALPINE, False): (194, 7), (ALPINE, True): (1404, 173), (BAY_BRIDGE, True): (376, 17),
              (BAY_BRIDGE, False): (71, 8), (METROPOLIS, False): (966, 74)}
+# vr-complete (2026-12-10): the two Alpine pins swapped, the figures unchanged. 0af7e2b turned the Alpine lap, so the pass that
+# v0.4.1 measured as forward is now the reverse pass, and the other way round. The comments below keep the v0.4.1 names. Measured
+# on the cover fix (3 seeds): Alpine 149 px, worst frame 10; Alpine reverse 436 px, worst frame 101.
 # Re-pinned for the streaming rain (v0.4.1, the re-pin rule's cause: its leaning streaks, up to 9 times v0.4's length, cross an
 # exit's edge where v0.4's short drops did not; the measure without the lit white, `rain_colours`): this build's maxima over SEEDS
 # (out/p88/gate2, 25 Nov; per seed px / worst): Metropolis normal 336/17, 966/74, 330/34 (the pits roof's exit: one long streak over
