@@ -971,6 +971,30 @@ The 5 old failures: `test_media.py` needs PIL, which is not installed here. `tes
 
 The full builder test run with the ROM is too slow for one merge: each test of `test_cli.py` builds a set. It ran 420 of 2847 tests in 35 minutes, with 2 failures, and then I stopped it.
 
+### 2026-12-10: model1-recomps ab62921 (v0.12.1) and Extended v0.7.1 (d2ff9aa)
+
+The project owner: "merge with the other two virtua racing repositories; then create pull requests with relevant fixes/additions to either repo".
+
+- `svera/model1-recomps` e6c4eac..ab62921, 9 commits: race replays with free and broadcast cameras, analog trigger pedals, separate ray-tracing options, the wheels of the rival cars, and our pull requests 75, 76 and 77.
+- Conflicts in 10 files, 21 blocks:
+  - Our pull requests 75 to 77: the merge keeps the upstream text of the same fixes.
+  - `gameplay.cpp`, `gameplay.h`, `host.cpp`, `model1.h`, `gameplay_test.cpp`: both sides (our course chooser and the upstream replay camera).
+  - `video.cpp`: the foreground objects keep our rev counter needle and add the upstream GAME OVER lettering. The upstream arcade skies stay, and the backdrops of a pack load after them.
+  - `main.cpp`: both sides (the Courses page and the replay state, the build notice and the replay notice, the menu toasts and the free camera).
+  - `README.md`: our text.
+- `host.cpp`: two calls of `in_attract_mode` name `game::vr`. The new member function of `game_host` hides the free function.
+- `ppeltriaux/virtua-racing-extended` 2098869..d2ff9aa (v0.7.1), as a subtree merge into `extended/`. No conflicts. Upstream changes the cars install and layout, the link layout, the link output of the CLI and the MAME session. This program builds its sets with `--no-cars` and with no link layer, so its packs do not change.
+
+Tests of the merge:
+
+| Test | Result |
+| --- | --- |
+| `vr_gameplay_test`, `model1_video_test`, `vr_profile_test`, `vr_championship_test` | Pass |
+| `vr_course_pack_test` on pack 29 | Pass |
+| The drive test on pack 29 (1200 frames) | 32 races, 0 car hashes differ from the base 96282d1 |
+| The strict lockstep test on pack 29 | 32 races equal to the interpreter, with 0 interpreter calls |
+| The builder tests without the ROM | The same 6 failures before and after the merge (see the entry for Extended v0.7) |
+
 ## Rules for this repository
 
 - No game data in the repository. The builder and the program read the player's own files.
