@@ -221,7 +221,8 @@ def _first_boot(set_dir: Path) -> bytes:
         script.write_text("-- vrtools link: a first boot that only makes the settings file\n")
         cmd = runner.mame_command(Path(set_dir).resolve(), ring.FIRST_BOOT_SECONDS, script, wd)
         try:
-            done = subprocess.run(cmd, cwd=wd, capture_output=True, text=True, timeout=120 + 4 * ring.FIRST_BOOT_SECONDS)
+            done = subprocess.run(cmd, cwd=wd, env={**os.environ, **runner.HEADLESS_ENV}, capture_output=True, text=True,
+                                  timeout=120 + 4 * ring.FIRST_BOOT_SECONDS)
         except subprocess.TimeoutExpired as e:
             raise SessionError(f"the first boot of {set_dir} did not end in time") from e
         made = wd / "nvram" / ring.SETTINGS_FILE

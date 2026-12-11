@@ -303,7 +303,7 @@ def _fake_runs(monkeypatch, results):
 
     def fake(cmd, cwd, env, capture_output, text, timeout):
         r = results[len(calls)]
-        calls.append({"cmd": cmd, "files": sorted(p.relative_to(cwd).as_posix() for p in Path(cwd).rglob("*") if p.is_file())})
+        calls.append({"cmd": cmd, "env": env, "files": sorted(p.relative_to(cwd).as_posix() for p in Path(cwd).rglob("*") if p.is_file())})
         snap = Path(cwd) / "snap" / "vr"
         snap.mkdir(parents=True, exist_ok=True)
         (snap / f"{len(list(snap.iterdir())):04d}.png").write_bytes(b"x")
@@ -326,6 +326,17 @@ def test_every_mame_run_has_no_real_input_devices(tmp_path, monkeypatch):
         for p in PROVIDERS:
             assert cmd.count(p) == 1 and cmd[cmd.index(p) + 1] == "none", (p, cmd)
         assert cmd[cmd.index("-video") + 1] == "none" and "-window" in cmd
+
+
+def test_every_mame_run_opens_no_window(tmp_path, monkeypatch):
+    """vr-complete (2026-12-10): MAME 0.289 opens a real window even with `-video none`; a `mame.ini` with `maximize 1` made each new
+    test run fill the screen and take the focus. run_mame starts MAME with SDL's dummy driver (HEADLESS_ENV), which opens none."""
+    from vrtools.mame.runner import HEADLESS_ENV, script_env
+    monkeypatch.delenv("SDL_VIDEODRIVER", raising=False)
+    calls = _fake_runs(monkeypatch, [0])
+    run_mame(LUA_DIR / "autoplay.lua", 1, tmp_path, tmp_path)
+    assert HEADLESS_ENV == {"SDL_VIDEODRIVER": "dummy"} and script_env()["SDL_VIDEODRIVER"] == "dummy"
+    assert calls[0]["env"]["SDL_VIDEODRIVER"] == "dummy"
 
 
 POSIX_KILL = pytest.mark.skipif(not hasattr(__import__("signal"), "SIGKILL"),
