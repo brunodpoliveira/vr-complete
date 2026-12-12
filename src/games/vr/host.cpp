@@ -741,8 +741,9 @@ private:
 					ctx->settings_changed();
 				} });
 			items.push_back({ "Time of day",
-				"The light of your next race: Day (the game's own colours), Dawn, Morning, Afternoon or Twilight. It changes the "
-				"colours of the sky and the 3D, not the HUD, and not the race. A cup race takes the time of the cup.",
+				"The light of your next race: Day (the game's own colours), Dawn, Morning, Afternoon, Twilight or Night. It changes the "
+				"colours of the sky and the 3D, not the HUD, and not the race. A cup race takes the time of the cup. At Night the "
+				"lamps light the road only with Display > Quality > Ray tracing at Half or Full.",
 				[this] { return std::string(time_of_day_name(course_time)); },
 				[this](int d) {
 					course_time = ((course_time + d) % TIMES_OF_DAY + TIMES_OF_DAY) % TIMES_OF_DAY;
@@ -1730,7 +1731,7 @@ private:
 					again(2);
 				} });
 			page.items.push_back({ "Time of day", "Random: the cup decides the time of day of each race at its start (Day, Dawn, "
-				"Morning, Afternoon or Twilight). Day: each race in the game's own colours.",
+				"Morning, Afternoon, Twilight or Night). Day: each race in the game's own colours.",
 				[this] { return std::string(cup_random_time ? "Random" : "Day"); },
 				[this, again](int) {
 					cup_random_time = !cup_random_time;

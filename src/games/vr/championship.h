@@ -65,8 +65,9 @@ struct championship
 	// The weather of race `number` (from 0): rain in about one race of three when the cup has a weather seed. The seed
 	// makes the weather of each race the same after the program starts again.
 	bool rain(int number) const;
-	// The time of day of race `number` (time_of_day.h: 0 Day to 4 Twilight): each of the five equally often when the cup
-	// has a time-of-day seed, else Day.
+	// The time of day of race `number` (time_of_day.h: 0 Day to 5 Night): each of the six equally often when the cup has
+	// a time-of-day seed, else Day. Night came on 2026-12-12 (docs/STUDY-NIGHT.md), so a cup saved before then can give
+	// other times to its next races.
 	int time_of_day(int number) const;
 	// The drivers by their points, the most first; with equal points, the driver with the better last race is first.
 	std::vector<std::pair<int, int>> standings() const;   // (driver, points)

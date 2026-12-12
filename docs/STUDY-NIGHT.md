@@ -98,3 +98,35 @@ Estimate: 3 to 5 days. Not recommended before parts 1 and 2.
 | 4. How dark, and stars | A sheet with a moonlit grade and a dark grade, with stars (as recommended). | Part 1 ends with that sheet, and he picks the grade. |
 
 Estimate for the 4 parts: about 7 to 11 days of work, plus the time of his choices.
+
+## 7. Part 1 done (2026-12-12)
+
+His word: "Yes, all of it". The work is on the branch `vr-night`.
+
+### 7.1 What the program does
+
+| Item | Where | What it does |
+| --- | --- | --- |
+| The Night time | `src/games/vr/time_of_day.h` (`NIGHT`) | A moonlit grade: dim and blue, with the road easy to see. **Game > Time of day** has Night, and the cup Random row can give it. |
+| The sky factor | `colour_grade::sky`, `m_grade_sky_t` (`src/machine/model1.h`, `model1_sky.cpp`) | The backdrop pens get the grade times one more factor for each channel, so the night sky is darker than the ground. |
+| The night skybox | `model1::grade_sky_rows` (`model1_sky.cpp`) | Each pixel of blue sky becomes a night sky: a gradient from near black to dim blue, with stars and a moon. The test is the colour before the grade (the inverse of the backdrop matrix): blue well above red and green. The clouds, hills, buildings and the sea keep the night grade. A star is one pixel of the game's sky, so it stays visible when the program scales the picture. |
+| The panorama at night | `model1::night_sky`, the layer draw in `model1.cpp` | At night the race draws the sky from the panorama, also with **Background filtering** off. Before, the VR courses used the panorama only in replays or with that filter (`sky_replay_only`), and the race showed the game's tiles. |
+| The lamps | `game::surface_effects::lamp`, `src/games/vr/video.cpp`, `push_object` | The tunnel lamps of the Medium course (material 0x363 of four models), the backfire and the sparks keep their colour under the grade. This works with the ray tracer off. |
+| The help lines | `src/games/vr/host.cpp` | The Time of day row says that the lamps light the road only with **Ray tracing** at Half or Full. |
+
+### 7.2 His choice
+
+Three sheets of pictures on 2026-12-12 (`/home/pc/MEGA/code/vr/tod-sheets/night-sheet1-courses.png`, `night-sheet2.png`, `night-sheet3.png`, made with `/home/pc/vr-sets/tools/night-sheet.sh` and `night_sheet.py`). Sheet 1 showed a sky that was too light and no stars. Sheet 2 had the sky factor, and still no stars. The cause: with **Background filtering** off (his setting), the race drew the tiles, not the panorama. His word on sheet 2: "it seems we need to default to a night skybox to make it work". Sheet 3 had the night skybox. His choice on sheet 3: "Moonlit".
+
+### 7.3 Tests
+
+- `vr_championship_test`: a cup with a seed gives each of the 6 times more than 15 times in 240 races.
+- Script `/home/pc/vr-sets/tools/night-tests.sh`: the car hashes of all races of the unified pack with the drawing on in 16:9, Day against Night, and strict lockstep with Night on Bay Bridge, and on Surfers Road with 60 % saturation.
+
+### 7.4 Limits
+
+- In the 4:3 shape the program draws no panorama, so the night sky has the dark grade and no stars.
+- The skybox finds the sky by its blue colour. A sky of another colour, such as the orange sky of Metropolis, gets the dark grade with no stars.
+- The moon is at one place of each panorama. Some camera angles do not show it.
+- A cup that was saved before Night can give other times to its next races, because the cup now picks among 6 times.
+- A sky picture that the player adds (`stage_*.png`, `src/host/backgrounds.h`) gets no grade, at any time of day. The VR courses use such a picture only in replays or with Background filtering on.

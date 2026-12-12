@@ -90,14 +90,14 @@ int main()
 	for (int k = 0; k < 20; k++) CHECK(wet_again.rain(k) == wet.rain(k));
 	wet.add(first);
 	CHECK(championship::from_text(wet.text()).weather == 12345 && championship::from_text(wet.text()).race == 1);
-	// the time of day (docs/STUDY-SKY.md): a cup with no time seed races at Day. A cup with a seed gives each of the five
-	// times, the same after the settings text, also for a dry cup (weather 0, the seed in the seventh part).
+	// the time of day (docs/STUDY-SKY.md, docs/STUDY-NIGHT.md): a cup with no time seed races at Day. A cup with a seed
+	// gives each of the six times, the same after the settings text, also for a dry cup (weather 0, the seed in the seventh part).
 	CHECK(c.time_of_day(0) == 0 && c.time_of_day(7) == 0);
 	championship lit;
 	lit.start("Saturn Cup", 0, ARCADE_CARS, 4242);
-	int seen[5] = {};
-	for (int k = 0; k < 200; k++) { const int t = lit.time_of_day(k); CHECK(t >= 0 && t < 5); if (t >= 0 && t < 5) seen[t]++; }
-	for (int t = 0; t < 5; t++) CHECK(seen[t] > 15);
+	int seen[6] = {};
+	for (int k = 0; k < 240; k++) { const int t = lit.time_of_day(k); CHECK(t >= 0 && t < 6); if (t >= 0 && t < 6) seen[t]++; }
+	for (int t = 0; t < 6; t++) CHECK(seen[t] > 15);
 	const championship lit_again = championship::from_text(lit.text());
 	CHECK(lit_again.running() && lit_again.daytime == 4242 && lit_again.weather == 0);
 	for (int k = 0; k < 20; k++) CHECK(lit_again.time_of_day(k) == lit.time_of_day(k));
