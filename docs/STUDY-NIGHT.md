@@ -210,3 +210,49 @@ Script `/home/pc/vr-sets/tools/night3-tests.sh`, 2026-12-12, all pass:
 - The lights follow the racing line, not the middle of the road. On a wide road one side gets more light.
 - A light reaches 16 units. The road between two lights gets less light.
 - The 64 nearest lights include the lamps of part 2. In a tunnel with many lamps, fewer floodlights reach the ray tracer.
+
+## 10. Part 4: car lights (2026-12-12, not committed)
+
+His word: "start part 4, install SPIRV-Cross". The work is on the branch `vr-night4`, made from `b18f350`.
+
+### 10.1 The shader tools
+
+| Tool | Where | Check |
+| --- | --- | --- |
+| DXC 1.10.2611 (SPIR-V and DXIL) | `/home/pc/vr-sets/tools/dxc/v1.10.2611/root`, from the release on GitHub (`linux_dxc_2026_11_25.x86_x64.tar.gz`, sha256 the same as the release's) | Its output is the same, byte for byte, as the committed `src/gpu/gpu3d_shaders.h`. |
+| SPIRV-Cross (Metal) | `/home/pc/vr-sets/tools/spirv-cross/build/spirv-cross`, built from the tag `vulkan-sdk-1.4.363.0` of the KhronosGroup repository | Its Metal output is the same, byte for byte, as the committed header. The Ubuntu package (2021.01.15) gives a different Metal output, so the project does not use it. |
+
+The command: `DXC=…/root/bin/dxc LD_LIBRARY_PATH=…/root/lib SPIRV_CROSS=…/build/spirv-cross tools/gpu/shaders.sh` (2 s).
+
+### 10.2 What the program does
+
+| Item | Where | What it does |
+| --- | --- | --- |
+| Coloured lights with a cone | `model1_raytrace::local_light`, `gpu3d_rt_local_light`, `gpu3d.hlsl`, `gpu3d_metal.mm` | A local light now has a colour, a direction with a cone, and a reach. A light with colour 0 is the warm light of the lamps, with the same result as before. A coloured light adds at most its colour to the pixel. A cone gives full light on its axis and none at its edge. |
+| The half-size cache | `gpu3d.hlsl`, `gpu3d_metal.mm`, `gpu3d_sdlgpu.cpp` | Three words for each sample: the flags, the warm light, and the colour of the coloured lights. |
+| Lights on an object | `object_effects::lights`, `model1::add_object_lights` | The game gives lights in the space of an object. The program turns them into the view with the object's own matrix, also when the object is hidden. So the lights follow the car as it is drawn, between two game frames and in a replay. |
+| The car lights | `add_car_lights` (`src/games/vr/gameplay.cpp`) | At night with the ray tracer on, each car has a red tail light behind it (reach 6). A closed car also has a white headlight in front, with a cone of 22 degrees (reach 40, strength 8). An open car (the arcade F-1, the F-1 70'S, the F-160, the GO KART) has no headlight. The lights ride on the car's shadow object, from the front and the back of the car's outline. `VR_CAR_LIGHTS=0` turns them off. `VR_CAR_HEAD_*` and `VR_CAR_TAIL_*` change them (a study). |
+
+### 10.3 Pictures
+
+Sheet `/home/pc/MEGA/code/vr/tod-sheets/night-part4-sheet.png` (script `/home/pc/vr-sets/tools/car-shots.sh`): Big Forest with the PROTOTYPE, car lights off and on, and Bay Bridge with the COUPE. The headlight lights the road in front of the car. The tail light gives a red glow on the road behind it. A closed car behind the player lights the back of the player's car.
+
+The CPU race of the sheet took 7 minutes with the car lights, against 5 minutes without them.
+
+### 10.4 Tests
+
+Script `/home/pc/vr-sets/tools/night4-tests.sh`, 2026-12-12, all pass:
+
+- The video unit tests (`model1_video_test`, also `--raytrace-switch` and `--raytrace-bvh`), with new checks for a coloured light, a cone and a reach.
+- `gpu_raytrace_test` on the GTX 1050 (Vulkan): it reads the new cache of three words, with the same new checks. It needs the PC's own video driver: with `SDL_VIDEODRIVER=dummy` it finds no GPU.
+- `vr_championship_test`: all checks pass.
+- The car hashes of all 32 races of the unified pack, Day against Night: 0 differ.
+- Strict lockstep at night: Bay Bridge (ray tracer off, and on with the COUPE), Big Forest (ray tracer on, with the PROTOTYPE and its lights), Surfers Road with 60 % saturation: 4 of 4 races equal.
+
+The pictures and the tests use the CPU ray tracer. The GPU ray tracer of a race is not checked in a picture here.
+
+### 10.5 Limits
+
+- The Metal shader of `gpu3d_metal.mm` has the same change, but this PC cannot compile it. A Mac build must check it.
+- One headlight for each car, on its middle line, not two. Two would double the cost.
+- The 64 nearest lights include all lamps, floodlights and car lights. With 40 cars, the far ones get no light.

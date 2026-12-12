@@ -1116,27 +1116,70 @@ bool model1::world_camera_now(std::array<float, 12> &camera) const
 std::vector<model1_raytrace::local_light> model1::frame_lights(const view_t *view) const
 {
 	auto lights = model1_raytrace::local_lights(m_rt_triangles);
-	std::array<float, 12> c;
-	const bool camera = world_camera_now(c);
-	if (!m_gameplay.world_lights || m_rt_triangles.empty() || rear_view() || m_replay_camera_active || !camera)
-		return lights;
-	std::vector<std::array<float, 4>> world;
-	m_gameplay.world_lights(world);
-	if (world.empty()) return lights;
-	for (const auto &w : world) {
-		// as view_t::transform_point does, with the world's camera for the matrix
-		const float xx = c[0] * w[0] + c[3] * w[1] + c[6] * w[2] + c[9] + view->vxx;
-		const float yy = c[1] * w[0] + c[4] * w[1] + c[7] * w[2] + c[10] + view->vyy;
-		const float zz = c[2] * w[0] + c[5] * w[1] + c[8] * w[2] + c[11] + view->vzz;
-		const glm::vec3 v(view->ayyc * xx - view->ayys * zz, yy, view->ayys * xx + view->ayyc * zz);
-		lights.push_back({v, UINT32_MAX, w[3]});
-	}
+	if (!m_rt_triangles.empty()) lights.insert(lights.end(), m_rt_object_lights.begin(), m_rt_object_lights.end());
+	add_world_lights(view, lights);
 	if (lights.size() > model1_raytrace::max_local_lights) {
 		std::partial_sort(lights.begin(), lights.begin() + model1_raytrace::max_local_lights, lights.end(),
 			[](const auto &a, const auto &b) { return glm::dot(a.position, a.position) < glm::dot(b.position, b.position); });
 		lights.resize(model1_raytrace::max_local_lights);
 	}
 	return lights;
+}
+
+// The object's lights (object_effects::lights) in the view, as the object's points are
+void model1::add_object_lights(const std::vector<game::world_light> &lights)
+{
+	for (const auto &w : lights) {
+		point_t p{};
+		p.x = w.position[0]; p.y = w.position[1]; p.z = w.position[2];
+		m_view->transform_point(&p);
+		model1_raytrace::local_light light{glm::vec3(p.x, p.y, p.z), UINT32_MAX, w.intensity,
+			glm::vec3(w.color[0], w.color[1], w.color[2])};
+		if (w.direction != std::array<float, 3>{}) {
+			glm::vec3 d(w.direction[0], w.direction[1], w.direction[2]);
+			m_view->transform_vector(d);
+			d = glm::vec3(m_view->ayyc * d.x - m_view->ayys * d.z, d.y, m_view->ayys * d.x + m_view->ayyc * d.z);
+			const float length = glm::length(d);
+			if (!(length > 1e-6f)) continue;
+			light.direction = d / length;
+			light.cone = std::clamp(w.cone, -1.0f, 0.999f);
+		}
+		light.reach = w.reach;
+		if (std::isfinite(light.position.x) && std::isfinite(light.position.y) && std::isfinite(light.position.z))
+			m_rt_object_lights.push_back(light);
+	}
+}
+
+// The game's lights with no model (gameplay_callbacks::world_lights), in the view
+void model1::add_world_lights(const view_t *view, std::vector<model1_raytrace::local_light> &lights) const
+{
+	std::array<float, 12> c;
+	const bool camera = world_camera_now(c);
+	if (!m_gameplay.world_lights || m_rt_triangles.empty() || rear_view() || m_replay_camera_active || !camera)
+		return;
+	std::vector<game::world_light> world;
+	m_gameplay.world_lights(world);
+	if (world.empty()) return;
+	// as view_t::transform_point does, with the world's camera for the matrix (a direction takes no translation)
+	const auto turn = [&](const std::array<float, 3> &w, float x, float y, float z) {
+		const float xx = c[0] * w[0] + c[3] * w[1] + c[6] * w[2] + x;
+		const float yy = c[1] * w[0] + c[4] * w[1] + c[7] * w[2] + y;
+		const float zz = c[2] * w[0] + c[5] * w[1] + c[8] * w[2] + z;
+		return glm::vec3(view->ayyc * xx - view->ayys * zz, yy, view->ayys * xx + view->ayyc * zz);
+	};
+	for (const auto &w : world) {
+		model1_raytrace::local_light light{turn(w.position, c[9] + view->vxx, c[10] + view->vyy, c[11] + view->vzz),
+			UINT32_MAX, w.intensity, glm::vec3(w.color[0], w.color[1], w.color[2])};
+		if (w.direction != std::array<float, 3>{}) {
+			const glm::vec3 d = turn(w.direction, 0, 0, 0);
+			const float length = glm::length(d);
+			if (!(length > 1e-6f)) continue;
+			light.direction = d / length;
+			light.cone = std::clamp(w.cone, -1.0f, 0.999f);
+		}
+		light.reach = w.reach;
+		lights.push_back(light);
+	}
 }
 
 glm::vec3 model1::rt_light(view_t *view) const
@@ -1952,6 +1995,7 @@ void model1::push_object(uint32_t tex_adr, uint32_t poly_adr, uint32_t size, flo
 	if (m_free_cam && foreground) return;
 	game::object_effects effect;
 	if (m_gameplay.object && !m_probing) effect = m_gameplay.object(owner, tex_adr, poly_adr, size, poly_data);
+	if (m_rt_collect && !foreground && !effect.lights.empty()) add_object_lights(effect.lights);
 	if (effect.hidden) return;
 	const uint16_t occlusion_group = m_video->occlusion_group ? m_video->occlusion_group(owner) : 0;
 	const bool clipped_object = bounds && !(world && m_replay_camera_active) && !rear && !effect.point && m_view->outside(*bounds);
@@ -2868,6 +2912,7 @@ int model1::draw_direct(bitmap_rgb32 &bitmap, const rectangle &cliprect, int lis
 void model1::next_batch()
 {
 	m_rt_triangles.clear();
+	m_rt_object_lights.clear();
 	if (m_rec) {
 		m_quadbase = m_quadpt;
 		m_pointbase = m_pointpt;
@@ -3879,10 +3924,12 @@ void model1::record_quads(view_t *view, int count)
 		data.node_base = uint32_t(m_rec_rt_nodes.size());
 		data.triangle_base = uint32_t(m_rec_rt_triangles.size());
 		const auto lights = frame_lights(view);
+		m_rec_batches.back().rt_object_lights = m_rt_object_lights;
 		data.local_light_count = uint32_t(lights.size());
 		for (size_t i = 0; i < lights.size(); i++) {
-			data.local_lights[i] = {{lights[i].position.x, lights[i].position.y, lights[i].position.z},
-				lights[i].source, lights[i].intensity};
+			const auto &l = lights[i];
+			data.local_lights[i] = {{l.position.x, l.position.y, l.position.z}, l.source, l.intensity,
+				{l.color.x, l.color.y, l.color.z}, {l.direction.x, l.direction.y, l.direction.z}, l.cone, l.reach};
 		}
 		const bool needs_scene = rt_shadows_enabled() ||
 			std::any_of(m_quadind.get(), m_quadind.get() + count, [](const quad_t *q) {
@@ -4041,9 +4088,11 @@ void model1::rec_replay(bitmap_rgb32 &bitmap)
 		view->x1 = b.x1; view->x2 = b.x2; view->y1 = b.y1; view->y2 = b.y2;
 		std::copy_n(m_rec_quads.begin() + b.first, b.count, m_quadind.get());
 		if (m_rec_rt) m_rt_triangles = b.rt_triangles;
+		m_rt_object_lights = b.rt_object_lights;
 		raster_quads(bitmap, view, int(b.count), m_rec_rt ? &b.rt_light : nullptr);
 	}
 	if (m_rec_rt) m_rt_triangles.clear();
+	m_rt_object_lights.clear();
 	view->x1 = sx1; view->x2 = sx2; view->y1 = sy1; view->y2 = sy2;
 }
 

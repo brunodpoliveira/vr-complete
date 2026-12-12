@@ -250,18 +250,20 @@ bool rt_reflection(float3 origin, float3 direction, uint batch_at, uint source, 
 
 uint rt_colour(uint colour, uint polygon, float2 pixel, bool reuse_reflection, bool reuse_shadow,
 	bool no_shadow, bool no_reflection, bool sample_lighting, bool reuse_lighting,
-	inout bool cached_shadow, inout bool cached_hit, inout uint cached_colour, inout float cached_illumination)
+	inout bool cached_shadow, inout bool cached_hit, inout uint cached_colour, inout float cached_illumination,
+	inout uint cached_tint)
 {
 	const uint receiver_index = LD(indices, polygon);
 	if (receiver_index == 0xffffffffu) return colour;
 	const uint receiver_at = receiver_index * 176u;
 	const uint source = receivers.Load(receiver_at + 152u);
-	const uint batch_at = receivers.Load(receiver_at + 156u) * 1308u;
+	const uint batch_at = receivers.Load(receiver_at + 156u) * 3356u;
 	const uint flags = receivers.Load(receiver_at + 160u);
 	bool shadow_done = !(flags & 1u) || no_shadow || reuse_shadow;
 	bool reflection_done = !(flags & 6u) || no_reflection || reuse_reflection;
 	bool lighting_done = !sample_lighting || reuse_lighting || batches.Load(batch_at + 24u) == 0u;
 	float illumination = reuse_lighting ? cached_illumination : 0.0f;
+	uint tint = reuse_lighting ? cached_tint : 0u;
 	bool shadowed = reuse_shadow && cached_shadow, reflected = reuse_reflection && cached_hit;
 	uint hit_colour = reuse_reflection ? cached_colour : 0u;
 	for (uint i = 0; i < 2; i++) {
@@ -287,18 +289,34 @@ uint rt_colour(uint colour, uint polygon, float2 pixel, bool reuse_reflection, b
 		}
 		if (!lighting_done) {
 			const uint count = min(batches.Load(batch_at + 24u), 64u);
+			float3 added = float3(0.0f, 0.0f, 0.0f);
 			for (uint j = 0; j < count; j++) {
-				const uint light_at = batch_at + 28u + j * 20u;
+				// gpu3d_rt_local_light: position, source, intensity, colour, direction, cone, reach
+				const uint light_at = batch_at + 28u + j * 52u;
 				if (batches.Load(light_at + 12u) == source) continue;
 				const float3 delta = load3(batches, light_at) - start;
 				const float distance = length(delta);
-				if (!(distance > 1e-4f && distance < 16.0f)) continue;
+				const float reach = asfloat(batches.Load(light_at + 48u));
+				if (!(distance > 1e-4f && distance < reach)) continue;
 				const float3 direction = delta / distance;
 				const float cosine = dot(normal, direction);
-				if (cosine <= 0.0f || rt_occluded(start, direction, distance, batch_at, source)) continue;
-				const float falloff = 1.0f - distance / 16.0f;
-				illumination += asfloat(batches.Load(light_at + 16u)) * 2.0f * cosine * falloff * falloff;
+				if (cosine <= 0.0f) continue;
+				const float3 axis = load3(batches, light_at + 32u);
+				float spot = 1.0f;
+				if (any(axis != 0.0f)) {
+					const float cone = asfloat(batches.Load(light_at + 44u));
+					spot = min((dot(axis, -direction) - cone) / (1.0f - cone), 1.0f);
+					if (!(spot > 0.0f)) continue;
+				}
+				if (rt_occluded(start, direction, distance, batch_at, source)) continue;
+				const float falloff = 1.0f - distance / reach;
+				const float amount = asfloat(batches.Load(light_at + 16u)) * 2.0f * cosine * falloff * falloff;
+				const float3 light_colour = load3(batches, light_at + 20u);
+				if (all(light_colour == 0.0f)) illumination += amount;
+				else added += min(amount * spot, 1.0f) * light_colour;
 			}
+			tint = (uint(min(added.x, 255.0f) + 0.5f) << 16u) | (uint(min(added.y, 255.0f) + 0.5f) << 8u) |
+				uint(min(added.z, 255.0f) + 0.5f);
 			lighting_done = true;
 		}
 		if (!reflection_done) {
@@ -314,6 +332,7 @@ uint rt_colour(uint colour, uint polygon, float2 pixel, bool reuse_reflection, b
 	cached_hit = reflected;
 	cached_colour = hit_colour;
 	cached_illumination = illumination;
+	cached_tint = tint;
 	if (shadowed) {
 		uint shaded = colour & 0xff000000u;
 		[unroll] for (uint shift = 0; shift <= 16u; shift += 8u)
@@ -326,6 +345,12 @@ uint rt_colour(uint colour, uint polygon, float2 pixel, bool reuse_reflection, b
 		const uint g = min(255u, ((colour >> 8u) & 255u) + uint(amount * 82.0f + 0.5f));
 		const uint b = min(255u, (colour & 255u) + uint(amount * 8.0f + 0.5f));
 		colour = (colour & 0xff000000u) | (r << 16u) | (g << 8u) | b;
+	}
+	if (tint) {
+		uint lit = colour & 0xff000000u;
+		[unroll] for (uint shift = 0; shift <= 16u; shift += 8u)
+			lit |= min(255u, ((colour >> shift) & 255u) + ((tint >> shift) & 255u)) << shift;
+		colour = lit;
 	}
 	if (reflected) {
 		const uint strength = (flags & 2u) ? 96u : 64u;
@@ -370,21 +395,24 @@ void main(uint3 g : SV_DispatchThreadID)
 		const uint flags = index != 0xffffffffu ? receivers.Load(index * 176u + 160u) : 0u;
 		const bool sample_reflection = (flags & 6u) && (k_mode & 1u);
 		const bool sample_shadow = (flags & 1u) && (k_mode & 2u);
-		const bool sample_lighting = sample_shadow && batches.Load(receivers.Load(index * 176u + 156u) * 1308u + 24u) != 0u;
+		const bool sample_lighting = sample_shadow && batches.Load(receivers.Load(index * 176u + 156u) * 3356u + 24u) != 0u;
 		if ((sample_reflection || sample_shadow || sample_lighting) && rt_same_owner(x, y, k_W, k_H, k_y0, k_y1)) {
 			bool hit = false, shadowed = false;
 			uint colour = 0u;
 			float illumination = 0.0f;
+			uint tint = 0u;
 			rt_colour(0u, o - 1u, float2(x, sample_y) + 0.5f, false, false,
-				!sample_shadow, !sample_reflection, sample_lighting, false, shadowed, hit, colour, illumination);
+				!sample_shadow, !sample_reflection, sample_lighting, false, shadowed, hit, colour, illumination, tint);
 			// Each effect has a validity bit and a result bit; the low 24 bits hold the hit colour.
 			result = (sample_reflection ? 0x80000000u : 0u) | (hit ? 0x40000000u : 0u) |
 				(sample_shadow ? 0x20000000u : 0u) | (shadowed ? 0x10000000u : 0u) |
 				(sample_lighting ? 0x08000000u : 0u) | (colour & 0x00ffffffu);
-			ST(indices, k_count + 2u * (g.y * half_w + g.x) + 1u, asuint(illumination));
+			// The cache has three words for each sample: the flags and colour, the warm light, the tint.
+			ST(indices, k_count + 3u * (g.y * half_w + g.x) + 1u, asuint(illumination));
+			ST(indices, k_count + 3u * (g.y * half_w + g.x) + 2u, tint);
 		}
 	}
-	ST(indices, k_count + 2u * (g.y * half_w + g.x), result);
+	ST(indices, k_count + 3u * (g.y * half_w + g.x), result);
 }
 #endif
 
@@ -405,15 +433,16 @@ void main(uint3 g : SV_DispatchThreadID)
 		if (!o && s == 0xffffffffu) continue;
 		uint c = 0u;
 		if (o) {
-			const uint cache_at = k_count + 2u * ((y / 2u) * ((k_W + 1u) / 2u) + x / 2u);
+			const uint cache_at = k_count + 3u * ((y / 2u) * ((k_W + 1u) / 2u) + x / 2u);
 			const uint cached = k_half ? LD(indices, cache_at) : 0u;
 			bool hit = (cached & 0x40000000u) != 0u;
 			bool shadowed = (cached & 0x10000000u) != 0u;
 			uint hit_colour = cached & 0x00ffffffu;
 			float illumination = (cached & 0x08000000u) ? asfloat(LD(indices, cache_at + 1u)) : 0.0f;
+			uint tint = (cached & 0x08000000u) ? LD(indices, cache_at + 2u) : 0u;
 			c = rt_colour(polys.Load<poly>((o - 1u) * sizeof(poly)).colour, o - 1u,
 				float2(x, y) + 0.5f, (cached & 0x80000000u) != 0u, (cached & 0x20000000u) != 0u,
-				false, false, true, (cached & 0x08000000u) != 0u, shadowed, hit, hit_colour, illumination);
+				false, false, true, (cached & 0x08000000u) != 0u, shadowed, hit, hit_colour, illumination, tint);
 		}
 		uint kd = 1u;
 		if (s != 0xffffffffu) {
@@ -441,15 +470,16 @@ void main(uint3 g : SV_DispatchThreadID)
 		const uint at = g.y * k_W + g.x, o = LD(owner, at), s = LD(shade, at);
 		uint c = 0u;
 		if (o) {
-			const uint cache_at = k_count + 2u * ((g.y / 2u) * ((k_W + 1u) / 2u) + g.x / 2u);
+			const uint cache_at = k_count + 3u * ((g.y / 2u) * ((k_W + 1u) / 2u) + g.x / 2u);
 			const uint cached = k_half ? LD(indices, cache_at) : 0u;
 			bool hit = (cached & 0x40000000u) != 0u;
 			bool shadowed = (cached & 0x10000000u) != 0u;
 			uint hit_colour = cached & 0x00ffffffu;
 			float illumination = (cached & 0x08000000u) ? asfloat(LD(indices, cache_at + 1u)) : 0.0f;
+			uint tint = (cached & 0x08000000u) ? LD(indices, cache_at + 2u) : 0u;
 			c = rt_colour(polys.Load<poly>((o - 1u) * sizeof(poly)).colour, o - 1u,
 				float2(g.xy) + 0.5f, (cached & 0x80000000u) != 0u, (cached & 0x20000000u) != 0u,
-				false, false, true, (cached & 0x08000000u) != 0u, shadowed, hit, hit_colour, illumination);
+				false, false, true, (cached & 0x08000000u) != 0u, shadowed, hit, hit_colour, illumination, tint);
 		}
 		if (s == 0xffffffffu) {
 			if (o) out_colour = float4(rt_rgb(c), 0.0f);

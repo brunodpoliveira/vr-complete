@@ -107,6 +107,80 @@ uint32_t rival_table(model1 &machine, const gameplay_state &state, uint32_t k)
 	const uint32_t table = CAR_DIRECTORY + 16 + uint32_t(state.car_entry_bytes) * uint32_t(state.car - 1) + CAR_RIVAL_POINTERS;
 	return machine.read32(table) ? table : 0;
 }
+// Night, part 4 (docs/STUDY-NIGHT.md): the lights of the cars at night with the ray tracer on. Each car has a red tail light,
+// and a closed car has a headlight. The lights ride on the car's shadow object (object_effects::lights): the shadow is at
+// the car's place on the road, as the game draws it in each picture (also between two game frames, and in a replay).
+// Its z goes to the front of the car, its y up. VR_CAR_LIGHTS=0 turns them off (a study).
+struct car_light_tuning
+{
+	float head_height = 0.55f, head_drop = 0.06f, head_cone = 0.93f, head_reach = 40, head_strength = 8;
+	float tail_height = 0.5f, tail_reach = 6, tail_strength = 1.5f;
+	std::array<float, 3> head_colour{150, 145, 125}, tail_colour{120, 8, 0};
+	bool on = true;
+};
+const car_light_tuning &car_lights_tuning()
+{
+	static const car_light_tuning tune = [] {
+		car_light_tuning t;
+		const auto read = [](const char *name, float &value) { if (const char *v = getenv(name)) value = float(atof(v)); };
+		read("VR_CAR_HEAD_HEIGHT", t.head_height);
+		read("VR_CAR_HEAD_DROP", t.head_drop);
+		read("VR_CAR_HEAD_CONE", t.head_cone);
+		read("VR_CAR_HEAD_REACH", t.head_reach);
+		read("VR_CAR_HEAD_STRENGTH", t.head_strength);
+		read("VR_CAR_TAIL_HEIGHT", t.tail_height);
+		read("VR_CAR_TAIL_REACH", t.tail_reach);
+		read("VR_CAR_TAIL_STRENGTH", t.tail_strength);
+		if (const char *v = getenv("VR_CAR_LIGHTS")) t.on = atoi(v) != 0;
+		return t;
+	}();
+	return tune;
+}
+// An open car (the arcade F-1, the F-1 70'S, the F-160, the GO KART) has no headlight, as a real one has none.
+bool open_car(model1 &machine, uint32_t entry)
+{
+	if (!entry) return true;
+	char name[17]{};
+	for (uint32_t i = 0; i < 16; i++) name[i] = char(machine.read8(entry + i));
+	return !std::strncmp(name, "F-", 2) || !std::strncmp(name, "GO KART", 7);
+}
+
+// The directory entry of the car in record `owner`, or 0 for the arcade F-1 (as the drawing below takes its models).
+uint32_t car_entry_of(model1 &machine, const gameplay_state &state, uint32_t owner)
+{
+	if (!state.cars || machine.read8(0x40dc8c)) return 0;
+	const int k = car_record_index(owner);
+	if (k < 0) return 0;
+	if (owner == machine.read32(0x501320) || (state.time_trial_race && owner == car_record(1)))
+		return state.car > 0 && state.car <= state.cars ? CAR_DIRECTORY + 16 + uint32_t(state.car_entry_bytes) * uint32_t(state.car - 1) : 0;
+	if (!state.rival_cars && !state.time_trial_race) return 0;
+	const uint32_t rival = rival_table(machine, state, uint32_t(k));
+	return rival ? rival - CAR_RIVAL_POINTERS : 0;
+}
+// The lights of the car in record `owner` on its shadow object, at night with the ray tracer on.
+void add_car_lights(model1 &machine, const gameplay_state &state, uint32_t owner, object_effects &effect)
+{
+	const car_light_tuning &tune = car_lights_tuning();
+	if (!tune.on || !machine.night_sky() || !machine.rt_shadows_enabled() || !machine.rt_reflections_enabled()) return;
+	if (car_record_index(owner) < 0) return;
+	const uint32_t entry = car_entry_of(machine, state, owner);
+	float back = ARCADE_SHADOW_BACK, front = ARCADE_SHADOW_FRONT;
+	if (entry) {
+		const uint32_t table = machine.read32(entry + 40);
+		if (table && machine.read32(table + CAR_SHADOW) == CAR_SHADOW_MAGIC) {
+			back = std::bit_cast<float>(machine.read32(table + CAR_SHADOW + 4));
+			front = std::bit_cast<float>(machine.read32(table + CAR_SHADOW + 8));
+		}
+	}
+	game::world_light tail{{0, tune.tail_height, back - 0.15f}, tune.tail_strength, tune.tail_colour, {0, -0.3f, -1}, 0,
+		tune.tail_reach};
+	effect.lights.push_back(tail);
+	if (open_car(machine, entry)) return;
+	game::world_light head{{0, tune.head_height, front + 0.15f}, tune.head_strength, tune.head_colour,
+		{0, -tune.head_drop, 1}, tune.head_cone, tune.head_reach};
+	effect.lights.push_back(head);
+}
+
 // Issue 4, item 1: for the directory car of `entry`, the shadow object takes the car's outline (see CAR_SHADOW). False when
 // the car has no outline (no wheel table, or a pack from before the outline): then the caller keeps its old rule.
 bool car_shadow(model1 &machine, uint32_t entry, object_effects &effect)
@@ -1569,11 +1643,12 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return value;
 	};
 	// the floodlights of a night race with the ray tracer on (docs/STUDY-NIGHT.md, part 3)
-	callbacks.world_lights = [&machine, flood = std::make_shared<floodlights>()](std::vector<std::array<float, 4>> &out) {
+	callbacks.world_lights = [&machine, flood = std::make_shared<floodlights>()](std::vector<world_light> &out) {
 		flood->near(machine, out);
 	};
 	callbacks.object = [&machine, state, rival_paint](uint32_t owner, uint32_t, uint32_t polygon, uint32_t size, const float *data) {
 		object_effects effect = video_effects(machine, owner, polygon, data);
+		if (polygon == ARCADE_SHADOW) add_car_lights(machine, *state, owner, effect);
 		if (state->player_model_rivals && owner && owner == rival_paint->owner && polygon == rival_paint->polygon) {
 			effect.surface = [&machine, mapping = rival_paint->faces, surface = std::move(effect.surface)](
 				int face, uint32_t flags, const std::array<float, 3> &normal, bool collect, surface_effects &result) {

@@ -302,13 +302,29 @@ std::vector<local_light> local_lights(std::span<const triangle> triangles)
 	return lights;
 }
 
-uint32_t local_light_color(uint32_t color, float intensity)
+uint32_t pack_tint(glm::vec3 tint)
 {
-	const float amount = std::clamp(intensity, 0.0f, 1.0f);
-	uint32_t result = color & 0xff000000u;
-	for (const auto [shift, strength] : {std::pair{16, 100}, std::pair{8, 82}, std::pair{0, 8}})
-		result |= std::min(255u, ((color >> shift) & 255u) + uint32_t(amount * strength + 0.5f)) << shift;
-	return result;
+	uint32_t packed = 0;
+	for (int i = 0; i < 3; i++) packed |= uint32_t(std::min(tint[i], 255.0f) + 0.5f) << (16 - 8 * i);
+	return packed;
+}
+
+uint32_t local_light_color(uint32_t color, light_sample light)
+{
+	if (light.warm > 0) {
+		const float amount = std::clamp(light.warm, 0.0f, 1.0f);
+		uint32_t result = color & 0xff000000u;
+		for (const auto [shift, strength] : {std::pair{16, 100}, std::pair{8, 82}, std::pair{0, 8}})
+			result |= std::min(255u, ((color >> shift) & 255u) + uint32_t(amount * strength + 0.5f)) << shift;
+		color = result;
+	}
+	if (light.tint) {
+		uint32_t result = color & 0xff000000u;
+		for (const int shift : {16, 8, 0})
+			result |= std::min(255u, ((color >> shift) & 255u) + ((light.tint >> shift) & 255u)) << shift;
+		color = result;
+	}
+	return color;
 }
 
 std::optional<hit> bvh::nearest(glm::vec3 origin, glm::vec3 direction, uint32_t ignore_source) const
@@ -444,25 +460,35 @@ std::optional<hit> receiver::reflected(const bvh &scene, float x, float y) const
 	return scene.nearest(origin + normal * bias, direction, m_source);
 }
 
-float receiver::local_illumination(const bvh &scene, std::span<const local_light> lights, float x, float y) const
+light_sample receiver::local_illumination(const bvh &scene, std::span<const local_light> lights, float x, float y) const
 {
 	glm::vec3 origin, normal;
-	if (!surface(x, y, origin, normal)) return 0;
+	if (!surface(x, y, origin, normal)) return {};
 	const float bias = std::max(0.002f, glm::length(origin) * 1e-4f);
 	const glm::vec3 start = origin + normal * bias;
 	float intensity = 0;
+	glm::vec3 tint(0.0f);
 	for (const local_light &light : lights) {
 		if (light.source == m_source) continue;
 		const glm::vec3 delta = light.position - start;
 		const float distance = glm::length(delta);
-		if (!(distance > 1e-4f && distance < 16.0f)) continue;
+		if (!(distance > 1e-4f && distance < light.reach)) continue;
 		const glm::vec3 direction = delta / distance;
 		const float cosine = glm::dot(normal, direction);
-		if (cosine <= 0 || scene.occluded(start, direction, m_source, distance)) continue;
-		const float falloff = 1.0f - distance / 16.0f;
-		intensity += light.intensity * 2.0f * cosine * falloff * falloff;
+		if (cosine <= 0) continue;
+		// A cone: full light on its axis, none at its edge.
+		float spot = 1;
+		if (light.direction != glm::vec3(0.0f)) {
+			spot = std::min((glm::dot(light.direction, -direction) - light.cone) / (1.0f - light.cone), 1.0f);
+			if (!(spot > 0)) continue;
+		}
+		if (scene.occluded(start, direction, m_source, distance)) continue;
+		const float falloff = 1.0f - distance / light.reach;
+		const float amount = light.intensity * 2.0f * cosine * falloff * falloff;
+		if (light.color == glm::vec3(0.0f)) intensity += amount;
+		else tint += std::min(amount * spot, 1.0f) * light.color;
 	}
-	return intensity;
+	return {intensity, pack_tint(tint)};
 }
 
 gpu3d_rt_receiver receiver::gpu_data(uint32_t batch, uint32_t flags, bool local_lighting) const

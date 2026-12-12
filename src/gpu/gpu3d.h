@@ -53,7 +53,17 @@ struct gpu3d_rt_receiver { gpu3d_rt_face faces[2]; uint32_t source, batch, flags
 struct gpu3d_rt_node { float minimum[3], maximum[3]; uint32_t first, count, left, right; };
 enum gpu3d_rt_material : uint32_t { RT_SINGLE_SIDED = 1u << 24, RT_REFLECTION_DECAL = 1u << 25 };
 struct gpu3d_rt_triangle { float a[3], b[3], c[3]; uint32_t source, colour; }; // RGB plus gpu3d_rt_material flags
-struct gpu3d_rt_local_light { float position[3]; uint32_t source; float intensity = 1; };
+// As model1_raytrace::local_light: color all 0 is the warm light, direction all 0 a light in all directions.
+struct gpu3d_rt_local_light
+{
+	float position[3];
+	uint32_t source;
+	float intensity = 1;
+	float color[3] = {0, 0, 0};
+	float direction[3] = {0, 0, 0};
+	float cone = 0;
+	float reach = 16;
+};
 struct gpu3d_rt_batch
 {
 	float light[3];

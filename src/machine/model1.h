@@ -1330,8 +1330,11 @@ private:
 	// The local lights of the ray tracer for the triangles of this batch: the emissive faces and the game's world_lights,
 	// the nearest max_local_lights.
 	std::vector<model1_raytrace::local_light> frame_lights(const view_t *view) const;
+	void add_world_lights(const view_t *view, std::vector<model1_raytrace::local_light> &lights) const;
+	void add_object_lights(const std::vector<game::world_light> &lights);
 	bool m_rt_collect = false;
 	std::vector<model1_raytrace::triangle> m_rt_triangles;
+	std::vector<model1_raytrace::local_light> m_rt_object_lights;   // object_effects::lights of this batch, in the view
 	std::vector<model1_raytrace::bvh> m_rt_scenes;
 	size_t m_rt_scene_index = 0;
 	model1_raytrace::bvh &rt_scene(std::optional<model1_raytrace::bvh> &temporary);
@@ -1389,6 +1392,7 @@ private:
 		size_t first, count;
 		glm::vec3 rt_light{};
 		std::vector<model1_raytrace::triangle> rt_triangles;
+		std::vector<model1_raytrace::local_light> rt_object_lights;
 	};
 	std::vector<rec_batch> m_rec_batches;
 	std::vector<quad_t *> m_rec_quads;   // (in drawing order, where their batches left them: next_batch)

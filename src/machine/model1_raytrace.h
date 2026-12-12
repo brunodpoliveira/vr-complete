@@ -27,10 +27,26 @@ struct triangle
 	uint32_t emissive_group = UINT32_MAX;
 };
 
-struct local_light { glm::vec3 position; uint32_t source; float intensity = 1; };
+// color all 0: the warm light of the lamps. Else the red, green and blue that the light adds at full strength (0 to 255).
+// direction all 0: light in all directions. Else a cone around that direction, with cone the cosine of its half angle.
+// The light ends at the distance reach.
+struct local_light
+{
+	glm::vec3 position;
+	uint32_t source;
+	float intensity = 1;
+	glm::vec3 color{0.0f};
+	glm::vec3 direction{0.0f};
+	float cone = 0;
+	float reach = 16;
+};
 constexpr size_t max_local_lights = 64;
 std::vector<local_light> local_lights(std::span<const triangle> triangles);
-uint32_t local_light_color(uint32_t color, float intensity);
+// The local light on one pixel. warm: the sum of the warm lights (local_light_color adds at most 100, 82 and 8 for it).
+// tint: what the coloured lights add, 0xRRGGBB (each light gives at most its colour).
+struct light_sample { float warm = 0; uint32_t tint = 0; };
+uint32_t pack_tint(glm::vec3 tint);
+uint32_t local_light_color(uint32_t color, light_sample light);
 
 struct hit
 {
@@ -63,7 +79,7 @@ private:
 
 using half_reflection_cache = sample_cache<std::optional<hit>>;
 using half_shadow_cache = sample_cache<bool>;
-using half_light_cache = sample_cache<float>;
+using half_light_cache = sample_cache<light_sample>;
 
 struct ray_direction
 {
@@ -117,7 +133,7 @@ public:
 		glm::vec3 light, uint32_t source, glm::vec3 reflection_normal = {});
 	bool shadowed(const bvh &scene, float x, float y) const;
 	std::optional<hit> reflected(const bvh &scene, float x, float y) const;
-	float local_illumination(const bvh &scene, std::span<const local_light> lights, float x, float y) const;
+	light_sample local_illumination(const bvh &scene, std::span<const local_light> lights, float x, float y) const;
 	gpu3d_rt_receiver gpu_data(uint32_t batch, uint32_t flags = 1, bool local_lighting = false) const;
 
 private:
