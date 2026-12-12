@@ -786,6 +786,10 @@ private:
 	bool m_blend_cut = false, m_replay_older = false;   // smooth motion at a cut: the older list shown
 	// The blended still world's camera turn (column-major), for replay cameras.
 	std::optional<std::array<float, 9>> m_replay_world_turn;
+	std::optional<std::array<float, 12>> m_world_camera_blend;   // the camera of the still world in a blended picture
+	// The camera that the still world is drawn with in this picture: the blend of two lists' cameras, or the list's own.
+	// False when the list has no camera.
+	bool world_camera_now(std::array<float, 12> &camera) const;
 	int m_cut_frame = -1;                              // the newest cut (its list's frame)
 	bool m_sky_settling_now = false;                   // this picture is just after a cut, the sky still moving into place
 	void init_skies();
@@ -1024,6 +1028,8 @@ private:
 	std::map<uint32_t, std::vector<game::render_object>> m_list_extra[2];
 	std::array<float, 12> m_list_camera[2]{};
 	bool m_list_has_camera[2] = { false, false };
+	std::array<float, 12> m_list_world_camera[2]{};   // the camera when the list drew the still world (frame_lights)
+	bool m_list_has_world_camera[2] = { false, false };
 	int m_picture_buffer = 0;                        // the display list picture_list() last chose
 	void list_written(int buffer, uint32_t word);
 	const uint16_t *picture_list();                  // the display list to show (see model1_video.cpp)
@@ -1321,6 +1327,9 @@ private:
 	bool m_rt_reflections_half = false;
 	bool m_rt_shadows_half = false;
 	glm::vec3 rt_light(view_t *view) const;
+	// The local lights of the ray tracer for the triangles of this batch: the emissive faces and the game's world_lights,
+	// the nearest max_local_lights.
+	std::vector<model1_raytrace::local_light> frame_lights(const view_t *view) const;
 	bool m_rt_collect = false;
 	std::vector<model1_raytrace::triangle> m_rt_triangles;
 	std::vector<model1_raytrace::bvh> m_rt_scenes;

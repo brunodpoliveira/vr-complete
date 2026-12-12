@@ -244,6 +244,10 @@ struct gameplay_callbacks
 	std::function<std::vector<render_object>(uint32_t, uint32_t)> object_parts;
 	// Owner is the recorded RAM record, 1 for the static world, or 0 when unknown.
 	std::function<object_effects(uint32_t, uint32_t, uint32_t, uint32_t, const float *)> object;
+	// Lights of the game that have no model (VR: the floodlights of a night race, docs/STUDY-NIGHT.md part 3), for the
+	// ray tracer's local lights: each x, y, z in world space and a strength. The program turns them into the view with
+	// the world's camera.
+	std::function<void(std::vector<std::array<float, 4>> &)> world_lights;
 	// Diagnostic outlines instead of filled polygons; nullopt omits an object.
 	std::function<std::optional<uint32_t>(uint32_t, uint32_t)> wireframe;
 	std::function<std::optional<uint16_t>(uint32_t)> backdrop_tile;
