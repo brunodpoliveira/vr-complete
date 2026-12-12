@@ -209,6 +209,7 @@ bool model1::load_simulation_state(const simulation_state &saved, bool include_l
 	std::copy(saved.colour_xlat.begin(), saved.colour_xlat.end(), m_color_xlat_ram.begin());
 	if (!m_tiles.restore_memory(saved.tile_memory)) return false;
 	std::copy(saved.pens.begin(), saved.pens.end(), std::begin(m_pens));
+	regrade_pens();                                   // saved with another colour grade, or none
 	std::copy(saved.dpram.begin(), saved.dpram.end(), std::begin(m_dpram));
 	std::copy(saved.inputs.begin(), saved.inputs.end(), std::begin(m_inputs));
 	std::copy(saved.frame_inputs.begin(), saved.frame_inputs.end(), m_frame_inputs.begin());

@@ -71,6 +71,16 @@ bool championship::rain(int number) const
 	return x % 100 < 35;
 }
 
+int championship::time_of_day(int number) const
+{
+	if (!daytime) return 0;
+	uint32_t x = uint32_t(daytime) * 2654435761u + 40503u + uint32_t(number) * 3266489917u;
+	x ^= x >> 16;
+	x *= 2246822519u;
+	x ^= x >> 13;
+	return int(x % 5);
+}
+
 std::vector<std::pair<int, int>> championship::standings() const
 {
 	std::vector<std::pair<int, int>> out;
@@ -102,7 +112,8 @@ std::string championship::text() const
 	for (int k = 0; k < drivers; k++) out << (k ? "," : "") << last_places[size_t(k)];
 	out << '|';
 	for (size_t k = 0; k < player_places.size(); k++) out << (k ? "," : "") << player_places[k];
-	if (weather) out << '|' << weather;   // (a sixth part: a cup of an older version has five, and dry races)
+	if (weather || daytime) out << '|' << weather;   // (a sixth part: a cup of an older version has five, and dry races)
+	if (daytime) out << '|' << daytime;              // (a seventh part: the time-of-day seed, 0 in the sixth for dry races)
 	return out.str();
 }
 
@@ -142,7 +153,7 @@ championship championship::from_text(const std::string &text)
 		return out;
 	};
 	championship c;
-	if ((parts.size() != 5 && parts.size() != 6) || parts[0].empty()) return c;
+	if (parts.size() < 5 || parts.size() > 7 || parts[0].empty()) return c;
 	const auto race = numbers(parts[1]), points = numbers(parts[2]), last = numbers(parts[3]), places = numbers(parts[4]);
 	const int count = int(points.size());
 	if (race.size() != 1 || race[0] < 0 || count < ARCADE_CARS || count > DRIVERS || int(last.size()) != count || int(places.size()) != race[0])
@@ -151,10 +162,15 @@ championship championship::from_text(const std::string &text)
 		if (std::find(list->begin(), list->end(), -1) != list->end()) return c;
 	for (int value : last) if (value >= count) return c;
 	for (int value : places) if (value < 0 || value > count) return c;   // (0: did not finish)
-	if (parts.size() == 6) {
+	if (parts.size() >= 6) {
 		const auto seed = numbers(parts[5]);
-		if (seed.size() != 1 || seed[0] < 1) return c;
+		if (seed.size() != 1 || seed[0] < (parts.size() == 7 ? 0 : 1)) return c;
 		c.weather = unsigned(seed[0]);
+	}
+	if (parts.size() == 7) {
+		const auto seed = numbers(parts[6]);
+		if (seed.size() != 1 || seed[0] < 1) return c;
+		c.daytime = unsigned(seed[0]);
 	}
 	c.cup = parts[0];
 	c.drivers = count;

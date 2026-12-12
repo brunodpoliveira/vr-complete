@@ -11,6 +11,7 @@
 #include "opponent.h"
 #include "relody.h"
 #include "romset.h"
+#include "time_of_day.h"
 #include <random>
 #include "replay.h"
 #include "../../machine/linked_pair.h"
@@ -317,6 +318,8 @@ public:
 			course_direction = it->second == "normal" ? 0 : it->second == "reverse" ? 1 : -1;
 		if (const auto it = settings.find("course_weather"); it != settings.end())
 			course_weather = it->second == "dry" ? 0 : it->second == "rain" ? 1 : -1;
+		if (const auto it = settings.find("time_of_day"); it != settings.end()) course_time = std::max(0, time_of_day_from(it->second));
+		if (const auto it = settings.find("cup_time_of_day"); it != settings.end()) cup_random_time = it->second == "random";
 		if (const auto it = settings.find("course_autostart"); it != settings.end()) autostart_pending = it->second == "1";
 		if (const auto it = settings.find("car"); it != settings.end()) car_name = it->second;
 		if (const auto it = settings.find("other_cars"); it != settings.end()) rival_cars = it->second == "mixed" ? 1 : it->second == "yours" ? 2 : 0;
@@ -431,6 +434,12 @@ public:
 		fprintf(f, "course = %s\n", course_name.empty() ? "ask" : course_name.c_str());
 		fprintf(f, "course_direction = %s\n", course_direction == 0 ? "normal" : course_direction == 1 ? "reverse" : "ask");
 		fprintf(f, "course_weather = %s\n", course_weather == 0 ? "dry" : course_weather == 1 ? "rain" : "ask");
+		if (course_time) {
+			std::string name = time_of_day_name(course_time);
+			for (char &c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+			fprintf(f, "time_of_day = %s\n", name.c_str());
+		}
+		if (cup_random_time) fprintf(f, "cup_time_of_day = random\n");
 		if (autostart) fprintf(f, "course_autostart = 1\n");
 		if (!car_name.empty()) fprintf(f, "car = %s\n", car_name.c_str());
 		if (rival_cars) fprintf(f, "other_cars = %s\n", rival_cars == 1 ? "mixed" : "yours");
@@ -461,6 +470,7 @@ public:
 	void start(host_context &context) override
 	{
 		ctx = &context;
+		apply_time_of_day();
 		default_blue_pending = context.link_player == 2 &&
 			machine_setting_value(context.machine, machine_setting::car_color) < 0;
 		if (!enable_standalone_car_color(context.machine)) {
@@ -728,6 +738,15 @@ private:
 				[this](int d) {
 					course_weather = ((course_weather + 1 + d) % 3 + 3) % 3 - 1;
 					apply_course_choice();
+					ctx->settings_changed();
+				} });
+			items.push_back({ "Time of day",
+				"The light of your next race: Day (the game's own colours), Dawn, Morning, Afternoon or Twilight. It changes the "
+				"colours of the sky and the 3D, not the HUD, and not the race. A cup race takes the time of the cup.",
+				[this] { return std::string(time_of_day_name(course_time)); },
+				[this](int d) {
+					course_time = ((course_time + d) % TIMES_OF_DAY + TIMES_OF_DAY) % TIMES_OF_DAY;
+					apply_time_of_day();
 					ctx->settings_changed();
 				} });
 			// The championship (docs/ROADMAP.md, M8), in each course set (modes_open).
@@ -1168,6 +1187,7 @@ private:
 	std::vector<std::string> courses;      // this set's courses (empty: the arcade's own set)
 	std::string course_name;
 	int course_direction = -1, course_weather = -1;
+	int course_time = DAY;                 // the Time of day row (time_of_day.h)
 	std::vector<std::string> cars;   // the pack's cars for the player (pack_cars); the menu's Car row
 	std::string car_name;            // the chosen one's name; empty: the arcade car
 	int car_index() const
@@ -1297,6 +1317,17 @@ private:
 			if (cup_at != courses.end()) choice = { int(cup_at - courses.begin()), 0, cup_state.rain(cup_state.race) ? 1 : 0 };
 		}
 		chooser.set(choice, int(courses.size()));
+		apply_time_of_day();
+	}
+	// The time of day of the next race (time_of_day.h): the cup's for a cup race, else the Time of day row.
+	// VR_TIME_OF_DAY=dawn (and so on) sets it for a test.
+	void apply_time_of_day()
+	{
+		if (!ctx) return;
+		int t = course_time;
+		if (cup_race_next()) t = cup_state.time_of_day(cup_state.race);
+		if (const char *e = std::getenv("VR_TIME_OF_DAY"); e && time_of_day_from(e) >= 0) t = time_of_day_from(e);
+		ctx->machine.set_colour_grade(time_of_day_grade(t));
 	}
 
 	// The championship (docs/ROADMAP.md, M8; championship.h has the rules).
@@ -1305,6 +1336,7 @@ private:
 	int cup_choice = 0;                    // the cup that the page offers
 	bool cup_start_pending = false;        // the menu's "Start": when the menu closes, the next race starts
 	bool cup_random_weather = true;        // the cup page's Weather row, for the next cup that starts
+	bool cup_random_time = false;          // the cup page's Time of day row: Random, or each race at Day
 	std::optional<cup> running_cup() const
 	{
 		if (!cup_state.running()) return std::nullopt;
@@ -1697,11 +1729,20 @@ private:
 					cup_random_weather = !cup_random_weather;
 					again(2);
 				} });
+			page.items.push_back({ "Time of day", "Random: the cup decides the time of day of each race at its start (Day, Dawn, "
+				"Morning, Afternoon or Twilight). Day: each race in the game's own colours.",
+				[this] { return std::string(cup_random_time ? "Random" : "Day"); },
+				[this, again](int) {
+					cup_random_time = !cup_random_time;
+					ctx->settings_changed();
+					again(3);
+				} });
 			page.items.push_back({ "Start the championship", "The first race starts when this menu closes, and each next race starts by itself. "
 				"Your car is the one of the Car row, and it stays the same to the end of the cup.", {}, {},
 				[this, list] {
 					const unsigned seed = cup_random_weather ? unsigned(std::random_device{}() % 1000000000u) + 1u : 0u;
-					cup_state.start(list[size_t(cup_choice)].name, seed, has_room_for_cars(ctx->machine) ? car_count : ARCADE_CARS);
+					const unsigned daytime = cup_random_time ? unsigned(std::random_device{}() % 1000000000u) + 1u : 0u;
+					cup_state.start(list[size_t(cup_choice)].name, seed, has_room_for_cars(ctx->machine) ? car_count : ARCADE_CARS, daytime);
 					cup_start_pending = true;
 					apply_course_choice();
 					ctx->settings_changed();

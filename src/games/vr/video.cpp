@@ -194,6 +194,8 @@ const video_traits VIDEO{ .smooth_frames = true,
 	.skies = { { "beginner", 0x1118029 }, { "advanced", 0x121dd6e }, { "expert", 0x1315e98 } },
 	.sky_replay_only = true,
 	.sky_tile_map = 2, .sky_first_row = 6,
+	// The backdrop colours of each course go to palette RAM 900C00, up to 512 of them (rain.py, SKY_DST).
+	.grade_pen_first = 0x600, .grade_pen_count = 0x200,
 	// FFE3C6/FFE444 average these whole-pixel scrolls on even video frames; odd frames
 	// use the current pair directly. Keep the half-pixels lost by the tile-register writes.
 	.sky_scroll = sky_camera{ 0x501408, 0x50140a, 0x501418, 0x50141a, 0x500501, sky_camera::format::tile_pair, 0x501420 },

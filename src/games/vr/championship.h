@@ -47,13 +47,15 @@ struct championship
 	std::array<int, DRIVERS> points{};     // by driver
 	std::vector<int> player_places;        // the player's place (from 1) in each race done; 0: did not finish
 	unsigned weather = 0;                  // 0: each race on a dry road. Other: the seed of the weather of each race
+	unsigned daytime = 0;                  // 0: each race at Day. Other: the seed of the time of day of each race (time_of_day.h)
 
 	bool running() const { return !cup.empty(); }
-	void start(const std::string &name, unsigned weather_seed = 0, int driver_count = ARCADE_CARS)
+	void start(const std::string &name, unsigned weather_seed = 0, int driver_count = ARCADE_CARS, unsigned daytime_seed = 0)
 	{
 		*this = championship{};
 		cup = name;
 		weather = weather_seed;
+		daytime = daytime_seed;
 		drivers = driver_count >= ARCADE_CARS && driver_count <= DRIVERS ? driver_count : ARCADE_CARS;
 	}
 	void stop() { *this = championship{}; }
@@ -63,6 +65,9 @@ struct championship
 	// The weather of race `number` (from 0): rain in about one race of three when the cup has a weather seed. The seed
 	// makes the weather of each race the same after the program starts again.
 	bool rain(int number) const;
+	// The time of day of race `number` (time_of_day.h: 0 Day to 4 Twilight): each of the five equally often when the cup
+	// has a time-of-day seed, else Day.
+	int time_of_day(int number) const;
 	// The drivers by their points, the most first; with equal points, the driver with the better last race is first.
 	std::vector<std::pair<int, int>> standings() const;   // (driver, points)
 	int player_rank() const;                              // from 1

@@ -389,6 +389,9 @@ struct video_traits
 	std::vector<sky_record> skies;    // empty: no hi-res skies
 	bool sky_replay_only = false;
 	int sky_tile_map = 0, sky_first_row = 0;   // where the game streams the panoramas
+	// The pens of the backdrop (the sky and the far scenery of the tile layers) that a colour grade changes (a time of day,
+	// the saturation: model1::set_colour_grade). The other pens (the HUD) keep their colours. 0: the grade changes no pen.
+	int grade_pen_first = 0, grade_pen_count = 0;
 	std::optional<sky_camera> sky_scroll;      // none: the sky's scroll as the tile chip has it
 	std::vector<unset_texture_pen> unset_texture_pens;
 	std::optional<draw_records> records;   // none: the parts matched from the lists alone

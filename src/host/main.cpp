@@ -216,10 +216,11 @@ struct display_menu_actions
 	std::string picture_shape_help;
 	std::function<std::string()> render_scale, antialiasing, renderer, graphics_driver;
 	std::function<std::string()> picture_shape, frame_rate, fullscreen, background_filter, screen_filter;
-	std::function<std::string()> crt_colours, brightness, gamma, show_fps, free_camera;
+	std::function<std::string()> crt_colours, brightness, gamma, saturation, show_fps, free_camera;
 	std::function<void(int)> change_render_scale, change_antialiasing, change_renderer, change_graphics_driver;
 	std::function<void(int)> change_picture_shape, change_frame_rate, change_fullscreen;
-	std::function<void(int)> change_background_filter, change_screen_filter, change_crt_colours, change_brightness, change_gamma;
+	std::function<void(int)> change_background_filter, change_screen_filter, change_crt_colours, change_brightness, change_gamma,
+		change_saturation;
 	std::function<void(int)> change_show_fps, change_free_camera;
 	bool has_graphics_driver = false, has_background_filter = false;
 	bool has_show_fps = true, has_free_camera = true;
@@ -237,7 +238,7 @@ static menu_page make_display_root(menu_page picture, menu_page quality, menu_pa
 		std::move(picture_summary), {}, [push_page, picture] { push_page(picture); }});
 	root.items.push_back({"Quality", "Render scale, antialiasing, renderer, LOD, draw distance, ray tracing and background filtering.",
 		std::move(quality_summary), {}, [push_page, quality] { push_page(quality); }});
-	root.items.push_back({"Screen filter and colours", "Screen filter, CRT colours, brightness and gamma.",
+	root.items.push_back({"Screen filter and colours", "Screen filter, CRT colours, brightness, gamma and saturation.",
 		std::move(screen_summary), {}, [push_page, screen] { push_page(screen); }});
 	root.items.push_back(back_item());
 	return root;
@@ -314,6 +315,11 @@ static menu_page make_display_menu(display_menu_actions actions)
 		"The middle tones; 100% is the game's own.",
 		[shared] { return shared->gamma(); },
 		[shared](int d) { shared->change_gamma(d); }});
+	screen.items.push_back({"Saturation",
+		"The strength of the colours of the race: the 3D and the backdrop. 100% is the game's own, 0% is grey. The HUD keeps "
+		"its colours.",
+		[shared] { return shared->saturation(); },
+		[shared](int d) { shared->change_saturation(d); }});
 	screen.items.push_back(shared->back_item());
 
 	return make_display_root(std::move(picture), std::move(quality), std::move(screen),
@@ -324,7 +330,7 @@ static menu_page make_display_menu(display_menu_actions actions)
 			std::string summary = shared->screen_filter();
 			const std::string colours = shared->crt_colours();
 			if (colours != "Off") summary += ", " + colours;
-			if (shared->brightness() != "100%" || shared->gamma() != "100%") summary += ", tuned";
+			if (shared->brightness() != "100%" || shared->gamma() != "100%" || shared->saturation() != "100%") summary += ", tuned";
 			return summary;
 		}, shared->has_free_camera ? "Picture shape, frame rate, fullscreen and free camera." :
 			"Picture shape, frame rate and fullscreen.");
@@ -749,6 +755,7 @@ bool write_marker(const std::string &path, const char *text)
 struct settings
 {
 	int scale = 2, aspect = 0, volume = 100, music = 100, effects = 100, aa = 1, filter = 0;
+	int saturation = 100;                                 // the colour grade's saturation (%), 0 to 200 (model1::set_saturation)
 	int crt_colours = 0, brightness = 100, gamma = 100;   // the picture's colours: an arcade monitor's (crt::PRESETS), the player's brightness and gamma (%)
 	int renderer3d = 2;     // the 3D's renderer: 0 the CPU, 1 the GPU, 2 Auto (whichever is quicker here)
 	int graphics = 0;   // Windows GPU driver, from the next start: Auto or Direct3D 12
@@ -788,6 +795,7 @@ struct settings
 		num("crt_colours", crt_colours, 0, crt::N_PRESETS - 1);
 		num("brightness", brightness, crt::BRIGHT_MIN, crt::BRIGHT_MAX);
 		num("gamma", gamma, crt::GAMMA_MIN, crt::GAMMA_MAX);
+		num("saturation", saturation, 0, 200);
 		flag("fullscreen", fullscreen);
 		flag("frame_timings", timings);
 		flag("arcade_mode", arcade);
@@ -848,6 +856,7 @@ struct settings
 		if (graphics) fprintf(f, "graphics = %d\n", graphics);
 		game.save_settings(f);
 		fprintf(f, "crt_colours = %d\nbrightness = %d\ngamma = %d\n", crt_colours, brightness, gamma);
+		if (saturation != 100) fprintf(f, "saturation = %d\n", saturation);
 		if (!auto_3d.empty()) fprintf(f, "auto_3d = %s\nauto_3d_build = %s\n", auto_3d.c_str(), BUILD);
 		if (!roms_folder.empty()) fprintf(f, "roms_folder = %s\n", roms_folder.c_str());
 		if (!course_pack.empty()) fprintf(f, "course_pack = %s\n", course_pack.c_str());
@@ -2000,7 +2009,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			c.config.scale = shared.scale; c.config.aspect = shared.aspect; c.config.fps = shared.fps;
 			c.config.aa = shared.aa; c.config.smooth_bg = shared.smooth_bg; c.config.filter = shared.filter;
 			c.config.crt_colours = shared.crt_colours;
-			c.config.brightness = shared.brightness; c.config.gamma = shared.gamma;
+			c.config.brightness = shared.brightness; c.config.gamma = shared.gamma; c.config.saturation = shared.saturation;
 			c.config.renderer3d = shared.renderer3d;
 			c.config.graphics = shared.graphics;
 			c.config.arcade = shared.arcade;
@@ -2022,6 +2031,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		c.machine.set_edge_aa(c.config.aa == 0);
 		c.machine.set_smooth(c.config.fps != 30);
 		c.machine.set_sky_filter(c.config.smooth_bg);
+		c.machine.set_saturation(c.config.saturation);
 		c.machine.set_aspect(c.config.aspect ? ASPECTS[c.config.aspect] : 4.0f / 3);
 		c.machine.enable_sound();
 		c.machine.set_volumes(p == 0 ? c.config.music / 100.0f : 0.0f, p == monitor_slot ? 0.0f : c.config.effects / 100.0f);
@@ -3129,6 +3139,16 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			for (int p = 0; p < instance_count(); p++) {
 				if (!cabinets[p]) continue;
 				cabinets[p]->config.brightness = value;
+				cabinets[p]->settings_dirty = true;
+			}
+		};
+		actions.saturation = [&] { return std::to_string(cabinets[0]->config.saturation) + "%"; };
+		actions.change_saturation = [&](int direction) {
+			const int value = std::clamp(cabinets[0]->config.saturation + 5 * direction, 0, 200);
+			for (int p = 0; p < instance_count(); p++) {
+				if (!cabinets[p]) continue;
+				cabinets[p]->config.saturation = value;
+				cabinets[p]->machine.set_saturation(value);
 				cabinets[p]->settings_dirty = true;
 			}
 		};
@@ -6924,6 +6944,7 @@ int main(int argc, char **argv)
 	m.set_edge_aa(cfg.aa == 0);                           // or Low: the edges smoothed
 	m.set_smooth(cfg.fps != 30);
 	m.set_sky_filter(cfg.smooth_bg);
+	m.set_saturation(cfg.saturation);
 	m.set_aspect(ASPECTS[aspect_i] > 0 ? ASPECTS[aspect_i] : 16.0f / 9.0f);
 	// the real I/O board's 93C46 and the stand-in's image are laid out differently
 	const std::string nv_path = save_dir + "/nvram.sav",
@@ -8044,6 +8065,13 @@ int main(int argc, char **argv)
 			return std::to_string(cfg.gamma) + "%" + (crt_on && crt_paint.failed() ? " (not with this renderer)" : "");
 		};
 		actions.change_gamma = [&](int d) { cfg.gamma = std::clamp(cfg.gamma + 5 * d, crt::GAMMA_MIN, crt::GAMMA_MAX); cfg_dirty = true; };
+		actions.saturation = [&] { return std::to_string(cfg.saturation) + "%"; };
+		actions.change_saturation = [&](int d) {
+			cfg.saturation = std::clamp(cfg.saturation + 5 * d, 0, 200);
+			cfg_dirty = true;
+			m.set_saturation(cfg.saturation);
+			redraw_if_stopped();
+		};
 		actions.show_fps = [&] { return on_off(cfg.show_fps); };
 		actions.change_show_fps = [&](int) {
 			cfg.show_fps = !cfg.show_fps;

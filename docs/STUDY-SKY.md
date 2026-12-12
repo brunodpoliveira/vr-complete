@@ -104,3 +104,37 @@ The order of the work after these answers: part 2 with the saturation in it, the
 - **A grade for each course by the builder.** The builder writes a sky palette for each course and each time, as the rain writes its grey. This gives the most control for each course. It needs new game code, bank room for each time (up to 1 KB for each course and each time), new pack versions and a unified build of 55 minutes. Estimate: 1 to 2 weeks. Not recommended before the program-only grade shows its limits.
 - **New sky pictures for each time.** Painted or made skies for 15 courses and 4 times: 60 pictures. The art cost is high, and the art must match each course. Not recommended.
 - **A moved sun.** See section 4.4.
+
+## 7. The first version of part 2 (2026-12-11)
+
+His word: "start the time of day". The work is on the branch `vr-time-of-day`.
+
+### 7.1 What the program does
+
+| Item | Where | What it does |
+| --- | --- | --- |
+| The grade | `model1::set_colour_grade`, `model1::set_saturation` (`src/machine/model1.h`), `rebuild_grade` (`model1_sky.cpp`) | One 3 by 3 matrix on the 8-bit channels, with no offset: the saturation matrix (Rec. 709 luma) times the grade of the time. The program keeps it as 9 tables of 256 values. With no grade and 100 % saturation, nothing is graded. |
+| The backdrop pens | `palette_t::set_pen_color` (`model1.h`), `game_spec::grade_pen_first` and `grade_pen_count` (`src/games/game.h`) | The pens of the VR backdrop block (0x600 to 0x7FF, palette RAM 0x900C00) and the palette block of each pack backdrop (`add_sky`) get the grade. Palette RAM keeps the game's values. A new grade writes the marked pens again from palette RAM (`regrade_pens`), and so does a load of a saved state. |
+| The 3D | `push_object` (`model1_video.cpp`) | Each colour of a world object gets the grade after the colour table. The objects of the 3D HUD (the position gauge, the course map) and the foreground objects keep their colours. |
+| The hi-res sky | `tint_sky`, `prepare_sky`, `grade_sky_rows` (`model1_sky.cpp`) | `tint_sky` fits the picture to the graded pens, so the picture takes the flat grade. Then each row gets a tint that grows from none at the top row to `horizon` at the bottom row. A new grade makes a new fit (the grade count is a part of the palette key). |
+| The times | `src/games/vr/time_of_day.h` | Day, Dawn, Morning, Afternoon and Twilight, with the matrix and the horizon tint of each. |
+| The menu | `src/games/vr/host.cpp`, `src/host/main.cpp` | **Game > Time of day** (settings key `time_of_day`). The cup page row **Time of day**: Random or Day (key `cup_time_of_day = random`). **Display > Screen filter and colours > Saturation**, 0 to 200 % in steps of 5 (key `saturation`). Linked cabinets copy the saturation. |
+| The cup | `src/games/vr/championship.cpp` | A cup with Random keeps a seed (the 7th part of its save line). Each race gets its time from the seed and the race number. A cup without the seed races at Day. |
+
+### 7.2 His choice
+
+The sheet of 2026-12-11 (`/home/pc/MEGA/code/vr/tod-sheets/time-of-day-sheet1.png`, made with `/home/pc/vr-sets/tools/tod-sheet.sh`) showed Bay Bridge, Surfers Road and Beltway at Day and at the 4 times, at strength 0.6 and 1.0. His answer: "Use 1.0 for all". The values of `time_of_day.h` are thus the values at strength 1.0. `VR_TIME_STRENGTH` stays for the picture tests only.
+
+### 7.3 Tests
+
+- `vr_championship_test`: a cup with no seed races at Day, a cup with a seed gives each of the 5 times more than 15 times in 200 races, and the save line keeps the seed with and without weather.
+- Strict lockstep with the time of day and the saturation: Beltway with Twilight at 60 %, Bay Bridge with Dawn at 140 %, Surfers Road with Afternoon. The race is the same as the interpreter, with 0 interpreter calls.
+- The car hashes of all the races of the unified pack, with the drawing on: Day against Twilight at 60 %. Script: `/home/pc/vr-sets/tools/tod-tests.sh`.
+
+### 7.4 Limits
+
+- At 1x in the 4:3 shape the sky shows the tiles of the game. They take the flat grade, with no horizon tint.
+- A strong blue sky, as on Bay Bridge, changes less than a pale sky.
+- The direct polygon path of `model1_video.cpp` gets no grade.
+- One light for each race. A light that changes in the race is a stretch goal (section 5.1).
+- Night is not in this version. It gets its own study.

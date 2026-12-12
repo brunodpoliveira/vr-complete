@@ -121,7 +121,10 @@ bool model1::add_sky(const std::string &name, std::vector<uint16_t> entries, int
 	a.original = false;
 	a.identity = false;
 	a.ref_line = ref_line;
+	// (the pens of its palette block take the colour grade too: a pack backdrop's block need not be the course's first)
+	for (size_t k = 0; k < ref.size(); k++) m_grade_sky_pens[size_t(ref_line * 16 + int(k)) & 0x1fff] = true;
 	a.ref = std::move(ref);
+	if (m_grade_on) regrade_pens();
 	// (the art is kept by pointer: none is held yet before the first frame, and none may stay after the vector grows)
 	if (m_sky_job.valid()) m_sky_job.wait();
 	m_sky_now = m_sky_last = nullptr;
@@ -138,7 +141,7 @@ bool model1::add_sky(const std::string &name, std::vector<uint16_t> entries, int
 // The rain's grey of a sky is such a change (extended/vrtools/arcade/weather/rain.py, grey_sky).
 bool model1::tint_sky(sky_art &a)
 {
-	uint64_t sig = 1469598103934665603ull;
+	uint64_t sig = 1469598103934665603ull ^ m_grade_gen;   // (a new colour grade builds the picture again)
 	for (int line : a.lines)
 		for (int i = 0; i < 16; i++) sig = (sig ^ m_pens[(line * 16 + i) & 0x1fff]) * 1099511628211ull;
 	if (sig == a.pen_sig && !a.px.empty()) return true;
@@ -203,6 +206,7 @@ bool model1::tint_sky(sky_art &a)
 			a.px[i] = o;
 		}
 	}
+	grade_sky_rows(a);
 	a.pen_sig = sig;
 	if (m_sky_scaled_for == &a) m_sky_scaled_for = nullptr;
 	return true;
@@ -231,7 +235,7 @@ bool model1::load_sky(const std::string &name, std::vector<uint32_t> px, int w, 
 bool model1::prepare_sky(sky_art &a)
 {
 	if (!a.original) return a.ref.empty() || tint_sky(a);
-	uint64_t sig = 1469598103934665603ull;
+	uint64_t sig = 1469598103934665603ull ^ m_grade_gen;   // (a new colour grade builds the picture again)
 	for (int line : a.lines)
 		for (int i = 0; i < 16; i++) sig = (sig ^ m_pens[(line * 16 + i) & 0x1fff]) * 1099511628211ull;
 	for (uint32_t code : a.codes)                    // the tiles' pictures (a stage loads them over frames)
@@ -245,6 +249,7 @@ bool model1::prepare_sky(sky_art &a)
 	a.h = a.rows * 8;
 	a.px.assign(size_t(a.w) * a.h, 0);
 	m_tiles.render_entries(a.entries.data(), 256, a.rows, a.px.data());
+	grade_sky_rows(a);
 	a.pen_sig = sig;
 	if (m_sky_scaled_for == &a) m_sky_scaled_for = nullptr;
 	m_work.sky_build++;
@@ -691,4 +696,58 @@ void model1::draw_screen_sides(bitmap_rgb32 &bitmap)
 			}
 		}
 	});
+}
+
+// The colour grade (model1.h, set_colour_grade; docs/STUDY-SKY.md, part 2). The matrix is the saturation times the game's
+// grade. The saturation keeps the Rec. 709 luma of a colour: S = L + s (I - L).
+void model1::rebuild_grade()
+{
+	const float s = float(m_saturation) / 100.0f;
+	static constexpr float W[3] = { 0.2126f, 0.7152f, 0.0722f };
+	float S[9];
+	for (int r = 0; r < 3; r++)
+		for (int c = 0; c < 3; c++) S[r * 3 + c] = W[c] * (1.0f - s) + (r == c ? s : 0.0f);
+	float M[9];
+	for (int r = 0; r < 3; r++)
+		for (int c = 0; c < 3; c++) {
+			M[r * 3 + c] = 0;
+			for (int k = 0; k < 3; k++) M[r * 3 + c] += S[r * 3 + k] * m_grade.m[k * 3 + c];
+		}
+	bool identity = true;
+	for (int k = 0; k < 9; k++) identity &= std::fabs(M[k] - (k % 4 == 0 ? 1.0f : 0.0f)) < 1e-4f;
+	m_grade_horizon = m_grade.horizon;
+	for (float h : m_grade_horizon) identity &= std::fabs(h - 1.0f) < 1e-4f;
+	m_grade_on = !identity;
+	for (int k = 0; k < 9; k++)
+		for (int v = 0; v < 256; v++) m_grade_t[k][v] = int32_t(std::lround(M[k] * float(v) * 256.0f));
+	++m_grade_gen;
+	regrade_pens();
+	m_sky_scaled_for = nullptr;
+}
+
+void model1::regrade_pens()
+{
+	for (int at = 0; at < 0x2000; at++)
+		if (m_grade_sky_pens[size_t(at)] || (m_video && unsigned(at - m_video->grade_pen_first) < unsigned(m_video->grade_pen_count)))
+			model1_paletteram_w(offs_t(at), m_paletteram16[at], 0xffff);
+}
+
+void model1::grade_sky_rows(sky_art &a) const
+{
+	if (!m_grade_on || a.h <= 1 || a.px.size() < size_t(a.w) * a.h) return;
+	const auto &h = m_grade_horizon;
+	if (h[0] == 1.0f && h[1] == 1.0f && h[2] == 1.0f) return;
+	for (int y = 0; y < a.h; y++) {
+		const float t = float(y) / float(a.h - 1), w = t * t;   // 0 at the top row (it meets the flat sky colour), 1 at the bottom
+		int f[3];
+		for (int c = 0; c < 3; c++) f[c] = int(std::lround((1.0f + (h[c] - 1.0f) * w) * 256.0f));
+		uint32_t *row = a.px.data() + size_t(y) * a.w;
+		for (int x = 0; x < a.w; x++) {
+			const uint32_t p = row[x];
+			uint32_t o = p & 0xff000000u;
+			for (int c = 0; c < 3; c++)
+				o |= uint32_t(std::min(255, int((p >> (16 - 8 * c) & 0xff) * f[c] >> 8))) << (16 - 8 * c);
+			row[x] = o;
+		}
+	}
 }
