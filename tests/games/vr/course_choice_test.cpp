@@ -139,6 +139,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	// The pack's backdrop pictures then take the place of the tile backdrops of its courses, as in the host;
 	// VR_NO_BACKDROPS=1: the tiles, as before report 20.
 	if (const char *e = getenv("VR_SHOT_SCALE")) m.set_render_scale(atoi(e));
+	// VR_SKY_FILTER=1: Background filtering on (Display > Quality, off by default): above 1x the courses then draw their
+	// sky from the hi-res panorama, not from the tiles (sky_replay_only)
+	if (getenv("VR_SKY_FILTER")) m.set_sky_filter(true);
 	// VR_TIME_OF_DAY=dawn (and so on, docs/STUDY-SKY.md): the race in the colours of that time (VR_TIME_STRENGTH scales the
 	// grade). VR_SHOT_SATURATION=N: the saturation at N percent. Both change only the drawing.
 	if (const char *e = getenv("VR_TIME_OF_DAY"); e && game::vr::time_of_day_from(e) >= 0)

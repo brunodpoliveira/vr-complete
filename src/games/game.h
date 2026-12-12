@@ -103,6 +103,7 @@ struct surface_effects
 	reflection_surface reflection = reflection_surface::none;
 	float emissive = 0; // relative local-light intensity
 	bool emissive_cluster = false;
+	bool lamp = false;   // a light (a lamp, a flame): it keeps its colour under a time-of-day grade (docs/STUDY-NIGHT.md)
 	float depth_bias = 0; // model units along the face normal; positive sorts toward the camera
 	bool reflection_decal = false; // reflected coplanar detail, not a shadow caster
 	std::optional<std::array<float, 3>> reflection_normal; // model-space reflection shading normal

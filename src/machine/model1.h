@@ -243,19 +243,23 @@ public:
 	// The 3D colours and the backdrop pens of the game's video traits (grade_pen_first, grade_pen_count) go through one
 	// 3 x 3 matrix on the 8-bit channels, with no offset, so black stays black. The HUD pens keep their colours. Palette
 	// RAM and the colour table keep the game's values, so the race does not change. A hi-res sky band also gets a tint
-	// that grows from 1 at its top row to `horizon` at its bottom row.
+	// that grows from 1 at its top row to `horizon` at its bottom row, and with `stars` above 0, stars on its blue sky
+	// (docs/STUDY-NIGHT.md). A face that the game marks as a lamp (game::surface_effects::lamp) keeps its colour.
 	struct colour_grade {
 		std::array<float, 9> m{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };   // rows: the red, green and blue out
 		std::array<float, 3> horizon{ 1, 1, 1 };
+		std::array<float, 3> sky{ 1, 1, 1 };                    // the backdrop pens: each channel out once more times this
+		float stars = 0;                                        // the share of the blue sky pixels with a star
 		bool operator==(const colour_grade &) const = default;
 	};
 	void set_colour_grade(const colour_grade &g) { if (!(g == m_grade)) { m_grade = g; rebuild_grade(); } }
 	void set_saturation(int percent) { percent = std::clamp(percent, 0, 200); if (percent != m_saturation) { m_saturation = percent; rebuild_grade(); } }
 	int saturation() const { return m_saturation; }
-	uint32_t grade_colour(uint32_t c) const
+	uint32_t grade_colour(uint32_t c, bool backdrop = false) const
 	{
 		const int r = int(c >> 16 & 0xff), g = int(c >> 8 & 0xff), b = int(c & 0xff);
-		const auto out = [&](int k) { return uint32_t(std::clamp((m_grade_t[k * 3][r] + m_grade_t[k * 3 + 1][g] + m_grade_t[k * 3 + 2][b] + 128) >> 8, 0, 255)); };
+		const auto &t = backdrop ? m_grade_sky_t : m_grade_t;
+		const auto out = [&](int k) { return uint32_t(std::clamp((t[k * 3][r] + t[k * 3 + 1][g] + t[k * 3 + 2][b] + 128) >> 8, 0, 255)); };
 		return (c & 0xff000000u) | out(0) << 16 | out(1) << 8 | out(2);
 	}
 	const std::shared_ptr<game::gameplay_state> &game_state() const { return m_gameplay.state; }
@@ -777,6 +781,7 @@ private:
 	sky_art *m_sky_now = nullptr, *m_sky_last = nullptr;
 	bool m_sky_smooth = false;
 	bool sky_filter() const { return m_sky_smooth && (!(m_video && m_video->sky_replay_only) || m_scale > 1); }
+	bool night_sky() const { return m_grade_on && m_grade.stars > 0; }   // a night grade: the panorama has its skybox
 	bool m_blend_cut = false, m_replay_older = false;   // smooth motion at a cut: the older list shown
 	// The blended still world's camera turn (column-major), for replay cameras.
 	std::optional<std::array<float, 9>> m_replay_world_turn;
@@ -1032,11 +1037,13 @@ private:
 	int m_saturation = 100;
 	bool m_grade_on = false;
 	std::array<float, 3> m_grade_horizon{ 1, 1, 1 };
+	std::array<float, 9> m_grade_inverse{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };   // of the backdrop matrix: a graded sky pixel back to its own colour
 	uint64_t m_grade_gen = 0;                        // one more for each new grade: a part of each sky's palette signature
 	int32_t m_grade_t[9][256]{};
+	int32_t m_grade_sky_t[9][256]{};                 // the same with the `sky` factor: the backdrop pens
 	void rebuild_grade();
 	void regrade_pens();                             // the backdrop pens again from palette RAM, with the grade of now
-	void grade_sky_rows(sky_art &a) const;           // the horizon tint on a hi-res sky picture
+	void grade_sky_rows(sky_art &a) const;           // the horizon tint and the stars on a hi-res sky picture
 	std::vector<bool> m_grade_sky_pens = std::vector<bool>(0x2000);   // the palette blocks of the hi-res skies (add_sky)
 	bool grade_pen(int i) const
 	{
@@ -1479,7 +1486,7 @@ private:
 		void set_pen_color(int i, int r, int g, int b) {
 			i &= 0x1fff;
 			uint32_t colour = (r << 16) | (g << 8) | b;
-			if (m.grade_pen(i)) colour = m.grade_colour(colour);
+			if (m.grade_pen(i)) colour = m.grade_colour(colour, true);
 			if (i < 0x1000 && m.m_pens[i] != colour) ++m.m_tile_palette_revision;
 			m.m_pens[i] = colour;
 		}

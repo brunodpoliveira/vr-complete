@@ -78,7 +78,7 @@ int championship::time_of_day(int number) const
 	x ^= x >> 16;
 	x *= 2246822519u;
 	x ^= x >> 13;
-	return int(x % 5);
+	return int(x % 6);   // TIMES_OF_DAY (time_of_day.h)
 }
 
 std::vector<std::pair<int, int>> championship::standings() const

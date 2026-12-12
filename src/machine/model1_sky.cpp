@@ -717,9 +717,22 @@ void model1::rebuild_grade()
 	for (int k = 0; k < 9; k++) identity &= std::fabs(M[k] - (k % 4 == 0 ? 1.0f : 0.0f)) < 1e-4f;
 	m_grade_horizon = m_grade.horizon;
 	for (float h : m_grade_horizon) identity &= std::fabs(h - 1.0f) < 1e-4f;
-	m_grade_on = !identity;
-	for (int k = 0; k < 9; k++)
+	identity &= m_grade.stars <= 0;
+	for (float f : m_grade.sky) identity &= std::fabs(f - 1.0f) < 1e-4f;
+	for (int k = 0; k < 9; k++)                       // the 3D
 		for (int v = 0; v < 256; v++) m_grade_t[k][v] = int32_t(std::lround(M[k] * float(v) * 256.0f));
+	for (int r = 0; r < 3; r++)                       // the backdrop pens: M with each row times the sky factor
+		for (int c = 0; c < 3; c++) M[r * 3 + c] *= m_grade.sky[size_t(r)];
+	for (int k = 0; k < 9; k++)
+		for (int v = 0; v < 256; v++) m_grade_sky_t[k][v] = int32_t(std::lround(M[k] * float(v) * 256.0f));
+	// the inverse of that matrix (the stars test the sky colour before the grade); the identity when it has none
+	const float det = M[0] * (M[4] * M[8] - M[5] * M[7]) - M[1] * (M[3] * M[8] - M[5] * M[6]) + M[2] * (M[3] * M[7] - M[4] * M[6]);
+	if (std::fabs(det) > 1e-6f)
+		m_grade_inverse = { (M[4] * M[8] - M[5] * M[7]) / det, (M[2] * M[7] - M[1] * M[8]) / det, (M[1] * M[5] - M[2] * M[4]) / det,
+			(M[5] * M[6] - M[3] * M[8]) / det, (M[0] * M[8] - M[2] * M[6]) / det, (M[2] * M[3] - M[0] * M[5]) / det,
+			(M[3] * M[7] - M[4] * M[6]) / det, (M[1] * M[6] - M[0] * M[7]) / det, (M[0] * M[4] - M[1] * M[3]) / det };
+	else m_grade_inverse = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+	m_grade_on = !identity;
 	++m_grade_gen;
 	regrade_pens();
 	m_sky_scaled_for = nullptr;
@@ -736,18 +749,83 @@ void model1::grade_sky_rows(sky_art &a) const
 {
 	if (!m_grade_on || a.h <= 1 || a.px.size() < size_t(a.w) * a.h) return;
 	const auto &h = m_grade_horizon;
-	if (h[0] == 1.0f && h[1] == 1.0f && h[2] == 1.0f) return;
-	for (int y = 0; y < a.h; y++) {
-		const float t = float(y) / float(a.h - 1), w = t * t;   // 0 at the top row (it meets the flat sky colour), 1 at the bottom
-		int f[3];
-		for (int c = 0; c < 3; c++) f[c] = int(std::lround((1.0f + (h[c] - 1.0f) * w) * 256.0f));
-		uint32_t *row = a.px.data() + size_t(y) * a.w;
-		for (int x = 0; x < a.w; x++) {
-			const uint32_t p = row[x];
-			uint32_t o = p & 0xff000000u;
-			for (int c = 0; c < 3; c++)
-				o |= uint32_t(std::min(255, int((p >> (16 - 8 * c) & 0xff) * f[c] >> 8))) << (16 - 8 * c);
-			row[x] = o;
+	if (!(h[0] == 1.0f && h[1] == 1.0f && h[2] == 1.0f)) {
+		for (int y = 0; y < a.h; y++) {
+			const float t = float(y) / float(a.h - 1), w = t * t;   // 0 at the top row (it meets the flat sky colour), 1 at the bottom
+			int f[3];
+			for (int c = 0; c < 3; c++) f[c] = int(std::lround((1.0f + (h[c] - 1.0f) * w) * 256.0f));
+			uint32_t *row = a.px.data() + size_t(y) * a.w;
+			for (int x = 0; x < a.w; x++) {
+				const uint32_t p = row[x];
+				uint32_t o = p & 0xff000000u;
+				for (int c = 0; c < 3; c++)
+					o |= uint32_t(std::min(255, int((p >> (16 - 8 * c) & 0xff) * f[c] >> 8))) << (16 - 8 * c);
+				row[x] = o;
+			}
 		}
 	}
+
+	// The night skybox (a grade with stars, docs/STUDY-NIGHT.md): each pixel of blue sky (its colour before the grade has
+	// blue well above red and green: not a cloud, a hill, a building or the sea) becomes a night sky, a gradient from
+	// near black at the top to a dim blue at the bottom, with stars and a moon. A pixel between sky and land mixes the
+	// two. The clouds and the land keep the night grade.
+	if (m_grade.stars <= 0) return;
+	const auto &v = m_grade_inverse;
+	std::vector<float> mask(size_t(a.w) * a.h);
+	for (size_t i = 0; i < mask.size(); i++) {
+		const uint32_t p = a.px[i];
+		const float r = float(p >> 16 & 0xff), g = float(p >> 8 & 0xff), b = float(p & 0xff);
+		const float r0 = v[0] * r + v[1] * g + v[2] * b, g0 = v[3] * r + v[4] * g + v[5] * b, b0 = v[6] * r + v[7] * g + v[8] * b;
+		mask[i] = std::clamp((b0 - std::max(r0, g0) - 16.0f) / 48.0f, 0.0f, 1.0f);
+	}
+	static constexpr float TOP[3] = { 3, 5, 16 }, BOTTOM[3] = { 22, 30, 62 };
+	for (int y = 0; y < a.h; y++) {
+		const float t = float(y) / float(a.h - 1), u = t * t;
+		float night[3];
+		for (int c = 0; c < 3; c++) night[c] = TOP[c] + (BOTTOM[c] - TOP[c]) * u;
+		for (int x = 0; x < a.w; x++) {
+			const size_t i = size_t(y) * a.w + x;
+			if (mask[i] <= 0) continue;
+			const uint32_t p = a.px[i];
+			uint32_t o = p & 0xff000000u;
+			for (int c = 0; c < 3; c++) {
+				const float old = float(p >> (16 - 8 * c) & 0xff);
+				o |= uint32_t(std::lround(old + (night[c] - old) * mask[i])) << (16 - 8 * c);
+			}
+			a.px[i] = o;
+		}
+	}
+	// a star is one pixel of the game's sky (2048 of them across the panorama), so a wide picture has wide stars, which
+	// the scale of the drawing (area filter) keeps. Each place has its star or none by a hash of the place, so the stars
+	// stay still. One star in 16 is twice as wide. They fade to the bottom of the band.
+	const uint32_t share = uint32_t(std::clamp(m_grade.stars, 0.0f, 1.0f) * 65536.0f);
+	const int n = std::max(1, int(std::lround(float(a.w) / 2048.0f)));
+	const int last = a.h * 3 / 4;
+	const auto put = [&](int x, int y, float add_r, float add_g, float add_b, float k) {
+		if (x < 0 || x >= a.w || y < 0 || y >= a.h) return;
+		const size_t i = size_t(y) * a.w + x;
+		const float m = mask[i] * k;
+		if (m <= 0) return;
+		const uint32_t p = a.px[i];
+		a.px[i] = (p & 0xff000000u) | uint32_t(std::min(255.0f, float(p >> 16 & 0xff) + add_r * m)) << 16 |
+			uint32_t(std::min(255.0f, float(p >> 8 & 0xff) + add_g * m)) << 8 | uint32_t(std::min(255.0f, float(p & 0xff) + add_b * m));
+	};
+	for (int cy = 0; (cy + 2) * n <= last; cy++)
+		for (int cx = 0; (cx + 2) * n <= a.w; cx++) {
+			uint32_t k = uint32_t(cx) * 0x9e3779b1u ^ uint32_t(cy) * 0x85ebca77u;
+			k ^= k >> 15; k *= 0x2c1b3c6du; k ^= k >> 12;
+			if ((k & 0xffff) >= share) continue;
+			const float level = float(96 + (k >> 16 & 0x9f)) * (1.0f - 0.7f * float(cy * n) / float(last));
+			const int size = (k >> 28) == 0 ? 2 * n : n;
+			for (int y = 0; y < size; y++)
+				for (int x = 0; x < size; x++) put(cx * n + x, cy * n + y, level, level, level + 16, 1.0f);
+		}
+	// the moon: one disc in the panorama, with a faint halo
+	const float mx = 0.62f * float(a.w), my = 0.22f * float(a.h), radius = 5.0f * float(n);
+	for (int y = int(my - 4 * radius); y <= int(my + 4 * radius); y++)
+		for (int x = int(mx - 4 * radius); x <= int(mx + 4 * radius); x++) {
+			const float d = std::hypot(float(x) + 0.5f - mx, float(y) + 0.5f - my) / radius;
+			if (d < 1.0f) put(x, y, 230, 226, 200, std::clamp((1.0f - d) * radius, 0.0f, 1.0f));
+			else if (d < 4.0f) put(x, y, 20, 22, 30, (4.0f - d) / 3.0f * (4.0f - d) / 3.0f);
+		}
 }
