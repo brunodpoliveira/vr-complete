@@ -326,6 +326,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			const bitmap_rgb32 &b = m.frame();
 			char name[64];
 			snprintf(name, sizeof name, "/shot-%05d-%02x.ppm", frame, phase);
+			fprintf(stderr, "shot%s: machine frame %llu (for M1_PICK)\n", name, (unsigned long long)m.frame_number());
 			if (b.width() > 0)
 				if (FILE *f = fopen((std::string(getenv("VR_DUMP_DIR")) + name).c_str(), "wb")) {
 					fprintf(f, "P6 %d %d 255\n", b.width(), b.height());

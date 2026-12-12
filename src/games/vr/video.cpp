@@ -3,7 +3,9 @@
 #include "gameplay.h"
 #include "../../machine/model1.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <set>
 #include <glm/glm.hpp>
 
 namespace game::vr {
@@ -125,6 +127,8 @@ object_effects video_effects(model1 &machine, uint32_t owner, uint32_t polygon, 
 			}
 		}
 	}
+	const model1 *machine_at = &machine;   // (for the study log below)
+	const bool night = machine.night_sky();
 	effect.surface = [=](int face, uint32_t flags, const std::array<float, 3> &normal, bool collect, surface_effects &surface) {
 		if (collect && shadows && seating && normal[1] < 0) {
 			if ((surface.material & 0x3ff) == 0x21b) surface.material = (surface.material & 0xfc00) | 0x21d;
@@ -132,14 +136,33 @@ object_effects video_effects(model1 &machine, uint32_t owner, uint32_t polygon, 
 		}
 		const uint16_t pen = surface.material & 0x3ff;
 		const glm::vec3 n(normal[0], normal[1], normal[2]);
+		// The lamps of the courses (docs/STUDY-NIGHT.md, part 2), found with M1_PICK and VR_LOG_MODEL_PENS: the tunnel lamps
+		// of the Medium course (upstream), the strips of the Island tunnel (a PS2 course: its model has this address in
+		// the unified pack), and the glass of the street lamps of the Medium course.
+		const bool tunnel_lamp = world && ((pen == 0x363 &&
+			(polygon == 0xa41d3 || polygon == 0xa4a12 || polygon == 0xa7be5 || polygon == 0xa9b08)) ||
+			(pen == 0x369 && polygon == 0x3f434b));
+		const bool street_lamp = world && pen == 0x081 && polygon == 0x1260b6;
+		// a lamp is a light of the ray tracer: the tunnels by day and at night, the street lamps only at night. At night the
+		// tunnel lamps give half as much light again. A street lamp gives 4 times the light of a tunnel lamp by day: it is
+		// higher above the road.
 		surface.emissive_cluster = collect && shadows && reflections && (backfire || sparks) && (flags & 3) == 2;
 		surface.emissive = surface.emissive_cluster ? (sparks ? 0.125f : 1.0f) :
-			(collect && shadows && reflections && world && pen == 0x363 &&
-			 (polygon == 0xa41d3 || polygon == 0xa4a12 || polygon == 0xa7be5 || polygon == 0xa9b08) ? 1.0f : 0.0f);
-		// the lamps keep their colour at night, also with the ray tracer off: the backfire, the sparks and the tunnel
-		// lamps of the Medium course
-		surface.lamp = backfire || sparks || (world && pen == 0x363 &&
-			(polygon == 0xa41d3 || polygon == 0xa4a12 || polygon == 0xa7be5 || polygon == 0xa9b08));
+			!(collect && shadows && reflections) ? 0.0f :
+			tunnel_lamp ? (night ? 1.5f : 1.0f) : street_lamp && night ? 4.0f : 0.0f;
+		// The glass of a street lamp faces down, so the game shades it dark. At night it is unlit (colour mode 3: full
+		// light, and not mode 1, which blinks), so it shines at its own colour.
+		if (street_lamp && night) surface.material |= 0xc00;
+		// the lamps keep their colour under a time-of-day grade, also with the ray tracer off
+		surface.lamp = backfire || sparks || tunnel_lamp || street_lamp;
+		// a study aid (docs/STUDY-NIGHT.md, part 2): VR_LOG_MODEL_PENS=a41d3 prints each face of that model once, with its
+		// material, its colour, its normal and its lamp flags
+		if (static const char *e = getenv("VR_LOG_MODEL_PENS"); e && polygon == uint32_t(strtoul(e, nullptr, 16))) {
+			static std::set<int> seen;
+			if (seen.insert(face).second)
+				fprintf(stderr, "model %06x face %d: flags %08x material %04x pen %03x colour %04x normal %.2f %.2f %.2f world %d lamp %d emissive %.2f\n",
+					polygon, face, flags, surface.material, pen, machine_at->palette_word(0x1000 | pen), n.x, n.y, n.z, world, surface.lamp, surface.emissive);
+		}
 		const bool road_marking = world &&
 			(pen == 0x23d || pen == 0x243 || pen == 0x24e || pen == 0x24f || pen == 0x2b0 || pen == 0x344 ||
 			 (pen >= 0x28c && pen <= 0x28f) || (pen >= 0x2b2 && pen <= 0x2b3) ||

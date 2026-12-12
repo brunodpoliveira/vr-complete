@@ -130,3 +130,44 @@ Three sheets of pictures on 2026-12-12 (`/home/pc/MEGA/code/vr/tod-sheets/night-
 - The moon is at one place of each panorama. Some camera angles do not show it.
 - A cup that was saved before Night can give other times to its next races, because the cup now picks among 6 times.
 - A sky picture that the player adds (`stage_*.png`, `src/host/backgrounds.h`) gets no grade, at any time of day. The VR courses use such a picture only in replays or with Background filtering on.
+
+## 8. Part 2: the lamps of the courses as lights (2026-12-12, not committed)
+
+His word: "start part 2". The work is on the branch `vr-night2`, made from `5a29610`.
+
+### 8.1 How the lamps were found
+
+1. Script `/home/pc/vr-sets/tools/lamp-laps.sh` takes 24 pictures along a lap of each of the 15 courses, at 1x in 4:3.
+2. In each picture, a lamp head gives one pixel. `M1_PICK=x,y,frame` prints the model and the colour of each quad that writes that pixel. The shot test now prints the machine frame of each picture, for `M1_PICK`.
+3. `VR_LOG_MODEL_PENS=<model>` prints each face of that model one time: its material, its palette colour, its normal and its lamp flags.
+
+### 8.2 The lamps
+
+| Lamp | Course | Model | Face material | What the program does |
+| --- | --- | --- | --- | --- |
+| The tunnel lamps (upstream) | Bay Bridge | `0a41d3`, `0a4a12`, `0a7be5`, `0a9b08` | `0x363` | A light by day and at night. At night it is 1.5 times stronger. |
+| The tunnel strips | Island (a PS2 course) | `3f434b` | `0x369` | The same as the tunnel lamps of Bay Bridge. |
+| The street lamps | All 15 courses of the unified pack draw this model (script `/home/pc/vr-sets/tools/lamp-models.sh`) | `1260b6` (face 0, the glass) | `0x081` | At night only: a light 4 times the strength of a tunnel lamp by day. The glass is unlit at night (colour mode 3), so it shines yellow. |
+
+The other 13 faces of the street lamp are the grey pole (`0x06e`). The game shades the glass dark, because it faces down. So by day the glass is dark yellow, and the white that shows in the pictures is the sunlit arm of the pole.
+
+### 8.3 Pictures
+
+- `/home/pc/MEGA/code/vr/tod-sheets/night-part2-lamps1.png`: Bay Bridge and Island at night, with the ray tracer off and on, and Island by day with it on. The walls of the Island tunnel glow yellow at night.
+- `night-part2-lamps2.png` and `night-part2-lamps3.png`: the street lamps with the glass unlit and the stronger light. At race frame 1320 (picture `shot-03020`) a warm pool of light shows on the road under the lamp that the car passes.
+
+Script: `/home/pc/vr-sets/tools/lamp-shots.sh` (`TAG`, `BAY_FRAMES`). The CPU ray tracer takes about 1.5 minutes for each picture at 1x.
+
+### 8.4 Tests
+
+Script `/home/pc/vr-sets/tools/night2-tests.sh`, 2026-12-12, all pass:
+
+- `vr_championship_test`: all checks pass.
+- The car hashes of all 32 races of the unified pack, with the drawing on in 16:9, Day against Night: 0 differ.
+- Strict lockstep at night on Bay Bridge, with the ray tracer off and on, and on Surfers Road with 60 % saturation: 3 of 3 races equal.
+
+### 8.5 Limits
+
+- The models `1260b6` and `3f434b` are addresses in the unified pack, past the arcade models. A new pack layout can move them. The banners, the backfire and the sparks in `video.cpp` use pack addresses in the same way.
+- A light reaches 16 units. The street lamps stand beside the road, so their pools are small and show mostly near the road edge.
+- With the ray tracer off, the lamps light nothing. The glass of the street lamps still shines at night.
