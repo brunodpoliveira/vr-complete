@@ -109,6 +109,21 @@ struct surface_effects
 	std::optional<std::array<float, 3>> reflection_normal; // model-space reflection shading normal
 };
 
+// A light for the ray tracer's local lights, with no model (gameplay_callbacks::world_lights, in world space) or on an
+// object (object_effects::lights, in the object's space): its place and its strength. color all 0: the warm light of
+// the lamps. Else the red, green and blue that the light adds at full strength (0 to 255). direction all 0: light in all
+// directions. Else a cone around that direction (in the same space), with cone the cosine of its half angle. The light
+// ends at the distance reach.
+struct world_light
+{
+	std::array<float, 3> position{};
+	float intensity = 1;
+	std::array<float, 3> color{};
+	std::array<float, 3> direction{};
+	float cone = 0;
+	float reach = 16;
+};
+
 // Optional per-object effects, in model coordinates and BGR555 colour components.
 // A negative polygon result omits it; nonnegative values are passed to colour.
 struct object_effects
@@ -124,6 +139,9 @@ struct object_effects
 	// World faces: index, flags, model-space normal, RT collection active, mutable surface.
 	std::function<void(int, uint32_t, const std::array<float, 3> &, bool, surface_effects &)> surface;
 	std::function<void(uint32_t, int, int &, int &, int &)> colour;
+	// Lights that move with the object (VR: the car lights at night, docs/STUDY-NIGHT.md part 4). The program takes them
+	// also when the object is hidden.
+	std::vector<world_light> lights;
 };
 
 struct model_bounds
@@ -244,10 +262,9 @@ struct gameplay_callbacks
 	std::function<std::vector<render_object>(uint32_t, uint32_t)> object_parts;
 	// Owner is the recorded RAM record, 1 for the static world, or 0 when unknown.
 	std::function<object_effects(uint32_t, uint32_t, uint32_t, uint32_t, const float *)> object;
-	// Lights of the game that have no model (VR: the floodlights of a night race, docs/STUDY-NIGHT.md part 3), for the
-	// ray tracer's local lights: each x, y, z in world space and a strength. The program turns them into the view with
-	// the world's camera.
-	std::function<void(std::vector<std::array<float, 4>> &)> world_lights;
+	// Lights of the game that have no model (VR: the floodlights and the car lights of a night race, docs/STUDY-NIGHT.md
+	// parts 3 and 4), for the ray tracer's local lights. The program turns them into the view with the world's camera.
+	std::function<void(std::vector<world_light> &)> world_lights;
 	// Diagnostic outlines instead of filled polygons; nullopt omits an object.
 	std::function<std::optional<uint32_t>(uint32_t, uint32_t)> wireframe;
 	std::function<std::optional<uint16_t>(uint32_t)> backdrop_tile;

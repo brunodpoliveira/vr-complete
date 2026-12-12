@@ -92,7 +92,7 @@ void floodlights::build(model1 &m, uint32_t base, uint32_t count, uint32_t car)
 			y, m_lights.size());
 }
 
-void floodlights::near(model1 &m, std::vector<std::array<float, 4>> &out)
+void floodlights::near(model1 &m, std::vector<game::world_light> &out)
 {
 	if (!m.night_sky() || !m.rt_shadows_enabled() || !m.rt_reflections_enabled()) return;
 	const uint32_t car = m.read32(PLAYER_RECORD);
@@ -123,7 +123,7 @@ void floodlights::near(model1 &m, std::vector<std::array<float, 4>> &out)
 	const float reach2 = tune.reach * tune.reach;
 	for (const auto &p : m_lights) {
 		const float dx = p.x - cx, dz = p.z - cz;
-		if (dx * dx + dz * dz <= reach2) out.push_back({p.x, p.y, p.z, tune.strength});
+		if (dx * dx + dz * dz <= reach2) out.push_back({{p.x, p.y, p.z}, tune.strength});
 	}
 }
 

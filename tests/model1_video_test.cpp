@@ -2167,11 +2167,11 @@ struct model1_video_test
 		assert(shadow_rays == 5);
 		model1_raytrace::half_light_cache light_cache(5);
 		int light_samples = 0;
-		const auto light_trace = [&] { return float(++light_samples); };
-		assert(light_cache.sample(0, 0, light_trace) == 1);
-		assert(light_cache.sample(1, 1, light_trace) == 1);
-		assert(light_cache.sample(2, 1, light_trace) == 2);
-		assert(light_cache.sample(0, 2, light_trace) == 3);
+		const auto light_trace = [&] { return model1_raytrace::light_sample{float(++light_samples)}; };
+		assert(light_cache.sample(0, 0, light_trace).warm == 1);
+		assert(light_cache.sample(1, 1, light_trace).warm == 1);
+		assert(light_cache.sample(2, 1, light_trace).warm == 2);
+		assert(light_cache.sample(0, 2, light_trace).warm == 3);
 	}
 
 	static void raytrace_render()
@@ -2352,34 +2352,59 @@ struct model1_video_test
 		assert(r.gpu_data(0, RT_SHADOW, true).faces[0].inverse_area);
 		const std::vector<triangle> empty;
 		const bvh clear(empty);
-		const float near = r.local_illumination(clear, lights, 5, 5);
+		const float near = r.local_illumination(clear, lights, 5, 5).warm;
 		assert(near > 0);
 		auto dim = lights;
 		dim[0].intensity = 0.25f;
-		assert(std::abs(r.local_illumination(clear, dim, 5, 5) - near * 0.25f) < 1e-6f);
+		assert(std::abs(r.local_illumination(clear, dim, 5, 5).warm - near * 0.25f) < 1e-6f);
 		auto far = lights;
 		far[0].position.z = 1;
-		assert(r.local_illumination(clear, far, 5, 5) > 0);
-		assert(r.local_illumination(clear, far, 5, 5) < near);
+		assert(r.local_illumination(clear, far, 5, 5).warm > 0);
+		assert(r.local_illumination(clear, far, 5, 5).warm < near);
 		far[0].position.z = -7;
-		assert(r.local_illumination(clear, far, 5, 5) == 0);
+		assert(r.local_illumination(clear, far, 5, 5).warm == 0);
 		far[0] = lights[0];
 		far[0].source = 1;
-		assert(r.local_illumination(clear, far, 5, 5) == 0);
+		assert(r.local_illumination(clear, far, 5, 5).warm == 0);
 		far[0].source = 2;
 		far[0].position.z = 12;
-		assert(r.local_illumination(clear, far, 5, 5) == 0);
+		assert(r.local_illumination(clear, far, 5, 5).warm == 0);
 		const auto blocker = [](float z, uint32_t source) {
 			return triangle{{-2, -2, z}, {2, -2, z}, {0, 2, z}, source};
 		};
 		const std::array before{blocker(8, 3)};
 		const std::array behind{blocker(4, 3)};
 		const std::array self{blocker(8, 1)};
-		assert(r.local_illumination(bvh(before), lights, 5, 5) == 0);
-		assert(r.local_illumination(bvh(behind), lights, 5, 5) == near);
-		assert(r.local_illumination(bvh(self), lights, 5, 5) == near);
-		assert(local_light_color(0x102030, 0) == 0x102030);
-		assert(local_light_color(0x102030, 1) == 0x747238);
+		assert(r.local_illumination(bvh(before), lights, 5, 5).warm == 0);
+		assert(r.local_illumination(bvh(behind), lights, 5, 5).warm == near);
+		assert(r.local_illumination(bvh(self), lights, 5, 5).warm == near);
+		assert(local_light_color(0x102030, {}) == 0x102030);
+		assert(local_light_color(0x102030, {1}) == 0x747238);
+		// A coloured light (part 4 of docs/STUDY-NIGHT.md): it adds its colour, at most, and no warm light.
+		auto red = lights;
+		red[0].color = {200, 0, 0};
+		const auto tinted = r.local_illumination(clear, red, 5, 5);
+		assert(tinted.warm == 0 && tinted.tint > 0 && tinted.tint <= 0xc80000u && !(tinted.tint & 0xffffu));
+		red[0].intensity = 100;
+		assert(r.local_illumination(clear, red, 5, 5).tint == 0xc80000u);
+		assert(local_light_color(0x102030, {0, 0x200000u}) == 0x302030);
+		assert(local_light_color(0xf02030, {0, 0x200000u}) == 0xff2030);
+		assert(pack_tint({300, 1.4f, 0}) == 0xff0100u);
+		// A cone: light on its axis, none outside it. The reach: no light past it.
+		auto spot = red;
+		spot[0].intensity = 1;
+		spot[0].direction = glm::normalize(glm::vec3(0, 0, 10) - spot[0].position);
+		spot[0].cone = 0.9f;
+		const uint32_t on_axis = r.local_illumination(clear, spot, 5, 5).tint;
+		assert(on_axis == tinted.tint);
+		spot[0].direction = -spot[0].direction;
+		assert(r.local_illumination(clear, spot, 5, 5).tint == 0);
+		spot[0].direction = glm::normalize(glm::vec3(1, 0, 0));
+		assert(r.local_illumination(clear, spot, 5, 5).tint == 0);
+		auto short_reach = red;
+		short_reach[0].intensity = 1;
+		short_reach[0].reach = 3.0f;
+		assert(r.local_illumination(clear, short_reach, 5, 5).tint == 0);
 	}
 
 	static void raytrace_vr_surfaces()

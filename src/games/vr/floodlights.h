@@ -2,6 +2,7 @@
 // The floodlights of a night race (docs/STUDY-NIGHT.md, part 3): lights on tall poles along the road, for the ray
 // tracer. They have no model. The program places them along the line of the player's car (car_field::LINE), on the
 // two sides of the road in turn, and gives model1 the ones near the car (gameplay_callbacks::world_lights).
+#include "../game.h"
 #include <array>
 #include <cstdint>
 #include <mutex>
@@ -18,7 +19,7 @@ class floodlights
 public:
 	// The lights near the player's car in world space: x, y, z and a strength. None by day, with the ray tracer off, or
 	// with no player's car.
-	void near(model1 &m, std::vector<std::array<float, 4>> &out);
+	void near(model1 &m, std::vector<game::world_light> &out);
 
 	// The values, also from the environment for a study: VR_FLOOD_SPACING, VR_FLOOD_SIDE, VR_FLOOD_HEIGHT,
 	// VR_FLOOD_STRENGTH, VR_FLOOD_REACH. VR_FLOOD_DEBUG=1 prints the heights of the line against the car.
