@@ -255,6 +255,8 @@ public:
 	void set_colour_grade(const colour_grade &g) { if (!(g == m_grade)) { m_grade = g; rebuild_grade(); } }
 	void set_saturation(int percent) { percent = std::clamp(percent, 0, 200); if (percent != m_saturation) { m_saturation = percent; rebuild_grade(); } }
 	int saturation() const { return m_saturation; }
+	// a night grade (stars on): the panorama has its night skybox, and the lamps give more light (docs/STUDY-NIGHT.md)
+	bool night_sky() const { return m_grade_on && m_grade.stars > 0; }
 	uint32_t grade_colour(uint32_t c, bool backdrop = false) const
 	{
 		const int r = int(c >> 16 & 0xff), g = int(c >> 8 & 0xff), b = int(c & 0xff);
@@ -781,7 +783,6 @@ private:
 	sky_art *m_sky_now = nullptr, *m_sky_last = nullptr;
 	bool m_sky_smooth = false;
 	bool sky_filter() const { return m_sky_smooth && (!(m_video && m_video->sky_replay_only) || m_scale > 1); }
-	bool night_sky() const { return m_grade_on && m_grade.stars > 0; }   // a night grade: the panorama has its skybox
 	bool m_blend_cut = false, m_replay_older = false;   // smooth motion at a cut: the older list shown
 	// The blended still world's camera turn (column-major), for replay cameras.
 	std::optional<std::array<float, 9>> m_replay_world_turn;
