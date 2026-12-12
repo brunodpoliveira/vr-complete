@@ -19,6 +19,7 @@
 #include "../../../src/games/vr/opponent.h"
 #include "../../../src/games/vr/relody.h"
 #include "../../../src/games/vr/romset.h"
+#include "../../../src/games/vr/time_of_day.h"
 #include "../../../src/host/backgrounds.h"
 #include "../../../src/host/regions.h"
 #include "../../../src/machine/model1_romset.h"
@@ -138,6 +139,11 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	// The pack's backdrop pictures then take the place of the tile backdrops of its courses, as in the host;
 	// VR_NO_BACKDROPS=1: the tiles, as before report 20.
 	if (const char *e = getenv("VR_SHOT_SCALE")) m.set_render_scale(atoi(e));
+	// VR_TIME_OF_DAY=dawn (and so on, docs/STUDY-SKY.md): the race in the colours of that time (VR_TIME_STRENGTH scales the
+	// grade). VR_SHOT_SATURATION=N: the saturation at N percent. Both change only the drawing.
+	if (const char *e = getenv("VR_TIME_OF_DAY"); e && game::vr::time_of_day_from(e) >= 0)
+		m.set_colour_grade(game::vr::time_of_day_grade(game::vr::time_of_day_from(e)));
+	if (const char *e = getenv("VR_SHOT_SATURATION")) m.set_saturation(atoi(e));
 	if ((getenv("VR_SHOT_AFTER") || getenv("VR_SHOT_RACE")) && !getenv("VR_NO_BACKDROPS"))
 		fprintf(stderr, "backdrop pictures: %d\n", pack_backdrops::load(m, pack_folder + "/backdrops"));
 	std::unique_ptr<model1> reference;

@@ -239,6 +239,25 @@ public:
 	void char_write(uint32_t o, uint16_t v) { m_tiles.char_w(o, v, 0xffff); }
 	uint16_t palette_word(uint32_t i) const { return m_paletteram16[i]; }
 	void palette_write(uint32_t i, uint16_t v) { model1_paletteram_w(i, v, 0xffff); }
+	// A colour grade of the shown picture (docs/STUDY-SKY.md): a time of day from the game, and the player's saturation.
+	// The 3D colours and the backdrop pens of the game's video traits (grade_pen_first, grade_pen_count) go through one
+	// 3 x 3 matrix on the 8-bit channels, with no offset, so black stays black. The HUD pens keep their colours. Palette
+	// RAM and the colour table keep the game's values, so the race does not change. A hi-res sky band also gets a tint
+	// that grows from 1 at its top row to `horizon` at its bottom row.
+	struct colour_grade {
+		std::array<float, 9> m{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };   // rows: the red, green and blue out
+		std::array<float, 3> horizon{ 1, 1, 1 };
+		bool operator==(const colour_grade &) const = default;
+	};
+	void set_colour_grade(const colour_grade &g) { if (!(g == m_grade)) { m_grade = g; rebuild_grade(); } }
+	void set_saturation(int percent) { percent = std::clamp(percent, 0, 200); if (percent != m_saturation) { m_saturation = percent; rebuild_grade(); } }
+	int saturation() const { return m_saturation; }
+	uint32_t grade_colour(uint32_t c) const
+	{
+		const int r = int(c >> 16 & 0xff), g = int(c >> 8 & 0xff), b = int(c & 0xff);
+		const auto out = [&](int k) { return uint32_t(std::clamp((m_grade_t[k * 3][r] + m_grade_t[k * 3 + 1][g] + m_grade_t[k * 3 + 2][b] + 128) >> 8, 0, 255)); };
+		return (c & 0xff000000u) | out(0) << 16 | out(1) << 8 | out(2);
+	}
 	const std::shared_ptr<game::gameplay_state> &game_state() const { return m_gameplay.state; }
 	uint32_t cheats() const { return m_gameplay.state ? m_gameplay.state->cheats : 0; }
 	bool set_cheats(uint32_t flags) {
@@ -1007,6 +1026,23 @@ private:
 	uint32_t *m_poly_rom, *m_copro_tables;
 	uint32_t m_bank_base = 0x1000000;
 	uint32_t m_pens[0x2000]{};
+	// The colour grade (set_colour_grade, set_saturation): the game's grade, then the saturation, as 9 tables of 256 values
+	// (each a factor of the matrix times the channel value, times 256). m_grade_on: not the identity.
+	colour_grade m_grade;
+	int m_saturation = 100;
+	bool m_grade_on = false;
+	std::array<float, 3> m_grade_horizon{ 1, 1, 1 };
+	uint64_t m_grade_gen = 0;                        // one more for each new grade: a part of each sky's palette signature
+	int32_t m_grade_t[9][256]{};
+	void rebuild_grade();
+	void regrade_pens();                             // the backdrop pens again from palette RAM, with the grade of now
+	void grade_sky_rows(sky_art &a) const;           // the horizon tint on a hi-res sky picture
+	std::vector<bool> m_grade_sky_pens = std::vector<bool>(0x2000);   // the palette blocks of the hi-res skies (add_sky)
+	bool grade_pen(int i) const
+	{
+		return m_grade_on && (m_grade_sky_pens[size_t(i & 0x1fff)] ||
+			(m_video && unsigned(i - m_video->grade_pen_first) < unsigned(m_video->grade_pen_count)));
+	}
 
 	uint16_t bus_read16(uint32_t a);
 	// The main board's i8251 to the sound board: 31250 baud, 10 bits a byte.
@@ -1442,7 +1478,8 @@ private:
 		uint32_t black_pen() const { return 0; }
 		void set_pen_color(int i, int r, int g, int b) {
 			i &= 0x1fff;
-			const uint32_t colour = (r << 16) | (g << 8) | b;
+			uint32_t colour = (r << 16) | (g << 8) | b;
+			if (m.grade_pen(i)) colour = m.grade_colour(colour);
 			if (i < 0x1000 && m.m_pens[i] != colour) ++m.m_tile_palette_revision;
 			m.m_pens[i] = colour;
 		}
