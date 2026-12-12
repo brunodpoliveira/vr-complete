@@ -171,3 +171,42 @@ Script `/home/pc/vr-sets/tools/night2-tests.sh`, 2026-12-12, all pass:
 - The models `1260b6` and `3f434b` are addresses in the unified pack, past the arcade models. A new pack layout can move them. The banners, the backfire and the sparks in `video.cpp` use pack addresses in the same way.
 - A light reaches 16 units. The street lamps stand beside the road, so their pools are small and show mostly near the road edge.
 - With the ray tracer off, the lamps light nothing. The glass of the street lamps still shines at night.
+
+## 9. Part 3: floodlights along the road (2026-12-12, not committed)
+
+His word: "start part 3". The work is on the branch `vr-night3`, made from `c8e9fc8`.
+
+### 9.1 What the program does
+
+| Item | Where | What it does |
+| --- | --- | --- |
+| The floodlights | `src/games/vr/floodlights.cpp`, `floodlights.h` | At night with the ray tracer on, a light each 24 units along the line of the player's car (`car_field::LINE`), 5 units to the left and right in turn, 9 units above the road. Each light has strength 3. The lights within 160 units of the car go to the ray tracer. They have no model. |
+| The heights | `floodlights::build` | The line has no height. The program adds up the pitch of each point (`tan(pitch)` times the distance to the next point). It spreads the closing error of the loop along the line, and it sets the height at the point nearest the car to the car's height (field `0x22`). The car's `LINE_PLACE` does not move in the race, because the player drives. |
+| The hook | `gameplay_callbacks::world_lights` (`src/games/game.h`) | The game gives lights in world space. `model1::frame_lights` turns them into the view and adds them to the lights of the emissive faces. It keeps the nearest 64, for the CPU and the GPU ray tracers. |
+| The camera | `model1::world_camera_now` | The camera of the still world in this picture: the blend of two lists' cameras (`blend_by_records`, `m_world_camera_blend`), or the camera when the list drew the still world (`m_list_world_camera`). This copy is not in the saved state. |
+
+No floodlights show in the look-back view or with a replay camera.
+
+### 9.2 His choice
+
+Sheet `/home/pc/MEGA/code/vr/tod-sheets/night-part3-sheet.png` (scripts `/home/pc/vr-sets/tools/flood-shots.sh`, `flood-shots2.sh`): Big Forest, Bay Bridge and Acropolis at night with the ray tracer on. A: strength 3, 24 units apart. B: strength 1.5, 40 units apart. A lights the whole road and the car in a warm light. B gives small, faint pools. His choice: "A".
+
+### 9.3 How it was checked
+
+- `VR_FLOOD_DEBUG=1` prints the line, the closing error of the heights, and at each 60th call the height of the line at the car. Bay Bridge: the line height stays within 0.5 units of the car along the first 50 points, with pitch sign +1. The eye is above the car, so "up" is +y.
+- A probe (removed after the check) turned the car's own position into the view: it fell within 0.2 units of the car's triangles on Big Forest and Acropolis.
+
+### 9.4 Tests
+
+Script `/home/pc/vr-sets/tools/night3-tests.sh`, 2026-12-12, all pass:
+
+- `vr_championship_test`: all checks pass.
+- The car hashes of all 32 races of the unified pack, with the drawing on in 16:9, Day against Night: 0 differ.
+- Strict lockstep at night on Bay Bridge (ray tracer off and on), on Big Forest (ray tracer on, with the floodlights), and on Surfers Road with 60 % saturation: 4 of 4 races equal.
+
+### 9.5 Limits
+
+- The light is the fixed warm yellow of the ray tracer's local lights. White light needs a shader change (part 4 builds the shaders).
+- The lights follow the racing line, not the middle of the road. On a wide road one side gets more light.
+- A light reaches 16 units. The road between two lights gets less light.
+- The 64 nearest lights include the lamps of part 2. In a tunnel with many lamps, fewer floodlights reach the ray tracer.

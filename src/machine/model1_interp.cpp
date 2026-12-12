@@ -904,6 +904,7 @@ void model1::list_written(int buffer, uint32_t word)
 	if (word == 0) {
 		m_list_rear_target[buffer].reset();
 		m_list_replay_camera_target[buffer].reset();
+		m_list_has_world_camera[buffer] = false;
 	}
 	if (m_gameplay.matrix_objects) {
 		m_list_extra[buffer].erase(word);
@@ -933,6 +934,12 @@ void model1::list_written(int buffer, uint32_t word)
 			if (w.indirect) rec = read32(rec);
 			owner = rec >= r.records_from && rec < r.records_to ? rec : 1;
 			camera_follow = w.camera_follow;
+			// the camera of the still world for frame_lights, also with no blend (not in the saved state: the
+			// drawing only)
+			if (owner == 1 && r.camera >= 0x500000) {
+				memcpy(m_list_world_camera[buffer].data(), &m_ram_b[r.camera - 0x500000], sizeof m_list_world_camera[buffer]);
+				m_list_has_world_camera[buffer] = true;
+			}
 			if (m_list_visibility_frame[buffer] != m_frame) {
 				m_list_visibility[buffer].clear();
 				m_list_replay_camera_rigs[buffer] = m_gameplay.replay_camera_rigs ?
@@ -2559,6 +2566,7 @@ void model1::blend_slots(const logic_frame &a, const logic_frame &b, double alph
 	m_blend_cut = false;
 	m_blend_zooms.clear();
 	m_replay_world_turn.reset();
+	m_world_camera_blend.reset();
 	if (alpha >= 1 && !m_replay_older) return;
 	if (a.slots.empty()) return;
 	// A view's repeated zoom writes are one projection, not separate object animations.
@@ -3099,6 +3107,7 @@ void model1::blend_by_records(const logic_frame &a, const logic_frame &b, double
 		const glm::mat3 world(raw_camera);
 		auto &turn = m_replay_world_turn.emplace();
 		for (int c = 0; c < 3; c++) for (int r = 0; r < 3; r++) turn[c * 3 + r] = world[c][r];
+		from_mat(raw_camera, m_world_camera_blend.emplace().data());
 	}
 	const bool smooth_turn = !m_blend_cut && a.turn_age > 0 && b.turn_age == 2 && !(a.turn_hold > 0 && b.turn_hold > 0);
 	glm::quat smooth_camera_turn = raw_turn;

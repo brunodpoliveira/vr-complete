@@ -1105,6 +1105,40 @@ void model1::draw_quads(bitmap_rgb32 &bitmap, const rectangle &cliprect)
 	view->y2 = save_y2;
 }
 
+bool model1::world_camera_now(std::array<float, 12> &camera) const
+{
+	if (m_replaying && m_world_camera_blend) { camera = *m_world_camera_blend; return true; }
+	if (!m_list_has_world_camera[m_picture_buffer]) return false;
+	camera = m_list_world_camera[m_picture_buffer];
+	return true;
+}
+
+std::vector<model1_raytrace::local_light> model1::frame_lights(const view_t *view) const
+{
+	auto lights = model1_raytrace::local_lights(m_rt_triangles);
+	std::array<float, 12> c;
+	const bool camera = world_camera_now(c);
+	if (!m_gameplay.world_lights || m_rt_triangles.empty() || rear_view() || m_replay_camera_active || !camera)
+		return lights;
+	std::vector<std::array<float, 4>> world;
+	m_gameplay.world_lights(world);
+	if (world.empty()) return lights;
+	for (const auto &w : world) {
+		// as view_t::transform_point does, with the world's camera for the matrix
+		const float xx = c[0] * w[0] + c[3] * w[1] + c[6] * w[2] + c[9] + view->vxx;
+		const float yy = c[1] * w[0] + c[4] * w[1] + c[7] * w[2] + c[10] + view->vyy;
+		const float zz = c[2] * w[0] + c[5] * w[1] + c[8] * w[2] + c[11] + view->vzz;
+		const glm::vec3 v(view->ayyc * xx - view->ayys * zz, yy, view->ayys * xx + view->ayyc * zz);
+		lights.push_back({v, UINT32_MAX, w[3]});
+	}
+	if (lights.size() > model1_raytrace::max_local_lights) {
+		std::partial_sort(lights.begin(), lights.begin() + model1_raytrace::max_local_lights, lights.end(),
+			[](const auto &a, const auto &b) { return glm::dot(a.position, a.position) < glm::dot(b.position, b.position); });
+		lights.resize(model1_raytrace::max_local_lights);
+	}
+	return lights;
+}
+
 glm::vec3 model1::rt_light(view_t *view) const
 {
 	glm::vec3 light = view->light;
@@ -1169,7 +1203,7 @@ void model1::raster_quads(bitmap_rgb32 &bitmap, view_t *view, int count, const g
 	if (needs_scene && !m_rt_triangles.empty()) {
 		scene = &rt_scene(temporary_scene);
 	}
-	const auto local_lights = model1_raytrace::local_lights(m_rt_triangles);
+	const auto local_lights = frame_lights(view);
 	const auto draw_quad = [&](view_t *v, const quad_t &q) {
 		if (!scene || q.rt_source == UINT32_MAX || (q.col & MOIRE) ||
 			(!rt_shadows_enabled() && !q.rt_reflection)) {
@@ -3844,7 +3878,7 @@ void model1::record_quads(view_t *view, int count)
 		data.light[0] = light.x; data.light[1] = light.y; data.light[2] = light.z;
 		data.node_base = uint32_t(m_rec_rt_nodes.size());
 		data.triangle_base = uint32_t(m_rec_rt_triangles.size());
-		const auto lights = model1_raytrace::local_lights(m_rt_triangles);
+		const auto lights = frame_lights(view);
 		data.local_light_count = uint32_t(lights.size());
 		for (size_t i = 0; i < lights.size(); i++) {
 			data.local_lights[i] = {{lights[i].position.x, lights[i].position.y, lights[i].position.z},

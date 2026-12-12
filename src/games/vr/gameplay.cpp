@@ -1,4 +1,5 @@
 #include "gameplay.h"
+#include "floodlights.h"
 #include "../settings.h"
 #include "../../machine/model1.h"
 #include <algorithm>
@@ -1566,6 +1567,10 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		if (machine.rear_view() && pc == 0xfe48dc && address == 0x501a2c)
 			return value ^ 0x8000;
 		return value;
+	};
+	// the floodlights of a night race with the ray tracer on (docs/STUDY-NIGHT.md, part 3)
+	callbacks.world_lights = [&machine, flood = std::make_shared<floodlights>()](std::vector<std::array<float, 4>> &out) {
+		flood->near(machine, out);
 	};
 	callbacks.object = [&machine, state, rival_paint](uint32_t owner, uint32_t, uint32_t polygon, uint32_t size, const float *data) {
 		object_effects effect = video_effects(machine, owner, polygon, data);
