@@ -2,6 +2,7 @@
 #include "../../../src/games/vr/profile.h"
 #include "../../../src/games/vr/controls.h"
 #include "../../../src/games/vr/gameplay.h"
+#include "../../../src/games/vr/romset.h"
 #include "../../../src/games/vr/link.h"
 #include "../../../src/host/race_replay.h"
 #include "../../../src/games/script.h"
@@ -1146,8 +1147,9 @@ static void replay_audio_capture_and_gate()
 	assert((neutral == std::array<float, 3>{0, 0, 0}));
 	const auto full = session->input_indicators({0, 255, 255, -1, -1, -1, -1, -1});
 	assert((full == std::array<float, 3>{-1, 1, 1}));
+	// The accelerator's calibrated range is 0x38-0xc0: port 151 reads as host 178, and its rest (0x30) as 0.
 	const auto partial = session->input_indicators({255, 151, 48, -1, -1, -1, -1, -1});
-	assert(partial && (*partial)[0] == 1 && std::abs((*partial)[1] - 103.0f / 207.0f) < 0.0001f && (*partial)[2] == 0);
+	assert(partial && (*partial)[0] == 1 && std::abs((*partial)[1] - 178.0f / 255.0f) < 0.0001f && (*partial)[2] == 0);
 	race_replay::race_recorder recorder(machine, race_replay::race_recording::MAX_BYTES,
 		race_replay::recording_mode::simulation);
 	assert(recorder.start().empty());
@@ -3529,8 +3531,127 @@ static void rival_wheels_with_roms(const char *dir)
 	puts("VR rival wheels: live and replay use detailed wheels only with Player-model rivals");
 }
 
+// A replay of a race with more than 16 cars (docs/ROADMAP.md, "The replay features skip cars 17 to 40"): a pack with room
+// for 40 cars races N cars, as with cars_in_race = N in settings.ini. The replay camera must follow each car of the race, with
+// the Player-model rivals off and on, and the LIVE car panel and the caption must name it.
+static model1::regions load_course_pack(const std::string &pack)
+{
+	auto loaded = romset::load(game::vr::COURSE_PACK, {pack + "/vr.zip", pack + "/model1io.zip"});
+	if (!loaded.ok) {
+		fprintf(stderr, "course pack %s: %s\n", pack.c_str(), loaded.error.c_str());
+		std::exit(1);
+	}
+	return std::move(loaded.regions);
+}
+
+static void replay_more_cars_with_pack(const char *pack, int cars)
+{
+	model1 live(load_course_pack(pack));
+	live.set_drawing(false);
+	auto host = make_game_host();
+	host->load_settings({{"cars_in_race", std::to_string(cars)}});
+	bool pc_mode = true;
+	host_context context{.machine = live, .pc_mode = pc_mode};
+	host->start(context);
+	live.reset();
+	assert(game::vr::has_room_for_cars(live));
+	rec::context runtime;
+	rec::hints map;
+	assert(map.read("assets/games/vr/vr_map.txt") && map.read("assets/games/vr/vr_pack_map.txt"));
+	runtime.attach(live.cpu(), "vr");
+	assert(rec::build_native(live.maincpu_rom(), map));
+	live.run_cpu = [&](int cycles) { runtime.run(cycles); };
+	auto play = game::make_auto_play(game::vr::ID, "views", 12345, false);
+	assert(play);
+	int frame = 0;
+	while (live.work_ram()[0x1138] != 0x14 && frame < 9000) {
+		assert(input_replay::apply(live, play->frame(++frame, live)).empty());
+		host->before_frame();
+		live.run_frame();
+		host->after_frame();
+		live.m_audio_out.clear();
+	}
+	assert(live.work_ram()[0x1138] == 0x14);
+	assert(game::vr::race_car_count(live) == cars);
+	race_replay::race_recorder recorder(live, race_replay::race_recording::MAX_BYTES,
+		race_replay::recording_mode::scenes_and_simulation);
+	assert(recorder.start().empty());
+	constexpr int RECORDED = 900;
+	for (int i = 0; i < RECORDED; i++) {
+		assert(input_replay::apply(live, play->frame(++frame, live)).empty());
+		host->before_frame();
+		assert(recorder.begin_frame().empty());
+		live.run_frame();
+		assert(recorder.end_frame().empty());
+		host->after_frame();
+		live.m_audio_out.clear();
+	}
+	recorder.stop();
+
+	auto replay_regions = load_course_pack(pack);
+	replay_regions.replay_presentation = true;
+	model1 replay(std::move(replay_regions));
+	replay.set_drawing(false);
+	race_replay::race_player scenes(replay, recorder.share(), [] {
+		assert(false && "scene playback must not reconstruct simulation");
+		return std::string("unexpected reconstruction");
+	}, {}, race_replay::race_player::mode::scenes);
+	assert(scenes.start(RECORDED).empty());
+	assert(scenes.seek(RECORDED / 2).empty());
+	assert(game::vr::initialize_replay_camera(replay));
+	const uint32_t player = replay.read32(0x501320);
+	const auto targets = replay.replay_camera_targets();
+	size_t active = 0, high = 0;
+	for (int k = 0; k < game::vr::MOST_CARS; k++) active += (replay.read32(game::vr::car_record(k)) & 0x80000000) != 0;
+	for (uint32_t owner : targets) high += game::vr::car_record_index(owner) >= game::vr::ARCADE_CARS;
+	printf("VR replay of %d cars: %zu captured targets / %zu active cars, %zu of them after car 16\n",
+		cars, targets.size(), active, high);
+	assert(active == size_t(cars) && targets.size() == active && high == size_t(cars - game::vr::ARCADE_CARS));
+
+	// cycle_replay_target visits each car one time, and comes back to the first.
+	const auto first = *replay.replay_camera_override();
+	std::vector<uint32_t> visited;
+	for (size_t i = 0; i < targets.size(); i++) {
+		assert(game::vr::cycle_replay_target(replay, 1));
+		const uint32_t owner = replay.replay_camera_override()->owner;
+		visited.push_back(owner ? owner : player);
+	}
+	std::sort(visited.begin(), visited.end());
+	assert(visited == targets);
+	assert(replay.set_replay_camera(first));
+
+	for (bool player_models : {false, true}) {
+		game::vr::set_player_model_rivals(live, player_models);
+		replay.sync_replay_render_settings(live);
+		for (uint32_t owner : targets) {
+			const int index = game::vr::car_record_index(owner);
+			if (owner == player || (index < game::vr::ARCADE_CARS && index != 1)) continue;   // (car 2 for a reference)
+			assert(replay.replay_camera_rig(owner));
+			assert(!game::vr::replay_car_panel_tiles(replay, owner).empty());
+			for (int view : {0, 1, 5}) {
+				if (view == 1 && !player_models) continue;
+				auto camera = first;
+				camera.owner = owner;
+				camera.view = view;
+				camera.cockpit = view == 1;
+				assert(replay.set_replay_camera(camera));
+				assert(scenes.seek(RECORDED / 2).empty());
+				model1_video_test::check_followed_car(replay);
+				assert(game::vr::replay_target_label(replay) == "Car " + std::to_string(index + 1));
+				if (view == 5) assert(game::vr::replay_caption_tiles(replay).size() >= 2);
+			}
+		}
+	}
+	printf("VR replay of %d cars: the camera follows car 2 and each car after car 16 in views 0, 1 and 5, with the Player-model "
+		"rivals off and on\n", cars);
+}
+
 int main(int argc, char **argv)
 {
+	if (argc == 4 && std::string(argv[2]) == "--replay-cars") {
+		replay_more_cars_with_pack(argv[1], atoi(argv[3]));
+		return 0;
+	}
 	if (argc == 3 && std::string(argv[2]) == "--rival-wheels") {
 		rival_wheels_with_roms(argv[1]);
 		linked_replay_with_roms(argv[1], true, true);

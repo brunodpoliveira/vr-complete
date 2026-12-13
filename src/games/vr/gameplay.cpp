@@ -489,7 +489,7 @@ std::vector<game::replay_camera_rig> replay_camera_rigs(model1 &machine)
 		return t;
 	};
 	std::vector<game::replay_camera_rig> rigs;
-	for (uint32_t car = 0x400d00; car <= 0x403280; car += 0x280) {
+	for (uint32_t car = CAR_RECORDS; car < car_record(race_car_count(machine)); car += CAR_RECORD_BYTES) {   // (16 to 40 cars, cars.h)
 		if (!(machine.read32(car) & 0x80000000)) continue;
 		auto angle = [&](uint32_t at) { return int16_t(machine.read16(car + at)); };
 		auto number = [&](uint32_t at) { return std::bit_cast<float>(machine.read32(car + at)); };
@@ -1379,8 +1379,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 	};
 	callbacks.replay_overlay = [&machine] { return replay_caption_tiles(machine); };
 	callbacks.replay_camera_anchor_model = [&machine](uint32_t owner, uint32_t polygon) {
-		if (owner < 0x400d00 || owner > 0x403280 || (owner - 0x400d00) % 0x280 ||
-			!(machine.read32(owner) & 0x80000000)) return false;
+		if (car_record_index(owner) < 0 || !(machine.read32(owner) & 0x80000000)) return false;
 		for (uint32_t field : {0x18u, 0xa8u, 0xacu, 0xa2u}) {
 			if (field == 0xa2 && owner != machine.read32(0x501320)) continue;
 			if (field == 0xac && owner == machine.read32(0x501320)) continue;
@@ -1395,7 +1394,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 	};
 	callbacks.replay_camera_model = [&machine, state](uint32_t owner, uint32_t &texture, uint32_t &polygon, uint32_t &size) {
 		const auto &camera = machine.replay_camera_override();
-		if (!camera || owner < 0x400d00 || owner > 0x403280) return true;
+		if (!camera || car_record_index(owner) < 0) return true;
 		if (owner != machine.read32(0x501320)) {
 			if (!state->player_model_rivals || camera->owner != owner || !machine.replay_camera_available()) return true;
 			// The followed Player-model rival uses separate detailed wheels, not FF13B9's combined set.
@@ -1429,8 +1428,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return true;
 	};
 	callbacks.rear_view_model = [&machine](uint32_t owner, uint32_t &texture, uint32_t &polygon, uint32_t &size) {
-		if (machine.read32(0x501a28) != 2 || owner < 0x400d00 || owner > 0x403280 ||
-			owner != machine.read32(0x501320)) return;
+		if (machine.read32(0x501a28) != 2 || car_record_index(owner) < 0 || owner != machine.read32(0x501320)) return;
 		const uint32_t nose = machine.read32(owner + 0xa2);
 		if (nose < 0x200000 || nose > 0x2ffff8 || polygon != machine.read32(nose)) return;
 		const uint32_t body = machine.read32(owner + 0x18);
@@ -1500,8 +1498,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return parts;
 	};
 	const auto player_model_rival = [&machine, state](uint32_t owner) {
-		return state->player_model_rivals && owner >= 0x400d00 && owner <= 0x403280 &&
-			(owner - 0x400d00) % 0x280 == 0 && owner != machine.read32(0x501320) &&
+		return state->player_model_rivals && car_record_index(owner) >= 0 && owner != machine.read32(0x501320) &&
 			(machine.read32(owner) & 0x80000000);
 	};
 	callbacks.object_visible = [&machine, player_model_rival](uint32_t owner, uint32_t polygon) {
@@ -1539,8 +1536,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			}
 			return;
 		}
-		if (!state->player_model_rivals || owner < 0x400d00 || owner > 0x403280 ||
-			(owner - 0x400d00) % 0x280 || owner == machine.read32(0x501320)) return;
+		if (!state->player_model_rivals || car_record_index(owner) < 0 || owner == machine.read32(0x501320)) return;
 		const auto descriptor_at = [&](uint32_t slot) {
 			const uint32_t descriptor = machine.read32(slot);
 			return descriptor >= 0x200000 && descriptor <= 0x2ffff8 ? descriptor : 0u;
@@ -1596,7 +1592,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 	callbacks.read32_value = [&machine, state](uint32_t pc, uint32_t address, uint32_t value) {
 		if (pc == 0xfe48dc && address == 0x501a2c) {
 			const uint32_t player = machine.read32(0x501320);
-			if (player >= 0x400d00 && player <= 0x403280 && (player - 0x400d00) % 0x280 == 0) {
+			if (car_record_index(player) >= 0) {
 				game::replay_sky_inputs inputs;
 				for (int view = 0; view < 4; ++view) {
 					const uint16_t yaw = view == 1
@@ -2559,7 +2555,7 @@ bool cycle_replay_target(model1 &machine, int direction)
 	}
 	auto targets = machine.replay_camera_targets();
 	targets.erase(std::remove_if(targets.begin(), targets.end(), [](uint32_t owner) {
-		return owner < 0x400d00 || owner > 0x403280 || (owner - 0x400d00) % 0x280;
+		return car_record_index(owner) < 0;   // (a race can have 40 cars, cars.h)
 	}), targets.end());
 	const auto &camera = machine.replay_camera_override();
 	const uint32_t player = machine.read32(0x501320);
@@ -2635,7 +2631,7 @@ std::vector<game::replay_tiles> replay_standings_tiles(model1 &machine)
 	struct racer { unsigned rank, driver, color; };
 	std::vector<racer> order;
 	const unsigned drivers = machine.read8(0x40d833);
-	for (uint32_t car = 0x400d00; car <= 0x403280; car += 0x280) {
+	for (uint32_t car = CAR_RECORDS; car < car_record(race_car_count(machine)); car += CAR_RECORD_BYTES) {
 		const unsigned driver = machine.read8(car + 4);
 		if (!(machine.read32(car) & 0x80000000) || driver >= 8 || !(drivers & (1u << driver))) continue;
 		const unsigned rank = machine.read8(car + 0x1b0) & 7, color = machine.read8(car + 0xb6);
@@ -2694,7 +2690,7 @@ std::vector<game::replay_tiles> replay_caption_tiles(model1 &machine)
 // name image (FD49A1[B6]), car number B6 + 1, rank (1B0, linked racers only), lap and speed (14).
 std::vector<game::replay_tiles> replay_car_panel_tiles(model1 &machine, uint32_t car)
 {
-	if (car < 0x400d00 || car > 0x403280 || (car - 0x400d00) % 0x280) return {};
+	if (car_record_index(car) < 0) return {};
 	// FF8926's 8x16 labels in color 3 (FF5376 draws them once).
 	auto label = [](int col, int row, std::string_view text) {
 		game::replay_tiles t{ col, row, int(text.size()), 2, std::vector<uint16_t>(text.size() * 2) };
@@ -2764,10 +2760,10 @@ std::string replay_target_label(model1 &machine)
 	if (!camera) return "Recorded car";
 	if (!camera->owner) return machine.replay_camera_available()
 		? "Player car" : "Player car unavailable";
-	if (camera->owner < 0x400d00 || camera->owner > 0x403280 || (camera->owner - 0x400d00) % 0x280)
-		return "Selected car unavailable";
+	const int index = car_record_index(camera->owner);
+	if (index < 0) return "Selected car unavailable";
 	const auto targets = machine.replay_camera_targets();
-	return "Car " + std::to_string((camera->owner - 0x400d00) / 0x280 + 1) +
+	return "Car " + std::to_string(index + 1) +
 		(!machine.replay_camera_available() || std::find(targets.begin(), targets.end(), camera->owner) == targets.end()
 			? " unavailable" : "");
 }
