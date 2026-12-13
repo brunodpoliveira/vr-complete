@@ -13,6 +13,7 @@
 #include "../../../src/machine/linked_pair.h"
 #include <glm/glm.hpp>
 #include <algorithm>
+#include <map>
 #include <cassert>
 #include <chrono>
 #include <charconv>
@@ -759,6 +760,12 @@ static size_t replay_snapshot_bytes(const model1::simulation_state &s, const gam
 	return bytes;
 }
 
+// The tests that replay the simulation race with the arcade opponent code (relody_level = 1). The C++ opponent driver of RELODY
+// level 2 runs only for the live machine (drive in src/games/vr/opponent.cpp). A second machine that replays the race runs the
+// arcade code, and its cars move in another way (docs/ROADMAP.md, "The replay simulation of race_restart_with_roms diverges").
+// The program records scene replays only, so this applies to these tests only.
+static void use_arcade_opponents(game_host &host) { host.load_settings({{"relody_level", "1"}}); }
+
 static int profile_race_replay(const char *dir, const std::string &mode, int requested, const std::string &scenario)
 {
 	const bool drawn = mode.ends_with("-drawn");
@@ -785,6 +792,7 @@ static int profile_race_replay(const char *dir, const std::string &mode, int req
 	machine.set_raytrace_reflections(false);
 	machine.enable_sound();
 	auto host = make_game_host();
+	use_arcade_opponents(*host);
 	bool pc_mode = scenario != "qualifying";
 	host_context context{.machine = machine, .pc_mode = pc_mode};
 	host->start(context);
@@ -1442,6 +1450,7 @@ static void race_replay_with_roms(const char *dir, bool native, bool camera_pict
 	live.set_drawing(false);
 	live.enable_sound();
 	auto host = make_game_host();
+	use_arcade_opponents(*host);
 	bool pc_mode = true;
 	host_context context{.machine = live, .pc_mode = pc_mode};
 	host->start(context);
@@ -3092,6 +3101,7 @@ static void race_restart_with_roms(const char *dir, bool native, bool camera_pic
 	rec::context runtime;
 	machine.set_drawing(false);
 	auto host = make_game_host();
+	use_arcade_opponents(*host);
 	bool pc_mode = true;
 	host_context context{.machine = machine, .pc_mode = pc_mode};
 	context.race_replay_enabled = true;
@@ -3113,6 +3123,8 @@ static void race_restart_with_roms(const char *dir, bool native, bool camera_pic
 	std::shared_ptr<const race_replay::race_recording> completed_recording;
 	size_t frozen_frames = 0;
 	uint64_t previous_hash = 0;
+	static const bool study_replay_diff = getenv("VR_STUDY_REPLAY_DIFF") != nullptr;
+	std::map<uint64_t, std::pair<std::vector<uint8_t>, std::vector<uint8_t>>> study_frames;
 	for (int frame = 1; frame <= 20000; frame++) {
 		const auto input = play->frame(frame, machine);
 		for (size_t port = 0; port < input.pressed.size(); port++)
@@ -3125,6 +3137,10 @@ static void race_restart_with_roms(const char *dir, bool native, bool camera_pic
 		machine.run_frame();
 		host->after_frame();
 		const int phase = machine.work_ram()[0x1138];
+		// STUDY: VR_STUDY_REPLAY_DIFF=1 keeps the RAM after each frame of the first recorded race, and the replay check below
+		// prints the bytes that differ at its first wrong frame (docs/ROADMAP.md, the replay simulation diverges).
+		if (study_replay_diff && !restarts && phase >= 0x12 && phase <= 0x14)
+			study_frames[machine.frame_number()] = {machine.nvram(), machine.work_ram()};
 		if (phase == 0x13) saw_transition = true;
 		if (restarts < 2 && phase == 0x14 && ++racing == 60) {
 			assert(saw_transition);
@@ -3170,9 +3186,30 @@ static void race_restart_with_roms(const char *dir, bool native, bool camera_pic
 					}
 					assert(host->replay()->restore_race_recording(shadow));
 					if (native) shadow_runtime.reset_run_state();
+					size_t study_index = 0;
 					for (const auto &recorded : recording->frames) {
 						const auto error = race_replay::replay_race_frame(shadow, recorded);
 						if (!error.empty()) fprintf(stderr, "VR host replay: %s\n", error.c_str());
+						if (!error.empty() && study_replay_diff) {
+							fprintf(stderr, "study: frame %zu of %zu (machine frame %llu, phase %02x)\n", study_index,
+								recording->frames.size(), (unsigned long long)shadow.frame_number(), shadow.work_ram()[0x1138]);
+							const auto it = study_frames.find(shadow.frame_number());
+							if (it == study_frames.end()) fprintf(stderr, "study: no live RAM for this frame\n");
+							else {
+								int shown = 0, total = 0;
+								const auto diff = [&](const std::vector<uint8_t> &live_ram, const std::vector<uint8_t> &replay_ram, uint32_t base) {
+									for (size_t i = 0; i < live_ram.size() && i < replay_ram.size(); i++) {
+										if (live_ram[i] == replay_ram[i]) continue;
+										++total;
+										if (shown++ < 200) fprintf(stderr, "study: %06zx live %02x replay %02x\n", base + i, live_ram[i], replay_ram[i]);
+									}
+								};
+								diff(it->second.first, shadow.nvram(), 0x400000);
+								diff(it->second.second, shadow.work_ram(), 0x500000);
+								fprintf(stderr, "study: %d bytes differ\n", total);
+							}
+						}
+						++study_index;
 						assert(error.empty());
 					}
 				}
