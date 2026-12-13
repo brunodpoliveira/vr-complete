@@ -36,6 +36,33 @@ struct model1_video_test
 		machine.m_gpu3d_verify = 0;
 	}
 
+	// One draw: the lights of each ray-traced batch (model1::frame_lights), in the view. With `body`, also the origin of the
+	// followed car's body in the view, moved as free_cam_point moves the world's points.
+	static std::vector<model1_raytrace::local_light> drawn_lights(model1 &machine, std::optional<glm::vec3> *body = nullptr)
+	{
+		std::vector<model1_raytrace::local_light> seen;
+		machine.m_seen_lights = &seen;
+		const auto select = machine.m_gameplay.replay_camera_model;
+		const uint32_t owner = machine.replay_camera_override() ? machine.replay_camera_override()->owner : 0;
+		const uint32_t followed = owner ? owner : machine.read32(0x501320);
+		if (body) {
+			body->reset();
+			machine.m_gameplay.replay_camera_model = [&](uint32_t object, uint32_t &texture, uint32_t &polygon, uint32_t &size) {
+				if (object == followed && machine.m_gameplay.replay_camera_anchor_model(object, polygon)) {
+					model1::point_t p{};
+					machine.m_view->transform_point(&p);
+					machine.free_cam_point(&p, false, true);
+					*body = glm::vec3(p.x, p.y, p.z);
+				}
+				return select(object, texture, polygon, size);
+			};
+		}
+		machine.redraw();
+		machine.m_gameplay.replay_camera_model = select;
+		machine.m_seen_lights = nullptr;
+		return seen;
+	}
+
 	static void ready_replay_scene(model1 &machine)
 	{
 		machine.m_listctl[0] = 0;
@@ -3683,8 +3710,155 @@ static void replay_more_cars_with_pack(const char *pack, int cars)
 		"rivals off and on\n", cars);
 }
 
+// A night race with the ray tracer on, then its scene replay (the project owner's report of 2026-12-13: "the replay doesn't
+// do light illumination correctly"). The replay camera must move the lights as it moves the world: the floodlights and the
+// car lights (model1::add_world_lights and add_object_lights).
+//  1. The replay in the race's own view gives the same lights as the race.
+//  2. In other views and on other cars, the followed car has its own lights (within 4 units of its body), and the
+//     floodlights near it are there.
+static void replay_lights_with_pack(const char *pack, const char *pictures)
+{
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	model1 live(load_course_pack(pack));
+	live.set_drawing(false);
+	auto host = make_game_host();
+	host->load_settings({{"time_of_day", "night"}});
+	bool pc_mode = true;
+	host_context context{.machine = live, .pc_mode = pc_mode};
+	host->start(context);
+	live.reset();
+	live.set_raytrace_shadows(true);
+	live.set_raytrace_reflections(true);
+	rec::context runtime;
+	rec::hints map;
+	assert(map.read("assets/games/vr/vr_map.txt") && map.read("assets/games/vr/vr_pack_map.txt"));
+	runtime.attach(live.cpu(), "vr");
+	assert(rec::build_native(live.maincpu_rom(), map));
+	live.run_cpu = [&](int cycles) { runtime.run(cycles); };
+	auto play = game::make_auto_play(game::vr::ID, "views", 12345, false);
+	assert(play);
+	int frame = 0;
+	while (live.work_ram()[0x1138] != 0x14 && frame < 9000) {
+		assert(input_replay::apply(live, play->frame(++frame, live)).empty());
+		host->before_frame();
+		live.run_frame();
+		host->after_frame();
+		live.m_audio_out.clear();
+	}
+	assert(live.work_ram()[0x1138] == 0x14);
+	race_replay::race_recorder recorder(live, race_replay::race_recording::MAX_BYTES,
+		race_replay::recording_mode::scenes);
+	assert(recorder.start().empty());
+	constexpr int RECORDED = 600;
+	for (int i = 0; i < RECORDED; i++) {
+		assert(input_replay::apply(live, play->frame(++frame, live)).empty());
+		host->before_frame();
+		assert(recorder.begin_frame().empty());
+		live.run_frame();
+		assert(recorder.end_frame().empty());
+		host->after_frame();
+		live.m_audio_out.clear();
+	}
+	recorder.stop();
+	assert(live.night_sky() && live.rt_shadows_enabled() && live.rt_reflections_enabled());
+	live.set_drawing(true);
+	const auto race = model1_video_test::drawn_lights(live);
+	const auto save = [&](model1 &machine, const std::string &name) {
+		if (!pictures) return;
+		const std::string path = std::string(pictures) + "/" + name + ".png";
+		assert(write_png(path.c_str(), machine.frame().data(), machine.frame_w(), machine.frame_h()));
+	};
+	save(live, "race");
+	printf("VR replay lights: the race frame has %zu lights\n", race.size());
+	assert(!race.empty());
+
+	auto replay_regions = load_course_pack(pack);
+	replay_regions.replay_presentation = true;
+	model1 replay(std::move(replay_regions));
+	replay.set_drawing(true);
+	replay.sync_replay_render_settings(live);
+	race_replay::race_player scenes(replay, recorder.share(), [] {
+		assert(false && "scene playback must not reconstruct simulation");
+		return std::string("unexpected reconstruction");
+	}, {}, race_replay::race_player::mode::scenes);
+	assert(scenes.start(RECORDED).empty());
+	assert(game::vr::initialize_replay_camera(replay));
+	fprintf(stderr, "VR replay lights: the replay machine: night %d, shadows %d, reflections %d\n", replay.night_sky(),
+		replay.rt_shadows_enabled(), replay.rt_reflections_enabled());
+	assert(replay.night_sky() && replay.rt_shadows_enabled() && replay.rt_reflections_enabled());
+	const auto first = *replay.replay_camera_override();
+	const auto same = [](const std::vector<model1_raytrace::local_light> &a, const std::vector<model1_raytrace::local_light> &b) {
+		if (a.size() != b.size()) return false;
+		for (const auto &l : a)
+			if (!std::any_of(b.begin(), b.end(), [&](const auto &m) { return glm::length(l.position - m.position) < 0.05f; }))
+				return false;
+		return true;
+	};
+	// 1. One of the player's views is the race's camera.
+	int matched = -1;
+	for (int view = 0; view < 4 && matched < 0; view++) {
+		auto camera = first;
+		camera.owner = 0;
+		camera.view = view;
+		camera.cockpit = false;
+		assert(replay.set_replay_camera(camera));
+		assert(scenes.seek(RECORDED).empty());
+		const auto lights = model1_video_test::drawn_lights(replay);
+		float worst = 0;
+		for (const auto &l : race) {
+			float best = 1e30f;
+			for (const auto &m : lights) best = std::min(best, glm::length(l.position - m.position));
+			worst = std::max(worst, best);
+		}
+		const auto kinds = [](const std::vector<model1_raytrace::local_light> &v) {
+			size_t faces = 0, flood = 0, cars = 0;
+			for (const auto &l : v) (l.source != UINT32_MAX ? faces : l.direction == glm::vec3(0) ? flood : cars)++;
+			return std::to_string(faces) + " lamp faces, " + std::to_string(flood) + " floodlights, " + std::to_string(cars) +
+				" car lights";
+		};
+		printf("VR replay lights: player's view %d has %zu lights (%s), the race %zu (%s); the race light furthest from a "
+			"replay light: %.3f units\n", view, lights.size(), kinds(lights).c_str(), race.size(), kinds(race).c_str(), worst);
+		if (same(race, lights) && same(lights, race)) matched = view;
+	}
+	save(replay, "replay-race-view");
+	assert(matched >= 0);
+	// 2. Other views, and other cars.
+	const uint32_t player = replay.read32(0x501320);
+	int followed = 0;
+	for (uint32_t owner : replay.replay_camera_targets()) {
+		if (owner != player && game::vr::car_record_index(owner) > 3) continue;   // (the player and cars 2 to 4)
+		for (int view : {0, 1, 5}) {
+			auto camera = first;
+			camera.owner = owner == player ? 0 : owner;
+			camera.view = view;
+			camera.cockpit = view == 1;
+			assert(replay.set_replay_camera(camera));
+			assert(scenes.seek(RECORDED).empty());
+			std::optional<glm::vec3> body;
+			const auto lights = model1_video_test::drawn_lights(replay, &body);
+			assert(replay.replay_camera_available() && body);
+			float nearest = 1e30f;
+			for (const auto &l : lights) nearest = std::min(nearest, glm::length(l.position - *body));
+			const size_t no_model = size_t(std::count_if(lights.begin(), lights.end(),
+				[](const auto &l) { return l.source == UINT32_MAX && l.direction == glm::vec3(0); }));
+			printf("VR replay lights: car %d view %d: %zu lights, the nearest %.2f units from the body, %zu without a "
+				"direction\n", game::vr::car_record_index(owner) + 1, view, lights.size(), nearest, no_model);
+			assert(nearest < 4.0f && no_model > 0);
+			save(replay, "replay-car" + std::to_string(game::vr::car_record_index(owner) + 1) + "-view" + std::to_string(view));
+			++followed;
+		}
+	}
+	assert(followed >= 6);
+	printf("VR replay lights: the race's view (player's view %d) has the race's %zu lights, and %d replay views have the "
+		"followed car's lights\n", matched, race.size(), followed);
+}
+
 int main(int argc, char **argv)
 {
+	if ((argc == 3 || argc == 4) && std::string(argv[2]) == "--replay-lights") {
+		replay_lights_with_pack(argv[1], argc == 4 ? argv[3] : nullptr);
+		return 0;
+	}
 	if (argc == 4 && std::string(argv[2]) == "--replay-cars") {
 		replay_more_cars_with_pack(argv[1], atoi(argv[3]));
 		return 0;

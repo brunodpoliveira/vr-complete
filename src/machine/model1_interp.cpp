@@ -673,6 +673,8 @@ template <typename Archive> void model1::archive_render_scene(Archive &ar)
 		ar.section("list-camera");
 		ar(m_list_camera[b],
 			m_list_has_camera[b], m_list_rear_target[b], m_list_replay_camera_target[b]);
+		// the camera of the still world (frame_lights): a replay places the floodlights with it
+		ar(m_list_world_camera[b], m_list_has_world_camera[b]);
 		ar.section("list-replay-cameras");
 		ar(m_list_replay_camera_rigs[b]);
 	}
@@ -935,7 +937,7 @@ void model1::list_written(int buffer, uint32_t word)
 			owner = rec >= r.records_from && rec < r.records_to ? rec : 1;
 			camera_follow = w.camera_follow;
 			// the camera of the still world for frame_lights, also with no blend (not in the saved state: the
-			// drawing only)
+			// drawing and the replay scenes only)
 			if (owner == 1 && r.camera >= 0x500000) {
 				memcpy(m_list_world_camera[buffer].data(), &m_ram_b[r.camera - 0x500000], sizeof m_list_world_camera[buffer]);
 				m_list_has_world_camera[buffer] = true;

@@ -69,7 +69,12 @@ void floodlights::build(model1 &m, uint32_t base, uint32_t count, uint32_t car)
 		along[k + 1] = along[k] + d;
 	}
 	const float length = along[count];
-	if (!(length > 0)) { m_line.clear(); return; }
+	// (a lap of a course is some thousands of units: a longer line is not a course line, and its loop below never ends)
+	if (!(length > 0) || !(length < 1e6f)) {
+		if (m_debug) fprintf(stderr, "flood: line %06x, %u points, length %g: no lights\n", base, count, length);
+		m_line.clear();
+		return;
+	}
 	for (uint32_t k = 0; k < count; k++) m_line[k].y -= y * along[k] / length;
 	// the height of the road at the car
 	const uint32_t at_car = nearest_point(m_line, read_float(m, car + car_field::X), read_float(m, car + car_field::Z));
@@ -92,6 +97,18 @@ void floodlights::build(model1 &m, uint32_t base, uint32_t count, uint32_t car)
 			y, m_lights.size());
 }
 
+void floodlights::copy_from(floodlights &source)
+{
+	if (&source == this) return;
+	std::scoped_lock lock(m_lock, source.m_lock);
+	if (source.m_lights.empty() || (m_base == source.m_base && m_count == source.m_count && m_lights.size() == source.m_lights.size()))
+		return;
+	m_base = source.m_base;
+	m_count = source.m_count;
+	m_line = source.m_line;
+	m_lights = source.m_lights;
+}
+
 void floodlights::near(model1 &m, std::vector<game::world_light> &out)
 {
 	if (!m.night_sky() || !m.rt_shadows_enabled() || !m.rt_reflections_enabled()) return;
@@ -104,7 +121,11 @@ void floodlights::near(model1 &m, std::vector<game::world_light> &out)
 	if (count < 8 || count > 4000) return;
 	std::lock_guard lock(m_lock);
 	if (base != m_base || count != m_count) build(m, base, count, car);
-	const float cx = read_float(m, car + car_field::X), cy = read_float(m, car + 0x22), cz = read_float(m, car + car_field::Z);
+	// The lamps stand along the player's line. A replay that follows another car lights the lamps near that car.
+	const uint32_t followed = m.replay_camera_override() ? m.replay_camera_override()->owner : 0;
+	const uint32_t near_car = followed && car_record_index(followed) >= 0 ? followed : car;
+	const float cx = read_float(m, near_car + car_field::X), cy = read_float(m, near_car + 0x22),
+		cz = read_float(m, near_car + car_field::Z);
 	if (m_debug && m_debug_frame % 60 == 1 && !m_line.empty()) {
 		const uint32_t at = nearest_point(m_line, cx, cz);
 		std::array<float, 12> c;
