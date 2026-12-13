@@ -1235,7 +1235,7 @@ private:
 		std::string text;
 		for (const auto &name : driver_names) text += (text.empty() ? "" : ",") + name;
 		fprintf(stderr, "driver names: %s (kept in settings.ini)\n", text.c_str());
-		ctx->settings_changed();
+		if (ctx->settings_changed) ctx->settings_changed();   // (a test host has no settings.ini)
 	}
 	// The name of a driver for the menu pages and the notes: "YOU", or the name of three letters.
 	std::string roster_name(int driver) const
