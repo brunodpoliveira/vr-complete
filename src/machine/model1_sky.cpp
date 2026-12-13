@@ -747,7 +747,7 @@ void model1::regrade_pens()
 
 void model1::grade_sky_rows(sky_art &a) const
 {
-	if (!m_grade_on || a.h <= 1 || a.px.size() < size_t(a.w) * a.h) return;
+	if (!m_grade_on || !m_grade_scene || a.h <= 1 || a.px.size() < size_t(a.w) * a.h) return;
 	const auto &h = m_grade_horizon;
 	if (!(h[0] == 1.0f && h[1] == 1.0f && h[2] == 1.0f)) {
 		for (int y = 0; y < a.h; y++) {

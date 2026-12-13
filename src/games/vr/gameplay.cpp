@@ -1169,6 +1169,10 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return uint16_t(snapshot.race[offset] | uint16_t(snapshot.race[offset + 1]) << 8);
 	};
 	callbacks.frame_end = [&machine, state] {
+		// The time of day and the saturation act only on screens that show the course: the course screen (phase 10) and
+		// the name entry (phase 1E) use the backdrop pens for their own art (docs/STUDY-NIGHT.md, section 12).
+		const uint8_t screen_phase = machine.work_ram()[0x1138];
+		machine.set_grade_scene(screen_phase != 0x10 && screen_phase != 0x1e);
 		// STUDY: VR_STUDY_CANARY=1 fills 503100-51FFFF (free in the arcade layout, docs/STUDY-MORE-CARS.md) with A5 after the boot
 		// clear (FE1469), and reports each 600 frames how many bytes the game changed there.
 		static const bool study_canary = getenv("VR_STUDY_CANARY") != nullptr;

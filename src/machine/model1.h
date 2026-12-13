@@ -256,7 +256,18 @@ public:
 	void set_saturation(int percent) { percent = std::clamp(percent, 0, 200); if (percent != m_saturation) { m_saturation = percent; rebuild_grade(); } }
 	int saturation() const { return m_saturation; }
 	// a night grade (stars on): the panorama has its night skybox, and the lamps give more light (docs/STUDY-NIGHT.md)
-	bool night_sky() const { return m_grade_on && m_grade.stars > 0; }
+	bool night_sky() const { return m_grade_on && m_grade_scene && m_grade.stars > 0; }
+	// The game says if the screen now shows the course (the race, the grid, the attract race). The grade acts only then:
+	// a menu screen uses the backdrop pens for its own art, and keeps its colours (docs/STUDY-NIGHT.md, section 12).
+	void set_grade_scene(bool on)
+	{
+		if (on == m_grade_scene) return;
+		m_grade_scene = on;
+		++m_grade_gen;
+		if (m_grade_on) regrade_pens();
+		m_sky_scaled_for = nullptr;
+	}
+	bool grade_scene() const { return m_grade_scene; }
 	uint32_t grade_colour(uint32_t c, bool backdrop = false) const
 	{
 		const int r = int(c >> 16 & 0xff), g = int(c >> 8 & 0xff), b = int(c & 0xff);
@@ -1043,6 +1054,7 @@ private:
 	colour_grade m_grade;
 	int m_saturation = 100;
 	bool m_grade_on = false;
+	bool m_grade_scene = true;                       // set_grade_scene: the screen shows the course
 	std::array<float, 3> m_grade_horizon{ 1, 1, 1 };
 	std::array<float, 9> m_grade_inverse{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };   // of the backdrop matrix: a graded sky pixel back to its own colour
 	uint64_t m_grade_gen = 0;                        // one more for each new grade: a part of each sky's palette signature
@@ -1054,7 +1066,7 @@ private:
 	std::vector<bool> m_grade_sky_pens = std::vector<bool>(0x2000);   // the palette blocks of the hi-res skies (add_sky)
 	bool grade_pen(int i) const
 	{
-		return m_grade_on && (m_grade_sky_pens[size_t(i & 0x1fff)] ||
+		return m_grade_on && m_grade_scene && (m_grade_sky_pens[size_t(i & 0x1fff)] ||
 			(m_video && unsigned(i - m_video->grade_pen_first) < unsigned(m_video->grade_pen_count)));
 	}
 
