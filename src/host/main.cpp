@@ -3881,6 +3881,19 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	bool prepare_pause_replay = false;
 	bool watch_replay_requested = false;
 	bool menu_plays_attract = false;
+	// The pause menu of a solo race: Restart race (the race from its grid, as Shift+F3) and Quit race (the game from its
+	// title screen, as F3). Both run when the menu closes.
+	bool restart_race_requested = false, quit_race_requested = false;
+	auto add_race_items = [&](menu_page &page) {
+		if (cabinet_count != 1 || network_cabinet.active() || lan.role() != LAN_OFF ||
+			!cabinets[0]->game->in_active_race())
+			return;
+		if (cabinets[0]->game->supports_quick_restart_race())
+			page.items.push_back({"Restart race", "Start this race again from the grid, with the same course, car and settings.",
+				{}, {}, [&] { restart_race_requested = true; join_overlay.close(); }});
+		page.items.push_back({"Quit race", "End this race and go back to the title screen. Your settings stay.",
+			{}, {}, [&] { quit_race_requested = true; join_overlay.close(); }});
+	};
 	auto solo_race_replay = [&] {
 		return cabinet_count == 1 && !network_cabinet.active() && lan.role() == LAN_OFF &&
 			cabinets[0]->replay_active && cabinets[0]->replay_session->instant() &&
@@ -3907,6 +3920,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				page.items.push_back({"Sound", "Overall volume, music and effects.", {}, {}, [&] { join_overlay.push(sound_page()); }});
 			page.items.push_back({"Controls", "Configure each player's controller and keyboard.", {}, {},
 				[&] { join_overlay.push(controls_page()); }});
+			if (solo_replay) add_race_items(page);
 			page.items.push_back(quit_item([&] { running = false; }));
 			return page;
 		}
@@ -3941,6 +3955,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		page.items.push_back({"Controls", "Configure each player's controller and keyboard.", {}, {},
 			[&] { join_overlay.push(controls_page()); }});
 		if (racing) {
+			if (solo_race) add_race_items(page);
 			page.items.push_back(quit_item([&] { running = false; }));
 			return page;
 		}
@@ -5607,6 +5622,18 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		if (watch_replay_requested) {
 			watch_replay_requested = false;
 			start_race_replays(false, true);
+		}
+		if (restart_race_requested || quit_race_requested) {
+			const bool restart = restart_race_requested;
+			restart_race_requested = quit_race_requested = false;
+			stop_race_replays();
+			paused = false;
+			if (restart) restart_solo_race(false);
+			else if (!reset_both()) return 1;
+			frame_clock.reset();
+			last = SDL_GetTicksNS();
+			if (audio) SDL_ResumeAudioStreamDevice(audio.get());
+			fprintf(stderr, "two cabinets: %s from the pause menu\n", restart ? "restart race" : "quit race");
 		}
 		if (lan_open_requested) {
 			lan_open_requested = false;

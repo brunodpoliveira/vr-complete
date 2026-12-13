@@ -287,6 +287,7 @@ void model1::find_sky()
 		for (auto &[base, v] : votes)
 			if (v > best_votes) { best_votes = v; best = &a; best_base = base; }
 	}
+	if (best && best->original && !own_sky_panorama()) best_votes = 0;   // (the game's own sky: its tiles now)
 	if (best_votes >= 2) {
 		m_sky_now = m_sky_last = best;
 		m_sky_base = best_base;
@@ -296,6 +297,7 @@ void model1::find_sky()
 	}
 	// nothing distinctive in view (open sky): carry on from the last placement by the scroll, as
 	// long as the columns on screen are that sky's (not a new stage's, or a screen between)
+	if (m_sky_last && m_sky_last->original && !own_sky_panorama()) m_sky_last = nullptr;
 	if (m_sky_last) {
 		const int d = ((tx0 - m_sky_last_tx0 + 256) & 511) - 256;
 		const int base = (m_sky_base + d) & 2047;
