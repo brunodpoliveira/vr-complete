@@ -794,6 +794,13 @@ private:
 	sky_art *m_sky_now = nullptr, *m_sky_last = nullptr;
 	bool m_sky_smooth = false;
 	bool sky_filter() const { return m_sky_smooth && (!(m_video && m_video->sky_replay_only) || m_scale > 1); }
+	// The game's own skies (sky_art::original) as a panorama: always, or with sky_replay_only in a replay, with the
+	// background filter, or at night. A picture of a converted course (load_sky) has no such rule: its tiles are only a
+	// rough copy of it (docs/ROADMAP.md, report 20).
+	bool own_sky_panorama() const
+	{
+		return !m_video->sky_replay_only || m_replay_camera_active || sky_filter() || night_sky();
+	}
 	bool m_blend_cut = false, m_replay_older = false;   // smooth motion at a cut: the older list shown
 	// The blended still world's camera turn (column-major), for replay cameras.
 	std::optional<std::array<float, 9>> m_replay_world_turn;

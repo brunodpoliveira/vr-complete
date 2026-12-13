@@ -1761,7 +1761,8 @@ void model1::draw_tiles(bitmap_rgb32 &bitmap, const rectangle &cliprect, int lay
 		// the sky layer: note where each pixel came from, for a hi-res replacement (drawn once a game
 		// frame; which panorama and where, every time)
 		// (a night skybox, docs/STUDY-NIGHT.md, also in the race: its stars and moon are in the panorama only)
-		const bool panorama = !m_video->sky_replay_only || m_replay_camera_active || sky_filter() || night_sky();
+		const bool panorama = own_sky_panorama() || std::any_of(m_skies.begin(), m_skies.end(),
+			[](const sky_art &a) { return !a.original; });
 		if (panorama && m_skies.empty()) init_skies();
 		sky = panorama && !m_skies.empty() && m_wide_frame;
 		if (m_l4_frame != m_frame || m_l4_ext != m_ext || m_l4_coords != sky || m_l4_wide != m_wide_frame ||
