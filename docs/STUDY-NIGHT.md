@@ -125,7 +125,7 @@ Three sheets of pictures on 2026-12-12 (`/home/pc/MEGA/code/vr/tod-sheets/night-
 
 ### 7.4 Limits
 
-- In the 4:3 shape the program draws no panorama, so the night sky has the dark grade and no stars.
+- In the 4:3 shape at 1x the program drew no panorama, so the night sky had the dark grade and no stars. Section 11 corrects this.
 - The skybox finds the sky by its blue colour. A sky of another colour, such as the orange sky of Metropolis, gets the dark grade with no stars.
 - The moon is at one place of each panorama. Some camera angles do not show it.
 - A cup that was saved before Night can give other times to its next races, because the cup now picks among 6 times.
@@ -256,3 +256,16 @@ The pictures and the tests use the CPU ray tracer. The GPU ray tracer of a race 
 - The Metal shader of `gpu3d_metal.mm` has the same change, but this PC cannot compile it. A Mac build must check it.
 - One headlight for each car, on its middle line, not two. Two would double the cost.
 - The 64 nearest lights include all lamps, floodlights and car lights. With 40 cars, the far ones get no light.
+
+## 11. Stars in 4:3 (2026-12-12, not committed)
+
+His question on the sheet of part 4 (4:3 at 1x): "what about the stars on the background plate? are they there?" They were not. His word: "Yes, add 4:3 stars". The work is on the branch `vr-night5`, made from `65241ac`.
+
+| Item | Where | What it does |
+| --- | --- | --- |
+| The cause | `model1::draw_tiles` (`src/machine/model1.cpp`) | At 1x in 4:3 a short path draws the tile layers straight to the picture. That path skipped the panorama, and the night skybox (its stars and moon) is in the panorama only. Above 1x, and in widescreen, the stars were already there. |
+| The correction | the same function | At night the sky layer does not take the short path. So the panorama with the night skybox draws at each scale and shape. By day nothing changes. |
+
+Sheet `/home/pc/MEGA/code/vr/tod-sheets/night-stars-4x3.png` (script `/home/pc/vr-sets/tools/stars43-shots.sh`): Big Forest, Bay Bridge and Acropolis at night, at 1x in 4:3, with stars.
+
+Tests (script `/home/pc/vr-sets/tools/night5-tests.sh`), 2026-12-12, all pass: the cup test, and strict lockstep at night on Bay Bridge (16:9, and 4:3 with the ray tracer and the COUPE), Big Forest (4:3, the ray tracer and the PROTOTYPE), and Surfers Road (16:9 with 60 % saturation, and 4:3): 5 of 5 races equal.
