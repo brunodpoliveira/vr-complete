@@ -131,7 +131,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 {
 	model1 m{ model1::regions(regions) };
 	// (the study log of gameplay.cpp needs the drawing, and so do VR_SHOT_AFTER and VR_SHOT_RACE)
-	m.set_drawing(getenv("VR_LOG_CAR_OBJECTS") != nullptr || getenv("VR_SHOT_AFTER") != nullptr || getenv("VR_SHOT_RACE") != nullptr);
+	m.set_drawing(getenv("VR_LOG_CAR_OBJECTS") != nullptr || getenv("VR_SHOT_AFTER") != nullptr || getenv("VR_SHOT_RACE") != nullptr || getenv("VR_SHOT_FRAMES") != nullptr);
 	// VR_SHOT_ASPECT=W/H as a number, for example 1.7778 (report 7.1): the pictures are wide, as in the host, with the HUD
 	// pinned to the edges (model1::pin_hud_tiles).
 	if (const char *e = getenv("VR_SHOT_ASPECT")) m.set_aspect(float(atof(e)));
@@ -147,7 +147,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	if (const char *e = getenv("VR_TIME_OF_DAY"); e && game::vr::time_of_day_from(e) >= 0)
 		m.set_colour_grade(game::vr::time_of_day_grade(game::vr::time_of_day_from(e)));
 	if (const char *e = getenv("VR_SHOT_SATURATION")) m.set_saturation(atoi(e));
-	if ((getenv("VR_SHOT_AFTER") || getenv("VR_SHOT_RACE")) && !getenv("VR_NO_BACKDROPS"))
+	if ((getenv("VR_SHOT_AFTER") || getenv("VR_SHOT_RACE") || getenv("VR_SHOT_FRAMES")) && !getenv("VR_NO_BACKDROPS"))
 		fprintf(stderr, "backdrop pictures: %d\n", pack_backdrops::load(m, pack_folder + "/backdrops"));
 	std::unique_ptr<model1> reference;
 	if (lockstep) {
@@ -310,8 +310,15 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				if (atoi(c) == racing) return true;
 			return false;
 		};
+		// VR_SHOT_FRAMES=N[,N...]: the same picture at each of these frames of the test, in any phase (the menu screens too)
+		const char *frames = getenv("VR_SHOT_FRAMES");
+		const auto shot_frame = [&] {
+			for (const char *c = frames; c && *c; c = strchr(c, ',') ? strchr(c, ',') + 1 : "")
+				if (atoi(c) == frame) return true;
+			return false;
+		};
 		static int shot_racing = -1;   // (one picture for each race frame)
-		if (getenv("VR_DUMP_DIR") && ((after && racing > 600 && phase != 0x14 && frame % std::max(1, atoi(after)) == 0) ||
+		if (getenv("VR_DUMP_DIR") && (shot_frame() || (after && racing > 600 && phase != 0x14 && frame % std::max(1, atoi(after)) == 0) ||
 			(at && phase == 0x14 && racing != shot_racing && shot_now() && (shot_racing = racing) >= 0))) {
 			// VR_LOG_CAR_PLACES=1 (report 4): with each picture, each car's model pointer and its distance from the player
 			if (getenv("VR_LOG_CAR_PLACES")) {

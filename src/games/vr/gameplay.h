@@ -75,7 +75,8 @@ struct gameplay_state : game::gameplay_state
 	// Cars FEFB8F drew into the display list being written, and whether its car pass has run.
 	// FF7C40 rebuilds the cell mask between the car pass and the scenery, so the mask the
 	// draw-distance supplement reads isn't always the one the arcade's cars were tested with.
-	std::array<bool, 16> listed_cars{};
+	// (One for each car record of a 40-car pack, cars.h: a race of 17 to 40 cars draws records 16 and up.)
+	std::array<bool, MOST_CARS> listed_cars{};
 	bool car_pass_seen = false;
 	// Animated props whose visibility gate the CPU read, with the gate's result: prop_gates for
 	// the current game update, gated_props for the update whose scenery list FF7DC5 completed.

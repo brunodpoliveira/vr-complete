@@ -2473,7 +2473,7 @@ void model1::push_object(uint32_t tex_adr, uint32_t poly_adr, uint32_t size, flo
 		}
 		// a time of day, the saturation (set_colour_grade): the world only, not the HUD views and the screen-space overlays,
 		// and not a lamp (docs/STUDY-NIGHT.md)
-		if (m_grade_on && world && !surface.lamp) cquad.col = grade_colour(cquad.col);
+		if (m_grade_on && m_grade_scene && world && !surface.lamp) cquad.col = grade_colour(cquad.col);
 		if (m_object_fade < 1) {
 			uint32_t c = cquad.col & ~0xffffffu;
 			for (int sh = 0; sh <= 16; sh += 8)

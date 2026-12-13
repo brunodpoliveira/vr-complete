@@ -696,11 +696,12 @@ void note_listed_car(model1 &machine, gameplay_state &state)
 	const uint32_t caller = machine.read32(machine.cpu().reg(31));
 	if (caller != 0xfefc3c && caller != 0xfefca4 && caller != 0xfefce6 && caller != 0xfefd18) return;
 	const uint32_t car = machine.cpu().reg(19);
-	if (car < 0x400d00 || car > 0x403280 || (car - 0x400d00) % 0x280) {
+	const int index = car_record_index(car);   // (0 to 39: a race can have 40 cars, cars.h)
+	if (index < 0) {
 		fprintf(stderr, "VR draw distance: invalid drawn car record %06x\n", car);
 		std::abort();
 	}
-	state.listed_cars[(car - 0x400d00) / 0x280] = true;
+	state.listed_cars[size_t(index)] = true;
 	state.car_pass_seen = true;
 }
 
@@ -777,7 +778,7 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 			if (!supplement_cell(state, cell)) continue;
 			// (the cars this list already has, not the mask: FF7C40 rebuilt it after the car pass,
 			// and a car crossing a cell edge was drawn by both, or for a list by neither)
-			if (state.listed_cars[(car - 0x400d00) / 0x280]) continue;
+			if (state.listed_cars[size_t(car_record_index(car))]) continue;
 			if (!state.car_pass_seen && (machine.read32(0x501ac0 + cell / 32 * 4) & (1u << (cell % 32)))) continue;
 			auto number = [&](uint32_t offset) { return std::bit_cast<float>(machine.read32(car + offset)); };
 			auto angle = [&](uint32_t offset) { return int16_t(machine.read16(car + offset)); };
@@ -1168,6 +1169,10 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return uint16_t(snapshot.race[offset] | uint16_t(snapshot.race[offset + 1]) << 8);
 	};
 	callbacks.frame_end = [&machine, state] {
+		// The time of day and the saturation act only on screens that show the course: the course screen (phase 10) and
+		// the name entry (phase 1E) use the backdrop pens for their own art (docs/STUDY-NIGHT.md, section 12).
+		const uint8_t screen_phase = machine.work_ram()[0x1138];
+		machine.set_grade_scene(screen_phase != 0x10 && screen_phase != 0x1e);
 		// STUDY: VR_STUDY_CANARY=1 fills 503100-51FFFF (free in the arcade layout, docs/STUDY-MORE-CARS.md) with A5 after the boot
 		// clear (FE1469), and reports each 600 frames how many bytes the game changed there.
 		static const bool study_canary = getenv("VR_STUDY_CANARY") != nullptr;

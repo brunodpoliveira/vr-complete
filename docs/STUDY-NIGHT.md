@@ -131,7 +131,7 @@ Three sheets of pictures on 2026-12-12 (`/home/pc/MEGA/code/vr/tod-sheets/night-
 - A cup that was saved before Night can give other times to its next races, because the cup now picks among 6 times.
 - A sky picture that the player adds (`stage_*.png`, `src/host/backgrounds.h`) gets no grade, at any time of day. The VR courses use such a picture only in replays or with Background filtering on.
 
-## 8. Part 2: the lamps of the courses as lights (2026-12-12, not committed)
+## 8. Part 2: the lamps of the courses as lights (2026-12-12, merged as c8e9fc8)
 
 His word: "start part 2". The work is on the branch `vr-night2`, made from `5a29610`.
 
@@ -172,7 +172,7 @@ Script `/home/pc/vr-sets/tools/night2-tests.sh`, 2026-12-12, all pass:
 - A light reaches 16 units. The street lamps stand beside the road, so their pools are small and show mostly near the road edge.
 - With the ray tracer off, the lamps light nothing. The glass of the street lamps still shines at night.
 
-## 9. Part 3: floodlights along the road (2026-12-12, not committed)
+## 9. Part 3: floodlights along the road (2026-12-12, merged as b18f350)
 
 His word: "start part 3". The work is on the branch `vr-night3`, made from `c8e9fc8`.
 
@@ -211,7 +211,7 @@ Script `/home/pc/vr-sets/tools/night3-tests.sh`, 2026-12-12, all pass:
 - A light reaches 16 units. The road between two lights gets less light.
 - The 64 nearest lights include the lamps of part 2. In a tunnel with many lamps, fewer floodlights reach the ray tracer.
 
-## 10. Part 4: car lights (2026-12-12, not committed)
+## 10. Part 4: car lights (2026-12-12, merged as 65241ac)
 
 His word: "start part 4, install SPIRV-Cross". The work is on the branch `vr-night4`, made from `b18f350`.
 
@@ -257,7 +257,7 @@ The pictures and the tests use the CPU ray tracer. The GPU ray tracer of a race 
 - One headlight for each car, on its middle line, not two. Two would double the cost.
 - The 64 nearest lights include all lamps, floodlights and car lights. With 40 cars, the far ones get no light.
 
-## 11. Stars in 4:3 (2026-12-12, not committed)
+## 11. Stars in 4:3 (2026-12-12, merged as f3bfe24)
 
 His question on the sheet of part 4 (4:3 at 1x): "what about the stars on the background plate? are they there?" They were not. His word: "Yes, add 4:3 stars". The work is on the branch `vr-night5`, made from `65241ac`.
 
@@ -269,3 +269,25 @@ His question on the sheet of part 4 (4:3 at 1x): "what about the stars on the ba
 Sheet `/home/pc/MEGA/code/vr/tod-sheets/night-stars-4x3.png` (script `/home/pc/vr-sets/tools/stars43-shots.sh`): Big Forest, Bay Bridge and Acropolis at night, at 1x in 4:3, with stars.
 
 Tests (script `/home/pc/vr-sets/tools/night5-tests.sh`), 2026-12-12, all pass: the cup test, and strict lockstep at night on Bay Bridge (16:9, and 4:3 with the ray tracer and the COUPE), Big Forest (4:3, the ray tracer and the PROTOTYPE), and Surfers Road (16:9 with 60 % saturation, and 4:3): 5 of 5 races equal.
+
+## 12. The menu screens keep their colours (2026-12-13)
+
+His report, with a picture of the course screen at Night: "main menu gets affected by color grading". Confirmed. The work is on the branch `vr-cars17`, made from `f3bfe24`.
+
+| Item | Where | What it does |
+| --- | --- | --- |
+| The cause | `model1::grade_pen` (`src/machine/model1.h`) | The grade changes the backdrop pens 600 to 7FF in each game phase. The course screen (phase 10) and the name entry (phase 1E) use these pens for their own art, so they went dark blue at Night. The saturation changed them too. |
+| The switch | `model1::set_grade_scene` (`src/machine/model1.h`) | With the switch off, the grade does not act on the pens, the 3D, the hi-res sky and the stars. A change of the switch grades the pens again from palette RAM. |
+| The game | `callbacks.frame_end` (`src/games/vr/gameplay.cpp`) | Each frame, the switch is off in phases 10 and 1E, and on in all other phases. |
+
+The phases of one race (`VR_LOG_PHASES`): 03 attract, 10 course screen, 12 grid, 14 race, 1A goal camera, 1C result, 1E name entry, then 03 again. Pictures at Night (`/home/pc/vr-sets/tools/menu-shots.sh`): the goal camera, the result and the attract race show the 3D course, and the grade is correct on them. The name entry had the same fault as the course screen.
+
+Sheet `/home/pc/MEGA/code/vr/tod-sheets/night-menu-colours.png`: the name entry before and after the fix, the course screen, the grid, three attract pictures and the result, all at Night.
+
+Tests (script `/home/pc/vr-sets/tools/menu-fix-tests2.sh`), 2026-12-13, all pass:
+
+- Pictures at 13 frames of one test run, Night against Day (the test option `VR_SHOT_FRAMES`). The course screen (3 pictures) and the name entry (2 pictures) are the same as Day, pixel for pixel. The attract race (5 pictures), the grid, the goal camera and the result differ from Day, so they keep the Night grade.
+- `model1_video_test` and `vr_championship_test`.
+- Strict lockstep at Night on Bay Bridge in 16:9, and with 20 cars: 2 of 2 races equal.
+
+Not tested: the attract screens other than the ranking over the race (the title, the SEGA logo), and the cup podium (phase 20). These keep the grade if they use the backdrop pens.
