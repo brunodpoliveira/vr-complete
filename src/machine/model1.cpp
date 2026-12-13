@@ -1743,7 +1743,10 @@ void model1::draw_tiles(bitmap_rgb32 &bitmap, const rectangle &cliprect, int lay
 	std::array<float, SCREEN_H> slide_rows;
 	const bool smooth_slide = smooth_tile_slide(layer, slide_rows);
 	const bool slide_motion = m_tile_slide_interpolating && m_tile_slide_layer == layer;
-	if (m_scale == 1 && m_ext == 0 && !smooth_slide && !slide_motion &&
+	// (At night the sky layer takes the path below at 1x in 4:3 too: the stars and the moon of the night skybox are in
+	// the panorama only, docs/STUDY-NIGHT.md section 11.)
+	const bool night_panorama = layer == 4 && (flags & segas24_tile::DRAW_OPAQUE) && night_sky();
+	if (m_scale == 1 && m_ext == 0 && !smooth_slide && !slide_motion && !night_panorama &&
 		!((m_free_cam || m_replay_camera_active) && layer == 4)) {
 		m_tiles.m_ox = 0;
 		m_tiles.draw(bitmap, cliprect, layer, 0, flags);
