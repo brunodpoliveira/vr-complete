@@ -696,11 +696,12 @@ void note_listed_car(model1 &machine, gameplay_state &state)
 	const uint32_t caller = machine.read32(machine.cpu().reg(31));
 	if (caller != 0xfefc3c && caller != 0xfefca4 && caller != 0xfefce6 && caller != 0xfefd18) return;
 	const uint32_t car = machine.cpu().reg(19);
-	if (car < 0x400d00 || car > 0x403280 || (car - 0x400d00) % 0x280) {
+	const int index = car_record_index(car);   // (0 to 39: a race can have 40 cars, cars.h)
+	if (index < 0) {
 		fprintf(stderr, "VR draw distance: invalid drawn car record %06x\n", car);
 		std::abort();
 	}
-	state.listed_cars[(car - 0x400d00) / 0x280] = true;
+	state.listed_cars[size_t(index)] = true;
 	state.car_pass_seen = true;
 }
 
@@ -777,7 +778,7 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 			if (!supplement_cell(state, cell)) continue;
 			// (the cars this list already has, not the mask: FF7C40 rebuilt it after the car pass,
 			// and a car crossing a cell edge was drawn by both, or for a list by neither)
-			if (state.listed_cars[(car - 0x400d00) / 0x280]) continue;
+			if (state.listed_cars[size_t(car_record_index(car))]) continue;
 			if (!state.car_pass_seen && (machine.read32(0x501ac0 + cell / 32 * 4) & (1u << (cell % 32)))) continue;
 			auto number = [&](uint32_t offset) { return std::bit_cast<float>(machine.read32(car + offset)); };
 			auto angle = [&](uint32_t offset) { return int16_t(machine.read16(car + offset)); };
