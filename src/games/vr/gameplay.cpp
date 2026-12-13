@@ -1409,8 +1409,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		const bool is_nose = polygon == machine.read32(nose);
 		const bool is_body = polygon == machine.read32(body);
 		const bool cockpit = camera->cockpit && (!camera->owner || camera->owner == owner);
-		if (cockpit) {
-			if (polygon == machine.read32(0x2e06a0)) return false;
+		// (the shadow, 2E06A0, also in the table of FD4A19: callbacks.object hides it, so it keeps the car's lights)
+		if (cockpit && polygon != machine.read32(0x2e06a0)) {
 			for (uint32_t i = 0; i < 8; ++i)
 				if (polygon == machine.read32(machine.read32(0xfd4a19 + i * 4))) return false;
 		}
@@ -1644,12 +1644,19 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		return value;
 	};
 	// the floodlights of a night race with the ray tracer on (docs/STUDY-NIGHT.md, part 3)
-	callbacks.world_lights = [&machine, flood = std::make_shared<floodlights>()](std::vector<world_light> &out) {
+	state->flood = std::make_shared<floodlights>();
+	callbacks.world_lights = [&machine, flood = state->flood](std::vector<world_light> &out) {
 		flood->near(machine, out);
 	};
 	callbacks.object = [&machine, state, rival_paint](uint32_t owner, uint32_t, uint32_t polygon, uint32_t size, const float *data) {
 		object_effects effect = video_effects(machine, owner, polygon, data);
 		if (polygon == ARCADE_SHADOW) add_car_lights(machine, *state, owner, effect);
+		// The replay's cockpit view of the player's car hides its shadow, as the race's cockpit does. The hidden shadow
+		// keeps its lights (model1::push_object), so the headlights light the road ahead.
+		if (const auto &camera = machine.replay_camera_override(); camera && camera->cockpit &&
+			machine.replay_camera_available() && owner && owner == machine.read32(0x501320) &&
+			(!camera->owner || camera->owner == owner) && polygon == machine.read32(0x2e06a0))
+			effect.hidden = true;
 		if (state->player_model_rivals && owner && owner == rival_paint->owner && polygon == rival_paint->polygon) {
 			effect.surface = [&machine, mapping = rival_paint->faces, surface = std::move(effect.surface)](
 				int face, uint32_t flags, const std::array<float, 3> &normal, bool collect, surface_effects &result) {
@@ -1835,6 +1842,8 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		}
 		const bool changed = state->player_model_rivals != source_state->player_model_rivals;
 		state->player_model_rivals = source_state->player_model_rivals;
+		// A scene restores the RAM, not the ROM bank, so a replay machine cannot read the line of the floodlights itself.
+		if (state->flood && source_state->flood) state->flood->copy_from(*source_state->flood);
 		const auto &camera = machine.replay_camera_override();
 		if (!state->player_model_rivals && camera && camera->owner &&
 			camera->owner != machine.read32(0x501320) && camera->cockpit)

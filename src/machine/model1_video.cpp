@@ -46,6 +46,14 @@ bool model1::sync_replay_render_settings(const model1 &source)
 		m_sky_smooth != source.m_sky_smooth ||
 		m_gpu3d != source.m_gpu3d || m_gpu3d_on != source.m_gpu3d_on;
 	if (m_sky_smooth != source.m_sky_smooth) set_sky_filter(source.m_sky_smooth);
+	// the time of day and the saturation of the race (set_colour_grade, set_saturation): a Night replay has the race's
+	// colours, its night sky and its lamps
+	const bool grade_changed = !(m_grade == source.m_grade) || m_saturation != source.m_saturation;
+	if (grade_changed) {
+		m_grade = source.m_grade;
+		m_saturation = source.m_saturation;
+		rebuild_grade();
+	}
 	m_rt_shadows_setting = source.m_rt_shadows_setting;
 	m_rt_reflections_setting = source.m_rt_reflections_setting;
 	m_rt_shadows_half = source.m_rt_shadows_half;
@@ -54,7 +62,7 @@ bool model1::sync_replay_render_settings(const model1 &source)
 	m_gpu3d_on = source.m_gpu3d_on;
 	m_gpu3d_chosen = source.m_gpu3d_chosen;
 	m_g3_target = false;
-	return changed;
+	return changed || grade_changed;
 }
 
 bool model1::rt_shadows_enabled() const
@@ -1123,22 +1131,26 @@ std::vector<model1_raytrace::local_light> model1::frame_lights(const view_t *vie
 			[](const auto &a, const auto &b) { return glm::dot(a.position, a.position) < glm::dot(b.position, b.position); });
 		lights.resize(model1_raytrace::max_local_lights);
 	}
+	if (m_seen_lights) m_seen_lights->insert(m_seen_lights->end(), lights.begin(), lights.end());
 	return lights;
 }
 
-// The object's lights (object_effects::lights) in the view, as the object's points are
-void model1::add_object_lights(const std::vector<game::world_light> &lights)
+// The object's lights (object_effects::lights) in the view, as the object's points are: with the replay camera, the rear
+// view and the free camera too (free_cam_point)
+void model1::add_object_lights(const std::vector<game::world_light> &lights, bool rear, bool world)
 {
 	for (const auto &w : lights) {
 		point_t p{};
 		p.x = w.position[0]; p.y = w.position[1]; p.z = w.position[2];
 		m_view->transform_point(&p);
+		free_cam_point(&p, rear, world);
 		model1_raytrace::local_light light{glm::vec3(p.x, p.y, p.z), UINT32_MAX, w.intensity,
 			glm::vec3(w.color[0], w.color[1], w.color[2])};
 		if (w.direction != std::array<float, 3>{}) {
 			glm::vec3 d(w.direction[0], w.direction[1], w.direction[2]);
 			m_view->transform_vector(d);
 			d = glm::vec3(m_view->ayyc * d.x - m_view->ayys * d.z, d.y, m_view->ayys * d.x + m_view->ayyc * d.z);
+			free_cam_direction(d, rear, world);
 			const float length = glm::length(d);
 			if (!(length > 1e-6f)) continue;
 			light.direction = d / length;
@@ -1155,7 +1167,7 @@ void model1::add_world_lights(const view_t *view, std::vector<model1_raytrace::l
 {
 	std::array<float, 12> c;
 	const bool camera = world_camera_now(c);
-	if (!m_gameplay.world_lights || m_rt_triangles.empty() || rear_view() || m_replay_camera_active || !camera)
+	if (!m_gameplay.world_lights || m_rt_triangles.empty() || (rear_view() && !m_replay_camera_active) || !camera)
 		return;
 	std::vector<game::world_light> world;
 	m_gameplay.world_lights(world);
@@ -1168,10 +1180,16 @@ void model1::add_world_lights(const view_t *view, std::vector<model1_raytrace::l
 		return glm::vec3(view->ayyc * xx - view->ayys * zz, yy, view->ayys * xx + view->ayyc * zz);
 	};
 	for (const auto &w : world) {
-		model1_raytrace::local_light light{turn(w.position, c[9] + view->vxx, c[10] + view->vyy, c[11] + view->vzz),
+		// the replay camera and the free camera move the light as they move the world's points (free_cam_point)
+		const glm::vec3 at = turn(w.position, c[9] + view->vxx, c[10] + view->vyy, c[11] + view->vzz);
+		point_t p{};
+		p.x = at.x; p.y = at.y; p.z = at.z;
+		free_cam_point(&p, false, true);
+		model1_raytrace::local_light light{glm::vec3(p.x, p.y, p.z),
 			UINT32_MAX, w.intensity, glm::vec3(w.color[0], w.color[1], w.color[2])};
 		if (w.direction != std::array<float, 3>{}) {
-			const glm::vec3 d = turn(w.direction, 0, 0, 0);
+			glm::vec3 d = turn(w.direction, 0, 0, 0);
+			free_cam_direction(d, false, true);
 			const float length = glm::length(d);
 			if (!(length > 1e-6f)) continue;
 			light.direction = d / length;
@@ -1901,6 +1919,25 @@ void model1::free_cam_point(point_t *p, bool rear, bool world) const
 	p->z = m[6] * x + m[7] * y + m[8] * z + m[11];
 }
 
+// A direction in the view, turned as free_cam_point turns a point (no translation)
+void model1::free_cam_direction(glm::vec3 &d, bool rear, bool world) const
+{
+	if (world && m_replay_camera_active) {
+		const auto &m = m_replay_camera_matrix;
+		const float x = m_view->ayyc * d.x + m_view->ayys * d.z, y = d.y, z = -m_view->ayys * d.x + m_view->ayyc * d.z;
+		const float xx = m[0] * x + m[1] * y + m[2] * z;
+		d.y = m[3] * x + m[4] * y + m[5] * z;
+		const float zz = m[6] * x + m[7] * y + m[8] * z;
+		d.x = m_view->ayyc * xx - m_view->ayys * zz;
+		d.z = m_view->ayys * xx + m_view->ayyc * zz;
+	} else if (rear)
+		d = 2.0f * glm::dot(d, m_rear_view_up) * m_rear_view_up - d;
+	if (!m_free_cam) return;
+	const auto &m = m_free_cam_matrix;
+	d = glm::vec3(m[0] * d.x + m[1] * d.y + m[2] * d.z, m[3] * d.x + m[4] * d.y + m[5] * d.z,
+		m[6] * d.x + m[7] * d.y + m[8] * d.z);
+}
+
 // old_z is the flat-z "reuse" register (poly zmode 0 = keep previous poly's
 // sort z). It persists ACROSS objects within a display-list walk: NetMerc's
 // garage door wings (all-zmode-0 dynamic objects) must inherit the ~325k z of
@@ -1995,7 +2032,7 @@ void model1::push_object(uint32_t tex_adr, uint32_t poly_adr, uint32_t size, flo
 	if (m_free_cam && foreground) return;
 	game::object_effects effect;
 	if (m_gameplay.object && !m_probing) effect = m_gameplay.object(owner, tex_adr, poly_adr, size, poly_data);
-	if (m_rt_collect && !foreground && !effect.lights.empty()) add_object_lights(effect.lights);
+	if (m_rt_collect && !foreground && !effect.lights.empty()) add_object_lights(effect.lights, rear, world);
 	if (effect.hidden) return;
 	const uint16_t occlusion_group = m_video->occlusion_group ? m_video->occlusion_group(owner) : 0;
 	const bool clipped_object = bounds && !(world && m_replay_camera_active) && !rear && !effect.point && m_view->outside(*bounds);

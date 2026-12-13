@@ -17,8 +17,8 @@ struct floodlights_point { float x, y, z; };
 class floodlights
 {
 public:
-	// The lights near the player's car in world space: x, y, z and a strength. None by day, with the ray tracer off, or
-	// with no player's car.
+	// The lights near the player's car in world space: x, y, z and a strength. In a replay that follows another car, the
+	// lights near that car. None by day, with the ray tracer off, or with no player's car.
 	void near(model1 &m, std::vector<game::world_light> &out);
 
 	// The values, also from the environment for a study: VR_FLOOD_SPACING, VR_FLOOD_SIDE, VR_FLOOD_HEIGHT,
@@ -32,6 +32,9 @@ public:
 	};
 	tuning tune;
 	floodlights();
+	// The lights that `source` built, for a replay machine: a scene restores the RAM, not the ROM bank, so the replay
+	// machine reads other bytes at the line's address.
+	void copy_from(floodlights &source);
 
 private:
 	void build(model1 &m, uint32_t base, uint32_t count, uint32_t car);

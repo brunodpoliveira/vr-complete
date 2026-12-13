@@ -6,11 +6,14 @@
 #include "cup_table.h"
 #include "standings.h"
 #include <array>
+#include <memory>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace game::vr {
+
+class floodlights;
 
 // The ghost of the time trial (part 2, docs/ROADMAP.md, "A time trial"). A pose is these 16-bit words of the player's car
 // record on one frame: the speed (+14), the position x, y and z (+1E, +22, +26), the pitch, the drawn yaw and the roll
@@ -29,6 +32,8 @@ struct gameplay_state : game::gameplay_state
 	bool extended_draw_distance = true;
 	bool lod = false;
 	bool player_model_rivals = false;
+	// The floodlights of a night race (floodlights.h). A replay machine takes the race machine's (sync_render_settings).
+	std::shared_ptr<floodlights> flood;
 	bool scenery_pending = false;
 	bool attract_rank_pending = false;
 	bool standalone_car_color = false;

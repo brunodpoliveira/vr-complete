@@ -1343,7 +1343,9 @@ private:
 	// the nearest max_local_lights.
 	std::vector<model1_raytrace::local_light> frame_lights(const view_t *view) const;
 	void add_world_lights(const view_t *view, std::vector<model1_raytrace::local_light> &lights) const;
-	void add_object_lights(const std::vector<game::world_light> &lights);
+	// A test (model1_video_test): when set, frame_lights adds the lights of each batch here.
+	std::vector<model1_raytrace::local_light> *m_seen_lights = nullptr;
+	void add_object_lights(const std::vector<game::world_light> &lights, bool rear, bool world);
 	bool m_rt_collect = false;
 	std::vector<model1_raytrace::triangle> m_rt_triangles;
 	std::vector<model1_raytrace::local_light> m_rt_object_lights;   // object_effects::lights of this batch, in the view
@@ -1460,6 +1462,7 @@ private:
 	int skip_direct(int list_offset) const;
 	void    push_object(uint32_t tex_adr, uint32_t poly_adr, uint32_t size, float &old_z, uint32_t owner = 0, const game::model_bounds *bounds = nullptr, bool rear = false, bool world = true);
 	void free_cam_point(point_t *point, bool rear, bool world = true) const;
+	void free_cam_direction(glm::vec3 &direction, bool rear, bool world = true) const;
 	void update_replay_camera();
 	bool replay_camera_anchor(uint32_t owner, std::array<float, 12> &anchor, bool model_only = false);
 	void update_rear_view_origin();
