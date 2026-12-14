@@ -74,3 +74,124 @@ The pack builds need the discs: the Saturn disc for the Saturn courses, the PS2 
 3. **The survey of section 5, step 1:** do it first (1 day)?
 4. **Moving props:** birds only, or also boats on the water of Pacific Coast and Bay Bridge?
 5. **Which courses look bare to you?** The survey makes a list, but your list comes first.
+
+The answers of the project owner, 2026-12-13:
+
+1. "they flap their wings, but stay still". In the Saturn game the birds beat their wings at one place.
+2. Option B: make them fly.
+3. Do the survey first.
+4. "afaik there are windmills as moving props; other than the birds the waterfall in amazon falls moves as well. i don't recally if there are other moving props like this in the other games of if these are the only roadside mobile ones". So the survey also lists the props that move in the source games (the arcade, the Saturn, the PS2 and the 32X versions), and how our packs show them.
+5. No list: the survey makes it.
+
+## 7. The survey (2026-12-13)
+
+The project owner chose the survey first. Tools (outside git): `/home/pc/vr-sets/tools/props-survey.sh` (pictures and the budget log), `props-survey-table.py` (the table below), and `props-source/` (the readers of the source data, with `NOTES.md`). Pictures and logs: `/home/pc/vr-sets/logs/props-survey/` (`sheet1.png` to `sheet3.png`: 6 pictures of each course in the first 3,600 race frames, at scale 2 in 16:9).
+
+### 7.1 How the source games move their props
+
+The Saturn game moves a prop by a change of mesh. The other frames of a prop are more meshes in the mesh list of group 4 (section 37 of the `TRCK` file), just after the placed mesh, with no placement of their own. The `TRCK` file has no animation table: the game code (`VRCODELO`, the switch at 0x0602839C on the course and the mesh number) gives each prop its type and its first and last frame. The builder (`geometry.course_quads`) bakes only the placed mesh, the first frame. So each of these props stands still in our packs.
+
+| Course | Prop | In the source game | Evidence | Our pack |
+| --- | --- | --- | --- | --- |
+| Pacific Coast | 14 birds in 3 flocks (3, 5 and 6 birds) | Known: the wings beat through meshes 0 to 3 (down, level, up, the body alone). Some birds start on other frames, so the flock does not beat together. The birds stay at one place (the project owner's word). | Group 4 meshes 0 to 3 (15 faces), placements 0 to 13 | Still |
+| Pacific Coast | 2 hot-air balloons | Likely: the type of the Big Forest wheel and windmill. How they move is not known. | Meshes 4 and 5, placements 14 and 15 | Still |
+| Amazon Falls | 2 waterfalls | Known: 4 frames. All the points move, by up to 3.6 units. | Meshes 18 to 21 (12 faces) and 22 to 25 (6 faces) | Still |
+| Surfers (Road and Oval) | A waterfall | Known: 4 frames | Meshes 19 to 22 | Still |
+| Surfers | Brown animals (kangaroos, a guess) and small props | Known: frames 0 to 3 and 5 to 7 | Meshes 0 to 3 and 5 to 7 | Still |
+| All Saturn courses | The START and C.P. banners | Known: 5 frames. The cloth moves, the posts stay. | Sets of 96 and 68 points | Still |
+| Alpine, Diablo Canyon, Metropolis, Amazon Falls | Gondolas, torches and others | Not known: the switch gives a type only | The switch table | Still |
+| Big Forest, Bay Bridge, Acropolis | Windmills, the large wheel, banners, flags, palms, sailboats (`docs/HOW-IT-WAS-MADE.md`) | Known | The arcade program | They move: our pack uses the arcade courses |
+| PS2 Island, Mountain, Beltway | Banners, start flags | Known: animation chunks | `ps2-anime.txt` | Still, first pose |
+| PS2 | Cows, ponies, palms, birds (2 poses), yachts with paths, a ship | Known as animated models. Their places are not known (not in the course files: maybe in the program). | `DATA/MAPOBJ/MAPOBJ.PAC` | Not in our pack |
+| 32X Highland, Sand Park | Roadside objects | Not known. The reader gives only the ground of each cell. | `deluxe32x.py` | Not in our pack, if any |
+
+Verified: the frame sets, their sizes and places come from the data. The switch keys and the frame ranges come from the code. A guess: what each type bit does (for example, if the birds of Bay Bridge fly away from a car), what the balloons and gondolas do, and which Surfers file is course 8.
+
+### 7.2 The polygon budget
+
+The budget of our packs is 10,500 records in a frame. The test driver races 6,700 frames on each course in the dry, in the normal direction.
+
+| Entry | Course | 16 cars: largest, p95 | 40 cars: largest, p95 | Frames over the budget (16 / 40) | Room left with 40 cars |
+| --- | --- | --- | --- | --- | --- |
+| 0 | Big Forest | 10,432, 7,626 | 11,155, 8,377 | 0 / 1 | -655 |
+| 1 | Bay Bridge | 8,989, 8,082 | 11,951, 10,206 | 0 / 43 | -1,451 |
+| 2 | Acropolis | 8,938, 8,739 | 13,151, 12,417 | 0 / 144 | -2,651 |
+| 3 | Alpine | 5,802, 5,723 | 7,657, 6,659 | 0 / 0 | 2,843 |
+| 4 | Amazon Falls | 6,237, 5,399 | 8,802, 8,073 | 0 / 0 | 1,698 |
+| 5 | Diablo Canyon | 7,109, 6,234 | 10,009, 8,740 | 0 / 0 | 491 |
+| 6 | Metropolis | 8,234, 7,579 | 10,644, 9,592 | 0 / 3 | -144 |
+| 7 | Pacific Coast | 6,121, 5,338 | 8,635, 7,746 | 0 / 0 | 1,865 |
+| 8 | Surfers Oval | 6,379, 5,700 | 8,487, 7,873 | 0 / 0 | 2,013 |
+| 9 | Surfers Road | 6,098, 5,492 | 8,353, 8,078 | 0 / 0 | 2,147 |
+| 10 | Island | 8,377, 7,614 | 12,028, 11,020 | 0 / 63 | -1,528 |
+| 11 | Mountain | 8,032, 8,001 | 11,295, 9,892 | 0 / 4 | -795 |
+| 12 | Beltway | 8,749, 8,351 | 13,868, 10,794 | 0 / 60 | -3,368 |
+| 13 | Highland | 7,084, 7,079 | 9,846, 8,287 | 0 / 0 | 654 |
+| 14 | Sand Park | 5,805, 5,499 | 9,266, 8,909 | 0 / 0 | 1,234 |
+
+- **With 16 cars, all 15 courses stay in the budget.** The Saturn courses keep 2,300 (Metropolis) to 4,700 records free at their largest frame, the PS2 courses 1,700 to 2,500, and the 32X courses 3,400 to 4,700. The arcade courses keep only 70 to 1,600.
+- **With 40 cars, 7 courses go over the budget in some frames:** Acropolis (144 frames), Island (63), Beltway (60), Bay Bridge (43), Mountain (4), Metropolis (3) and Big Forest (1). In such a frame the game leaves out its far cells. This is a known limit of 40 cars, not a new fault.
+- **A moving prop costs little.** The 14 birds of Pacific Coast are 210 records, and the two waterfalls of Amazon Falls are 18.
+
+### 7.3 The bare places (from the pictures)
+
+| Course | Bare | Note |
+| --- | --- | --- |
+| Diablo Canyon | Yes | Rock walls and the road, few props |
+| Sand Park | Yes | Sand and dunes, almost no props |
+| Surfers Oval, Surfers Road | In parts | The back straight: grass and sky |
+| Pacific Coast | In parts | The banks after the start: grass only |
+| Alpine | In parts | Grey rock between the trees |
+| Mountain | In parts | Rock walls, a pylon |
+| Island, Highland | A little | Trees in most places |
+| Amazon Falls, Metropolis, Beltway | No | Palms, rocks, buildings |
+| Big Forest, Bay Bridge, Acropolis | No | The arcade courses |
+
+### 7.4 Recommendation
+
+1. **One animation for all the Saturn frame props.** The birds, the waterfalls, the banners and the animals all use the same method: a change of mesh. So one new entity type can play the frames of the source game. The builder writes each frame as an object list and adds an entity for each placed prop. A new handler steps the frame on the frame count. Work: 4 to 6 days, with the pack builds and the tests. The race must not change (section 4).
+2. **The birds as in the Saturn game:** the wings beat, and the birds stay at one place. A flight on a loop is an extra step after that (1 to 2 days).
+3. **Still props for the bare courses, later:** Diablo Canyon and Sand Park first. The budget has room with 16 cars.
+
+
+## 8. The Saturn frame animation: the design (2026-12-13)
+
+The project owner's word of 2026-12-13: "Yes, start it". The method plays the frames of the source game in the program
+only. The game code does not see the moving props. So the race, the polygon budget and the linked play stay the same.
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| The frame sets | `extended/vrtools/convert/animated.py` | The props that move, by course: the first and the last mesh of each set (from the Saturn code, section 7.1), and the time of each frame. A placement of mesh m of a set starts on frame m - first. |
+| The scenery | `convert_tiles` | The cells get the course without the moving placements. Each moving placement becomes one object for each frame, in world space, in the cell of its first frame. The frames of one mesh share their colour entries. |
+| The polygon ROM | `convert_course` | It writes the frame objects after the cells. |
+| The table | Program ROM 0x32B000 (8 KB, erased in the packs with program room) | Magic `VRPF`, then for each course: its tile table, its count of props, and for each prop: the cell, the first frame, the time of a frame, the count of frames, then the polygon and the colour address of each frame. `ten_course_set` writes it after all the courses. |
+| The program | `src/games/vr/gameplay.cpp` (`scenery_objects`) | When the game draws its scenery cells, the program adds the current frame of each prop in a drawn cell. The frame comes from the frame count of the machine that draws. |
+
+Only a build with program room (`shape.blocks_base`, the unified packs) uses the frame sets. Other builds bake the first frame
+as before. First step: the birds of Pacific Coast, the waterfalls of Amazon Falls and Surfers. The animals and the palm leaves of Surfers stay baked: their frames move by 0.05 units at most.
+Second step: the START and C.P. banners (their lettering has mirrored copies, `gates.lettered_quads`).
+
+### 8.1 The first result (2026-12-13)
+
+- The unified pack built with the frame sets (29 minutes) holds the table for 4 courses. Pacific Coast has 14 birds with 4
+  frames each. Amazon Falls has 2 waterfalls, and each Surfers course has 1 waterfall.
+- The race stays the same. Courses 7, 4, 8 and 9 give the same car hash with the table and with the table erased. On Pacific
+  Coast the hash is also the hash of the old pack 29.
+- The birds beat their wings. Race frames 4716-4730 and 6696-6710 of Pacific Coast show a new pose each 4 frames. The old pack
+  shows one pose.
+- Tools: `propframes-build.sh`, `propframes-test.sh` and `propframes-find.sh` in `/home/pc/vr-sets/tools/`. The pictures are
+  in `/home/pc/vr-sets/logs/propframes/`.
+
+### 8.2 The checks (2026-12-14)
+
+- The waterfalls move. On Amazon Falls (2 waterfalls), Surfers Oval and Surfers Road, the stripes show a new pose each 4
+  frames. The races with the new pack and with the old pack give the same car hash on these courses.
+- Builder tests without the ROMs: the same 1 failure and 311 errors as the clean copy of 94310ad. The new tests need the ROMs.
+- Builder tests with the ROMs (the scenery code): 3 failures. The clean copy of 94310ad fails the same 3 tests with the same
+  errors. They are in `docs/ROADMAP.md`, "Faults to correct after the main features".
+- Program tests: the replay test, the race menu test and the strict lockstep test of Pacific Coast, Amazon Falls and Surfers
+  Road pass. The full local host test on the arcade ROMs passes, with the interpreter and native.
+- The packed builder (`build/bin/vrtools-builder`) holds the new modules.
+- Tools: `propframes-unit.sh`, `propframes-rom2.sh`, `propframes-progtests.sh`, `propframes-lht.sh` and
+  `propframes-falls.sh` in `/home/pc/vr-sets/tools/`. Logs: `/home/pc/vr-sets/logs/propframes-unit/` and
+  `/home/pc/vr-sets/logs/propframes-prog/`.

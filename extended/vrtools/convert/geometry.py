@@ -239,7 +239,7 @@ def convert_tiles(sat: SaturnCourse, rs: RomSet, course_index: int, groups: tupl
                   max_records: int = 5500, thin: float = 0.0,
                   keep_near: list[tuple[float, float]] | None = None, terrain_thin: float = 0.0,
                   outside_limit: int = 0, lettering: bool = True, props=(), prop_collision=(),
-                  far_copies: tuple = ()) -> tuple[dict[int, tuple[bytes, object, int]], dict[int, int], dict]:
+                  far_copies: tuple = (), frame_sets: tuple = ()) -> tuple[dict[int, tuple[bytes, object, int]], dict[int, int], dict]:
     """The Phase 4 pipeline for a course's scenery: Saturn tiles (groups) -> world quads -> 128-unit cells ->
     coloured, encoded polygon-ROM objects, one per cell, with the colour-table entries they need.
 
@@ -260,8 +260,15 @@ def convert_tiles(sat: SaturnCourse, rs: RomSet, course_index: int, groups: tupl
     returning the ArcadeProp (Phase 34: `props.CourseProp`).
     With `far_copies` (Phase 31 prototype: silhouette.FarCopy) the objects, words and every other
     report key are what they are without them; report["far_cells"] holds the quads of the cells the copies change, for
-    `farcopy.install_far_copies` to install after everything else, and report["far_copies"] their counts."""
+    `farcopy.install_far_copies` to install after everything else, and report["far_copies"] their counts.
+    vr-complete (docs/STUDY-PROPS.md, section 8): with `frame_sets` (`animated.FrameSet`) the props that move by a change of mesh
+    are left out of the cells; report["animated"] holds their frame objects (`animated.encode_animated`), for `convert_course` to
+    write, and report["animated_props"] their count. Every other key is as without them, less those props' faces."""
     from vrtools.convert.gates import GATE_GROUP, lettered_quads
+    moving: list = []
+    if frame_sets:
+        from vrtools.convert.animated import split_animated
+        sat, moving = split_animated(sat, tuple(frame_sets))
     by_group = {g: course_quads(sat, groups=(g,)) for g in groups}
     copies = 0
     if lettering and GATE_GROUP in by_group:
@@ -302,11 +309,21 @@ def convert_tiles(sat: SaturnCourse, rs: RomSet, course_index: int, groups: tupl
                            f"({sum(p[0] for p in q.p) / 4:.0f}, {sum(p[2] for p in q.p) / 4:.0f})): the course needs a translation")
     objects, words, capped_cells = encode_cells(cells, rs, course_index, max_records, prop_cells)
     capped = len(capped_cells)
+    animated = None
+    if moving:
+        from vrtools.arcade.colours import colour_table, free_runs, palette_from_rom
+        from vrtools.convert.animated import encode_animated
+        run_start, run_len = free_runs(colour_table(rs))[0]
+        animated, more, _ = encode_animated(moving, TILE_GRID, palette_from_rom(rs, course_index),
+                                            max(words) + 1 if words else run_start, run_start + run_len)
+        words = {**words, **more}
     report = {"outside": len(outside), "cells": len(objects), "quads": len(quads), "colour_entries": len(words),
               "polygon_bytes": sum(len(o[0]) for o in objects.values()), "capped_cells": capped, "thinned": thinned,
               "lettering_copies": copies, **layer_report}
     if props:
         report.update(props=planted, prop_faces=prop_faces, prop_models=prop_models)
+    if animated is not None:
+        report.update(animated=animated, animated_props=len(animated))
     if far_copies:                                                               # Phase 31 (prototype): installed later
         from vrtools.convert.silhouette import far_copy_cells
         report["far_cells"], report["far_copies"] = far_copy_cells(cells, tuple(far_copies), capped=capped_cells)
