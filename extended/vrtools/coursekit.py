@@ -194,6 +194,7 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
                          tunnels=[], shadows=[], split_sections=[mesh], split_props=[], atlases={"cous00": atlas},
                          skies={"sky0a": sky_picture, "sky0b": sky_picture})
     course.one_sided_scenery = one_sided
+    course.kit_origin = origin                           # (arcade.ps2entry: a point of the source in the PS2 frame is -(p - origin))
     course.source_report = {"triangles": len(scenery), "ground_triangles": len(ground), "tarmac_triangles": int(tarmac.sum()),
                             "wall_pieces": len(wall_tris) // 2, "line_points": len(line),
                             "line_points_off_the_ground": off_ground, "line_points_off_the_tarmac": off_tarmac,
