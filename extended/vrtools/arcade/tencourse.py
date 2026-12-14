@@ -346,6 +346,9 @@ class Converted:
     far_cells: dict | None = None        # Phase 31 (prototype): {cell: WorldQuads} of the cells that carry a far copy, not yet in the ROM
     backdrop_picture: object = None      # vr-complete (report 20): the band as one picture (`convert.backdrop.picture`), uint8
                                          # (rows · 8, 2048, 3); the builder writes it beside the set (`write_backdrops`)
+    prop_frames: tuple = ()              # vr-complete (docs/STUDY-PROPS.md, section 8): (tile table, props) of the Saturn props that
+                                         # move, their frames in the polygon ROM (`propframes.write_frame_objects`); the table is
+                                         # written by `ten_course_set`
 
 
 def _blocks_limit(code_base: int) -> int:
@@ -1016,6 +1019,13 @@ def _prop_reader(rs: RomSet, cl, src):
     return prop_from_cell(rs, src)
 
 
+def course_frame_sets(name: str) -> tuple:
+    """vr-complete (docs/STUDY-PROPS.md, section 8): the frame sets of the course `name` (`animated.FRAME_SETS`) when the set has
+    program room for the table (`shape.blocks_base`: the unified packs), else none: the props are baked as before."""
+    from vrtools.convert.animated import FRAME_SETS
+    return FRAME_SETS.get(name, ()) if shape.blocks_base() is not None else ()
+
+
 def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot: int, template: int, tile_table: int,
                    label: int = 0, panel: tuple[int, int, int] | None = None, spawn_table: int | None = None,
                    min_coverage: float = 0.98, merge: bool = True, thin: float = 0.0, terrain_thin: float = 0.0, race_blob: int | None = None,
@@ -1099,11 +1109,12 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
             objs, words, report = convert_tiles(sat, out, host, thin=thin, keep_near=cl, terrain_thin=terrain_thin,
                                                 props=baked, prop_collision=[q.corners for q in col.quads],
                                                 outside_limit=OUTSIDE_MAP_MAX if flag_start is not None or pit_quad is not None else 0,
-                                                far_copies=far_copies)   # Phase 22l: a flag
+                                                far_copies=far_copies, frame_sets=course_frame_sets(name))   # Phase 22l: a flag
                                                                                                    # start (22n: or a pit-lane placement) may leave a few scenery quads off the map
         except ConvertError as e:                                               # Phase 26 stage 2: added for a gate whose lettering is not
             raise ConvertError(f"{name}: {e}") from e                           # recognised; it names the course in every ConvertError of convert_tiles
         far_cells = report.pop("far_cells", None)                                   # Phase 31 (prototype): installed by ten_course_set
+        animated = report.pop("animated", None)                                     # vr-complete: the moving props' frames
         report["coverage"] = col.coverage
         report["start_gantry"] = host_start if spawn_list is not None else None     # Phase 22o: the host's start gantry placed?
         report["start_gantry_list"] = start_gantry_list if spawn_list is not None and host_start else None   # Task 11: drawing which list
@@ -1114,6 +1125,11 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
         if backdrop_report is not None:
             report["backdrop"] = backdrop_report
     out = patch_course_tiles(out, host, objs, words, tile_table=tile_table)
+    prop_frames = ()
+    if animated:                                                                # vr-complete (docs/STUDY-PROPS.md, section 8)
+        from vrtools.arcade.propframes import write_frame_objects
+        out, props = write_frame_objects(out, animated)
+        prop_frames = (tile_table, props)
     map_obj = install_outline(out, cl, template, extra=[pit_line] if pit_line else [],   # Phase 22b: the HUD map's own outline;
                               floor=map_floor(col.quads))                                # Phase 25: under the cars' markers
     report["map_outline"] = map_obj
@@ -1143,7 +1159,7 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
     e = CourseEntry10(name, label, bank, base, tgp_slot, template, tile_table, spawn, pit_quad, pa, pb, art, music, race,
                       laps if race_blob is not None else 0, MAP_TX_SHIFTED if left else MAP_TX, MAP_CROSS_SHIFTED if left else 0,
                       OFF_COURSE_LIMIT, map_obj=map_obj, pit_box=box)
-    return out, Converted(e, lap, cl, report, picture, rev, far_cells, backdrop_pic)
+    return out, Converted(e, lap, cl, report, picture, rev, far_cells, backdrop_pic, prop_frames)
 
 
 MAP_FLOOR_RADIUS = 60.0     # the outline lies under every collision quad corner this near (the road, its run-off, the pit lane)
@@ -1466,6 +1482,10 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
         placed = dict(zip(shown, addrs))
         entries = [replace(e, panel_map=placed[copy_of.get(k, k)][0], panel_b=placed[copy_of.get(k, k)][1], art=HOST_OF_BANK[e.bank])
                    for k, e in enumerate(entries)]
+    if any(c.prop_frames for c in converted):                       # vr-complete (docs/STUDY-PROPS.md, section 8): the moving
+        from vrtools.arcade.propframes import PROP_FRAMES, PROP_FRAMES_BYTES, install_prop_frames   # props' table, before the
+        out = install_prop_frames(out, [c.prop_frames for c in converted if c.prop_frames])        # first-fit writers below
+        held.append((PROP_FRAMES, PROP_FRAMES_BYTES))
     originals = list(ORIGINALS)
     for k, (quad, box) in (original_pits or {}).items():
         originals[k] = replace(originals[k], pit_quad=quad, pit_box=box)

@@ -301,6 +301,31 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			phase_seen = phase;
 			phase_frame = frame;
 		}
+		// VR_LOG_PLAYER=1 (docs/STUDY-PROPS.md, section 8): the player's place (x, z) and its tile cell each 20 race frames, to find
+		// the frames that pass a prop
+		if (getenv("VR_LOG_PLAYER") && phase == 0x14 && racing > 0 && racing % 20 == 0) {
+			const uint32_t own = m.read32(0x501320);
+			fprintf(stderr, "player: race frame %d x %+9.2f z %+9.2f cell %u\n", racing, std::bit_cast<float>(m.read32(own + 0x1e)),
+				std::bit_cast<float>(m.read32(own + 0x26)), m.read16(own + 0x34));
+		}
+		// VR_LOG_BUDGET=1 (docs/STUDY-PROPS.md, the survey): in the race, the polygon records of each frame (0x5011A0) against
+		// the budget (0x5011B0). Each 600 race frames: the largest count, the 95th percentile and the frames over the budget.
+		if (getenv("VR_LOG_BUDGET") && phase == 0x14 && racing > 0) {
+			static std::vector<uint32_t> used;
+			static int over = 0;
+			const uint32_t count = m.read32(0x5011a0), budget = m.read32(0x5011b0);
+			used.push_back(count);
+			over += count > budget;
+			if (racing % 600 == 0) {
+				std::vector<uint32_t> sorted = used;
+				std::sort(sorted.begin(), sorted.end());
+				fprintf(stderr, "budget: race frames %d to %d: largest %u, p95 %u, median %u, budget %u, frames over %d\n",
+					racing - int(used.size()) + 1, racing, sorted.back(), sorted[sorted.size() * 95 / 100], sorted[sorted.size() / 2],
+					budget, over);
+				used.clear();
+				over = 0;
+			}
+		}
 		// VR_SHOT_AFTER=N with VR_DUMP_DIR (the study of the finish scene, batch 4b): after the race, the drawn picture each
 		// N frames, as shot-FRAME-PHASE.ppm
 		// VR_SHOT_RACE=N[,N...]: the same picture at each of these race frames

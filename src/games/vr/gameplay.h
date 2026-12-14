@@ -27,6 +27,8 @@ struct ghost_lap
 	std::vector<ghost_pose> poses;    // a pose for each game frame of the lap, from the frame after the line
 };
 
+struct prop_frame_table;   // gameplay.cpp: the Saturn props that move (docs/STUDY-PROPS.md, section 8)
+
 struct gameplay_state : game::gameplay_state
 {
 	bool extended_draw_distance = true;
@@ -34,6 +36,9 @@ struct gameplay_state : game::gameplay_state
 	bool player_model_rivals = false;
 	// The floodlights of a night race (floodlights.h). A replay machine takes the race machine's (sync_render_settings).
 	std::shared_ptr<floodlights> flood;
+	// The Saturn props that move by a change of mesh (docs/STUDY-PROPS.md, section 8): the pack's table, read once for each
+	// ROM set (prop_frame_table in gameplay.cpp). Null: not read yet.
+	std::shared_ptr<const prop_frame_table> prop_frames;
 	bool scenery_pending = false;
 	bool attract_rank_pending = false;
 	bool standalone_car_color = false;

@@ -705,11 +705,75 @@ void note_listed_car(model1 &machine, gameplay_state &state)
 	state.car_pass_seen = true;
 }
 
+}   // namespace (left for the table's type: gameplay.h names it)
+
+// The Saturn props that move by a change of mesh (docs/STUDY-PROPS.md, section 8; extended/vrtools/arcade/propframes.py): the
+// table a pack keeps at PROP_FRAMES. For each course (by its tile table, the address the game keeps at 0x501948): the props, each
+// in a tile cell, with the polygon and colour addresses of its frames. The game code does not read it: the program adds the
+// current frame of each prop in a drawn cell (scenery_objects), so the race and the polygon budget stay the same.
+struct prop_frame_table
+{
+	struct prop { uint8_t cell, start, ticks; std::vector<std::pair<uint32_t, uint32_t>> frames; };
+	const uint8_t *polygons = nullptr;   // the ROM set it was read from
+	size_t polygon_words = 0;
+	std::vector<std::pair<uint32_t, std::vector<prop>>> courses;
+};
+
+namespace {
+
+constexpr uint32_t PROP_FRAMES = 0x32b000, PROP_FRAMES_BYTES = 0x2000;
+
+// The table of this ROM set (an empty one when the pack has none or it does not read right: the props stay as the pack draws
+// them). It is read again when the ROM set changes.
+const prop_frame_table &prop_frames(model1 &machine, gameplay_state &state)
+{
+	const auto &rom = machine.polygon_rom();
+	if (state.prop_frames && state.prop_frames->polygons == rom.data() && state.prop_frames->polygon_words == rom.size() / 4)
+		return *state.prop_frames;
+	auto table = std::make_shared<prop_frame_table>();
+	table->polygons = rom.data();
+	table->polygon_words = rom.size() / 4;
+	state.prop_frames = table;
+	v60_bus &bus = machine;
+	uint32_t at = PROP_FRAMES;
+	const uint32_t end = PROP_FRAMES + PROP_FRAMES_BYTES;
+	auto word = [&]() { const uint32_t w = bus.read32(at); at += 4; return w; };
+	if (word() != 0x46505256) return *table;   // "VRPF" (a pack with no program room reads 0xffffffff there)
+	std::vector<std::pair<uint32_t, std::vector<prop_frame_table::prop>>> courses;
+	for (uint32_t c = 0, count = word(); c < count; c++) {
+		if (count > 64 || at + 8 > end) return *table;
+		const uint32_t tile_table = word(), props = word();
+		std::vector<prop_frame_table::prop> list;
+		for (uint32_t k = 0; k < props; k++) {
+			if (at + 4 > end) return *table;
+			const uint32_t head = word();
+			prop_frame_table::prop prop{ uint8_t(head), uint8_t(head >> 8), uint8_t(head >> 16), {} };
+			const uint32_t frames = head >> 24;
+			if (!frames || prop.start >= frames || !prop.ticks || at + 8 * frames > end) return *table;
+			for (uint32_t f = 0; f < frames; f++) {
+				const uint32_t polygon = word(), texture = word();
+				if (!polygon || polygon >= table->polygon_words || texture < 0x40000 || texture >= 0x100000) return *table;
+				prop.frames.emplace_back(polygon, texture);
+			}
+			list.push_back(std::move(prop));
+		}
+		courses.emplace_back(tile_table, std::move(list));
+	}
+	table->courses = std::move(courses);
+	return *table;
+}
+
 std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &state)
 {
-	if ((!state.extended_draw_distance && !machine.rear_view()) || !state.scenery_pending || machine.cpu().pc() != 0xff8500) return {};
+	if (!state.scenery_pending || machine.cpu().pc() != 0xff8500) return {};
 	v60_bus &bus = machine;
 	if (bus.read32(machine.cpu().reg(31)) != 0xff846f) return {};
+	const bool supplement = state.extended_draw_distance || machine.rear_view();
+	const uint32_t course_table = bus.read32(0x501948);
+	const std::vector<prop_frame_table::prop> *moving = nullptr;
+	for (const auto &[tile_table, props] : prop_frames(machine, state).courses)
+		if (tile_table == course_table) moving = &props;
+	if (!supplement && !moving) return {};
 	state.scenery_pending = false;
 	std::vector<render_object> objects;
 	const uint32_t table = bus.read32(0x501948);
@@ -746,6 +810,17 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 		submitted[cell] = true;
 		visit_cell(cell, [&](uint32_t record, uint32_t) { consumed += bus.read32(record + 8); });
 	}
+	// The moving props: the current frame of each one in a cell the game draws (or the longer draw distance adds). The clock is
+	// the frame count of the machine that draws (the picture only).
+	if (moving) {
+		const uint64_t now = machine.frame_number();
+		for (const auto &prop : *moving) {
+			if (!submitted[prop.cell] && !(supplement && supplement_cell(state, prop.cell))) continue;
+			const auto &[polygon, texture] = prop.frames[(prop.start + now / prop.ticks) % prop.frames.size()];
+			objects.push_back({ texture, polygon, 0 });
+		}
+	}
+	if (!supplement) return objects;
 	std::array<std::pair<int, uint8_t>, 256> cells;
 	const int center = int(machine.cpu().reg(22));
 	if (center < 0 || center > 255) {
