@@ -170,6 +170,42 @@ def course_ground(data: bytes, name: str) -> list[tuple[tuple, tuple[int, int, i
     return out
 
 
+# vr-complete (docs/STUDY-PROPS.md, section 9): the objects that the 32X game turns, apart from the ground models. The 68000
+# code at 0x3948 (0x37B6 in the USA ROM) picks a handler by the course number at 0xC8A0. The handler of course 3 (0x3C3C)
+# copies the record at 0x3C2E (the place) and an angle that grows by 0x3C each frame (0x2000 is one turn) for the SH2
+# processors. Highland: the winged horse on its bar, on top of the pole of a junction (the pole is a part of the ground).
+# Each entry: the model (Japan ROM), x and z in units of the game logic, and the height in its height units. The axis of
+# the turn is not read (the SH2 code draws it): here the vertical axis, as a turning sign. The handlers of courses 0 and 1
+# (the Ferris wheel, the pirate ship and the windmill) are for Big Forest and Bay Bridge, which our packs take from the
+# arcade.
+TURNING_PROPS = {"HIGHLAND": ((0x2A2504, -3359, 1587, 10889),)}
+PROP_UNIT = 1000.0          # model units of an object (millimetres, as a car model) for one unit of the arcade game
+PROP_STEPS = 32             # frames of one turn
+PROP_TICKS = 8              # video frames for each frame: one turn in 256 video frames, about 4 seconds
+
+
+def turning_props(data: bytes, name: str, steps: int = PROP_STEPS) -> list:
+    """The turning objects of the course `name` (TURNING_PROPS): for each one (frames, ticks), where each of the `steps`
+    frames is a list of (the corners of a face in the units of `course_source`, its colour). Frame k is turned by k/steps
+    of a turn about the vertical axis through the object's place."""
+    import math
+    _, _, pal = next(c for c in COURSES if c[0] == name)
+    colours = palette(data, pal)
+    out = []
+    for model, x, h, z in TURNING_PROPS.get(name, ()):
+        points, records = _records(data, model + _shift(data, "CARS"))      # (the USA ROM has its models 4 bytes later)
+        faces = [(corners, colours[entry]) for corners, entry in _faces(records) if len(corners) >= 3]
+        px, py, pz = x / LOGIC_UNITS, h / LOGIC_HEIGHTS, z / LOGIC_UNITS
+        frames = []
+        for k in range(steps):
+            c, s = math.cos(2 * math.pi * k / steps), math.sin(2 * math.pi * k / steps)
+            at = [(px + (p[0] * c + p[2] * s) / PROP_UNIT, py + p[1] / PROP_UNIT, pz + (p[2] * c - p[0] * s) / PROP_UNIT)
+                  for p in points]
+            frames.append([(tuple(at[i] for i in corners), colour) for corners, colour in faces])
+        out.append((tuple(frames), PROP_TICKS))
+    return out
+
+
 def car(data: bytes, name: str) -> Car:
     """The car `name` (a key of CARS) in the arcade car's frame: x and z change their signs (the 32X front is at -z)."""
     points, records = _records(data, _car_at(data, name))
@@ -551,6 +587,7 @@ def course_source(data: bytes, name: str):
     except coursekit.CourseError as e:
         raise DeluxeError(str(e)) from None
     course.steady_middle = True          # (convert.ps2course.build_lap: the line of the builder is the racing line of the game)
+    course.deluxe_props = turning_props(data, name)     # (arcade.ps2entry: frame objects, or the first frame in the cells)
     from vrtools import deluxe32x_sky
     course.deluxe_sky = deluxe32x_sky.undither(deluxe32x_sky.plane(data, version(data), name))   # (convert.ps2course.panorama)
     course.deluxe_report = {**course.source_report, "road_polygons": len(polygons), "sections": len(main), "split_sections": gate_sections,

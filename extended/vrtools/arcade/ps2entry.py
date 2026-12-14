@@ -292,6 +292,24 @@ def distance_factor(rs: RomSet, template: int, cl) -> float:
     return spacing([(p[0], p[1]) for p in cl]) / spacing(host_line)
 
 
+def turning_props(course, frame) -> list:
+    """vr-complete (docs/STUDY-PROPS.md, section 9): the objects that a 32X course turns (`deluxe32x.turning_props`, its
+    `deluxe_props`) as `animated.AnimatedProp`s, each frame a list of WorldQuads in the arcade's world (as the scenery:
+    the source point p is -(p - origin) in the PS2 frame, and `frame.pts` puts that on the map). [] for any other course."""
+    from vrtools.convert.animated import AnimatedProp
+    from vrtools.convert.geometry import WorldQuad
+    props = getattr(course, "deluxe_props", None)
+    if not props:
+        return []
+    origin = np.asarray(course.kit_origin, dtype=float)
+
+    def quad(corners):
+        q = [tuple(float(v) for v in p) for p in frame.pts(-(np.array(corners, dtype=float) - origin))]
+        return tuple(q) if len(q) == 4 else (q[0], q[1], q[2], q[2])
+    return [AnimatedProp(n, 0, ticks, tuple([WorldQuad(quad(c), rgb) for c, rgb in f] for f in frames))
+            for n, (frames, ticks) in enumerate(props)]
+
+
 def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None,
                        avoid: frozenset[int] = frozenset()) -> tuple[RomSet, T.Converted]:
     """The PS2 course `course` (a `vrtools.ps2.course.Ps2Course`) into slot `k` (tile table, race blob and spawn list k) as the plan
@@ -346,9 +364,31 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     cells, outside, graded = cached_step("ps2-graded", PS2_MODULES, out, (course, plan, frame, host),
                                          lambda: graded_cells(out, conv, course, frame, plan, host))
     far = graded["far_copies"]
+    moving = turning_props(course, frame)
+    framed = bool(moving) and T.shape.blocks_base() is not None
+    if moving and not framed:                            # (no program room for the frame table: the first frame stands still)
+        from vrtools.convert.animated import prop_cell
+        cells = {**cells}
+        for prop in moving:
+            cell = prop_cell(prop, TILE_GRID)
+            if cell is not None:
+                cells[cell] = list(cells.get(cell, [])) + list(prop.frames[0])
     objs, words, capped = encode_cells(cells, out, host)
     check_capped(plan.name, capped)
+    animated = None
+    if framed:                                           # vr-complete (docs/STUDY-PROPS.md, section 9): the turning objects
+        from vrtools.arcade.colours import colour_table, free_runs, palette_from_rom
+        from vrtools.convert.animated import encode_animated
+        run_start, run_len = free_runs(colour_table(out))[0]
+        animated, more, _ = encode_animated(moving, TILE_GRID, palette_from_rom(out, host),
+                                            max(words) + 1 if words else run_start, run_start + run_len)
+        words = {**words, **more}
     out = T.patch_course_tiles(out, host, objs, words, tile_table=tile_table)
+    prop_frames = ()
+    if animated:
+        from vrtools.arcade.propframes import write_frame_objects
+        out, props = write_frame_objects(out, animated)
+        prop_frames = (tile_table, props)
     map_obj = T.install_outline(out, cl, plan.template, extra=([conv.pit.line] if conv.pit else []) + (conv.fork.lines if conv.fork else []),
                                 floor=T.map_floor(col.quads))
     o = T.ORIGINALS[host]
@@ -385,4 +425,7 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
                         o.panel_map, o.panel_b, o.art, music, race_blob, plan.laps,
                         T.MAP_TX_SHIFTED if left else T.MAP_TX, T.MAP_CROSS_SHIFTED if left else 0, T.OFF_COURSE_LIMIT,
                         map_obj=map_obj, pit_box=conv.pit.box if conv.pit else None)
-    return out, T.Converted(e, lap, cl, report, picture, rev, None, backdrop_pic)
+    if moving:
+        report["animated_props"] = len(animated) if animated else 0
+        report["baked_props"] = 0 if framed else len(moving)
+    return out, T.Converted(e, lap, cl, report, picture, rev, None, backdrop_pic, prop_frames)

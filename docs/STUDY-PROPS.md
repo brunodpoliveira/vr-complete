@@ -187,6 +187,8 @@ Second step: the START and C.P. banners (their lettering has mirrored copies, `g
 - The waterfalls move. On Amazon Falls (2 waterfalls), Surfers Oval and Surfers Road, the stripes show a new pose each 4
   frames. The races with the new pack and with the old pack give the same car hash on these courses.
 - Builder tests without the ROMs: the same 1 failure and 311 errors as the clean copy of 94310ad. The new tests need the ROMs.
+  Correction of 2026-12-14: the 311 errors were a fault of the test script (the parent folder of `--basetemp` was not
+  there). With the folder, 6 tests fail, and the clean copy of e01ecab fails the same 6 (section 9.3).
 - Builder tests with the ROMs (the scenery code): 3 failures. The clean copy of 94310ad fails the same 3 tests with the same
   errors. They are in `docs/ROADMAP.md`, "Faults to correct after the main features".
 - Program tests: the replay test, the race menu test and the strict lockstep test of Pacific Coast, Amazon Falls and Surfers
@@ -195,3 +197,59 @@ Second step: the START and C.P. banners (their lettering has mirrored copies, `g
 - Tools: `propframes-unit.sh`, `propframes-rom2.sh`, `propframes-progtests.sh`, `propframes-lht.sh` and
   `propframes-falls.sh` in `/home/pc/vr-sets/tools/`. Logs: `/home/pc/vr-sets/logs/propframes-unit/` and
   `/home/pc/vr-sets/logs/propframes-prog/`.
+
+## 9. The 32X roadside objects (2026-12-14)
+
+The project owner asked about the windmills: "there's one in bay bridge and afaik one in highland". Tools (outside git):
+`/home/pc/vr-sets/tools/props-32x/` (`scan.py`, `draw.py`, `topview.py`, `scene.py`). Pictures:
+`shots/32x-object-models.png` and `shots/highland-32x-objects.png` in the project folder.
+
+### 9.1 What the builder takes now
+
+`deluxe32x.course_ground` reads one model for each grid cell. These cell models already hold the trees, the hills, the
+buildings and the church of Highland. So our Highland is not bare. The objects below are separate models, and our pack
+does not have them.
+
+### 9.2 What the 32X game adds
+
+The 68000 code at 0x3948 (Japan ROM; 0x37B6 in the USA ROM, `object_proximity_check_jump_table_dispatch` in the
+disassembly) picks a handler by the course number at 0xC8A0. Its jump table (Japan 0x39D6) has handlers for course 0
+(0x39F0), course 1 (0x3AEE) and course 3 (0x3C3C). The others return at once. The course numbers are in the grid order
+of `deluxe32x.COURSES`. The distance of each object to the racing line of each course confirms the order.
+
+| Course | Model (Japan ROM) | What it is | Place (logic units, x and z) | Nearest line |
+| --- | --- | --- | --- | --- |
+| Big Forest | 0x2A1494 and 0x2A1608 | A Ferris wheel stand and its wheel | (-2039, -12513) | 74 units |
+| Big Forest | 0x2A1DBA and 0x2A1EB4 | A swing stand and its pirate ship | (-528, -11935) | 63 units |
+| Bay Bridge | 0x2A218A, 21 points | A windmill tower, 24 m high, with a window | (5655, -2130) | 39 units |
+| Bay Bridge | 0x2A226E, 40 points | 4 windmill sails, 9.4 m long | On the tower | - |
+| Bay Bridge | 0x2A20DA, 13 points | A hill with a small house | (5497, -2230) | 28 units |
+| Bay Bridge | 0x295A0A, 3 places | A striped bar (a flag or a banner) | Beside the road | 24 to 27 units |
+| Highland | 0x2A2504, 50 points | A winged horse on a bar, on top of a pole of the ground models | (-3359, 10889) | 17 units |
+
+- The windmill is on Bay Bridge, not on Highland. The first version of this section had it on Highland: that was a
+  wrong guess of the course order. Sand Park has no object.
+- The handler of Bay Bridge adds 0x1E to an angle at 0xC8E2 on each frame, for its sails. The handler of Highland adds
+  0x3C, for the horse. Both keep the angle in 0x0000-0x1FFF, so one turn is 0x2000.
+- The object models use millimetres, as the car models do. A course model unit is 31.25 mm, so 1,000 object units
+  are one arcade unit.
+- The second word of a place is the height, in the height units of the road data (256 for one arcade unit). The horse
+  then stands on its pole: the bar is 0.9 units below the top of the pole.
+- Our pack uses the arcade Big Forest and Bay Bridge, and the arcade program moves their own windmills and rides.
+
+Verified: the models, the pointers to them, the jump table, the course order and the angle steps. A guess: the axis of
+the turn of the horse (the SH2 code draws it, and the study did not read that code). The builder uses the vertical axis,
+as a turning sign.
+
+### 9.3 The turning horse in the packs
+
+`deluxe32x.turning_props` gives the horse in 32 frames, each one turned by 1/32 of a turn about the vertical axis of its
+place. `deluxe32x.course_source` keeps them on the course (`deluxe_props`). `arcade.ps2entry.convert_ps2_course` puts
+them in the arcade's world as the scenery. With the program room of the unified packs, they become frame objects of the
+table of section 8, 8 video frames each (one turn in about 4 seconds). In the other packs the first frame stands still
+in its cell. Tests: `extended/tests/test_deluxe32x_props.py`.
+- Checks (2026-12-14): the test pack (21 minutes) has the horse in the table of Highland: 1 object, 32 frames, in
+  cell 198. The pictures show the horse on the pole, and its bar turns. The car hash after 6,670 race frames on
+  Highland is the same with and without the horse (8cb0b8ca). Courses 7, 10, 11, 12 and 14 give the same hashes too.
+- Builder tests: the 32X and PS2 tests with the ROMs pass (59 tests). Without the ROMs, 6 tests fail, and the clean
+  copy of e01ecab fails the same 6. The program code does not change.

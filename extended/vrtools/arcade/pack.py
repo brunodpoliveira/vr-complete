@@ -297,7 +297,7 @@ def _hidden(c, of: int):
     """A Converted for a hidden slot: slot `of`'s entry (its tables, tile table, race blob and spawn list) under `hidden`, without
     a reverse variant or far copies of its own."""
     from dataclasses import replace
-    return replace(c, entry=replace(c.entry, hidden=True), reverse=None, far_cells=None,
+    return replace(c, entry=replace(c.entry, hidden=True), reverse=None, far_cells=None, prop_frames=(),
                    report={**c.report, "hidden_copy_of": 3 + of})
 
 
