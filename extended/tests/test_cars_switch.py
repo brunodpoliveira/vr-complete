@@ -1,12 +1,20 @@
 """Cars stage 0, the session lead's ruling 1: the first set (pack 1, `--pack saturn`) does not change by one byte whatever the cars
 switch says. No MAME, no ROM, no build: the build path runs with stand-ins, and the cars' installer is replaced by one that fails the
 test if it runs. `vrtools build --pack saturn --no-cars` is accepted and ignored, with a note (as `--saturn` is for pack 2)."""
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 import pytest
 
 from vrtools import cli
 from vrtools.arcade import pack as packs
+
+
+# The built set is a stand-in dataclass: since db5e659 (2026-12-04) `cli.build` gives each try of ten_course_set its own
+# copy, made with dataclasses.replace, so a plain string stops the build with a TypeError.
+@dataclass(frozen=True)
+class Built:
+    name: str = "built"
 
 
 class Stop(Exception):
@@ -38,7 +46,7 @@ def test_pack_ones_build_path_is_the_same_whatever_the_cars_switch(monkeypatch, 
         monkeypatch.setattr(cli, "check_inputs", recorder("check_inputs", SimpleNamespace(ok=True, lines=[])))
         monkeypatch.setattr(cli, "RomSet", SimpleNamespace(from_zip=recorder("from_zip", "the set")))
         monkeypatch.setattr(cli, "tgp_budget", recorder("tgp_budget", 0))
-        monkeypatch.setattr(cli, "build_all", recorder("build_all", ("built", ["courses"])))
+        monkeypatch.setattr(cli, "build_all", recorder("build_all", (Built(), ["courses"])))
         monkeypatch.setattr(cli, "ten_course_set", recorder("ten_course_set", stop=True))
         monkeypatch.setattr(cli, "build_pack_set", recorder("build_pack_set", stop=True))
         with pytest.raises(Stop):

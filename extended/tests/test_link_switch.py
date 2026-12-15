@@ -2,12 +2,20 @@
 with `--no-link`, `--no-cars`, `--no-weather`, `--car` or `--tune` has none). No MAME, no ROM, no build: the build path runs with
 stand-ins, as tests/test_cars_switch.py's."""
 import itertools
+from dataclasses import dataclass
 from types import SimpleNamespace
 
 import pytest
 
 from vrtools import cli
 from vrtools.arcade import pack as packs
+
+
+# The built set is a stand-in dataclass: since db5e659 (2026-12-04) `cli.build` gives each try of ten_course_set its own
+# copy, made with dataclasses.replace, so a plain string stops the build with a TypeError.
+@dataclass(frozen=True)
+class Built:
+    name: str = "built"
 
 
 class Stop(Exception):
@@ -103,7 +111,7 @@ def test_no_link_on_pack_one_is_accepted_and_ignored(monkeypatch, tmp_path, caps
         monkeypatch.setattr(cli, "check_inputs", recorder("check_inputs", SimpleNamespace(ok=True, lines=[])))
         monkeypatch.setattr(cli, "RomSet", SimpleNamespace(from_zip=recorder("from_zip", "the set")))
         monkeypatch.setattr(cli, "tgp_budget", recorder("tgp_budget", 0))
-        monkeypatch.setattr(cli, "build_all", recorder("build_all", ("built", ["courses"])))
+        monkeypatch.setattr(cli, "build_all", recorder("build_all", (Built(), ["courses"])))
         monkeypatch.setattr(cli, "ten_course_set", recorder("ten_course_set", stop=True))
         monkeypatch.setattr(cli, "build_pack_set", recorder("build_pack_set", stop=True))
         with pytest.raises(Stop):
