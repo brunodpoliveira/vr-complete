@@ -10,12 +10,14 @@ from vrtools.arcade.tgp import slot_table
 from tests.test_convert_collision import _saturn_course
 
 
-BANK_ONE_FLOOR = 1_840      # bytes bank 1 has in its largest free run, EXACTLY (review, Phase 33 fix wave: not a floor chosen to pass).
+BANK_ONE_FLOOR = 2_896      # bytes bank 1 has in its largest free run, EXACTLY (review, Phase 33 fix wave: not a floor chosen to pass).
                             # Phase 26 stage 2 kept 13 000 as a floor (13 488 left with three stored reverse lines a converted course);
                             # Phase 33's Bay Bridge one-line reverse variant (a stopgap, tencourse.ORIGINAL_REVERSE_PAIRS) takes 12 336
                             # of the 13 488, by design: the bank is full, and any other writer into bank 1 changes this number
                             # (vr-complete, issue 4 item 7: 1 152 -> 1 840. Pacific Coast starts at its START gate on the arrows'
                             # lap, 81 more road quads and a 752-byte larger reverse block, and its aligned backdrop is 2 452 smaller)
+                            # (vr-complete, 2026-12-14: 1 840 -> 2 896 since 8d40a0a, the collision without road holes and verge over
+                            # the tarmac: measured 1 840 on 5116e45 and 2 896 on 8d40a0a. Bay Bridge's variant still takes 12 336)
 
 
 def replace_copro_free(rs: RomSet, words: int) -> RomSet:
@@ -533,10 +535,12 @@ def test_a_drawn_cp_gate_is_always_a_checkpoint(saturn_cue, romset_zip):
     22i dropped a Saturn gate within GATE_START_GAP points after our start line as a checkpoint (Pacific Coast's first
     C.P., 400 units after the line), but the gate was still drawn. `hide_unused_gates` leaves out the C.P. gates (68
     vertices) that are not checkpoints, from the scenery and the collision alike; the START/GOAL gate (96) always stays
-    (on the Oval and Surfers Road it stands 50-60 units before our line: the line's own arch)."""
+    (on the Oval and Surfers Road it stands 50-60 units before our line: the line's own arch), except a far one: vr-complete
+    report 15 gives it the C.P. banner, and the host's START gantry stands at the line."""
     import math
     from vrtools.arcade.tencourse import COURSES, load_saturn_course
-    from vrtools.convert.gates import GATE_GROUP, hide_unused_gates, saturn_gates
+    from vrtools.arcade.tencourse import START_GATE_NEAR
+    from vrtools.convert.gates import GATE_GROUP, far_start_as_checkpoint, hide_unused_gates, saturn_gates
     from vrtools.convert.geometry import face_quads, placed
     from vrtools.convert.lap import centreline, order_slices
     from vrtools.convert.place import COURSE_OF_TEMPLATE, GRID_OF_COURSE, choose_placement, grid_pose
@@ -550,7 +554,9 @@ def test_a_drawn_cp_gate_is_always_a_checkpoint(saturn_cue, romset_zip):
         with placed(pl.angle, pl.tx, pl.tz):
             cl = centreline(order_slices(sat, start_slice=pl.start_slice, direction=pl.direction, min_coverage=plan.min_coverage))
             cps = gate_checkpoints(saturn_gates(sat, cl), len(cl))
-            kept = hide_unused_gates(sat, cl)
+            # the build's steps (tencourse.course_collision): report 15 first gives a far START gate the C.P. banner, then the
+            # C.P. gates that are no checkpoint go (on Pacific Coast one of them)
+            kept = hide_unused_gates(far_start_as_checkpoint(sat, cl, START_GATE_NEAR), cl)
             assert gate_checkpoints(saturn_gates(kept, cl), len(cl)) == cps, plan.name          # the checkpoints do not move
             meshes = kept.meshes[GATE_GROUP]
             for p in kept.placements[GATE_GROUP]:
@@ -559,7 +565,8 @@ def test_a_drawn_cp_gate_is_always_a_checkpoint(saturn_cue, romset_zip):
                     c = (sum(v[0] for v in q) / len(q), sum(v[2] for v in q) / len(q))
                     k = min(range(len(cl)), key=lambda i: math.dist(cl[i], c))
                     assert k in cps, (plan.name, k, cps)
-            assert sum(1 for p in kept.placements[GATE_GROUP] if len(meshes[p.mesh].vertices) == 96) == 1, plan.name
+            starts = 0 if plan.name in FAR_START else 1                    # a far START gate has the C.P. banner (report 15)
+            assert sum(1 for p in kept.placements[GATE_GROUP] if len(meshes[p.mesh].vertices) == 96) == starts, plan.name
         hidden[plan.name] = len(sat.placements[GATE_GROUP]) - len(kept.placements[GATE_GROUP])
     assert hidden == {"ALPINE": 0, "AMAZON FALLS": 0, "DIABLO CANYON": 0, "METROPOLIS": 0, "PACIFIC COAST": 1,
                       "SURFERS OVAL": 0, "SURFERS ROAD": 0}

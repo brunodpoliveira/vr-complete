@@ -327,6 +327,7 @@ def test_no_weather_reaches_the_build(tmp_path, monkeypatch, argv, want):
     before the weather feature, for comparisons), and `weather_tunes` None (the join's one rule for tunes: the design's defaults from the
     command line). The build's inputs and conversions are stubbed; ten_course_set records what it is
     given and stops the build (a PatchError: return code 2)."""
+    from dataclasses import dataclass
     from types import SimpleNamespace
     from vrtools import cli
     from vrtools.arcade.patch import PatchError
@@ -338,8 +339,15 @@ def test_no_weather_reaches_the_build(tmp_path, monkeypatch, argv, want):
     monkeypatch.setattr(cli, "check_inputs", lambda roms, saturn, out: SimpleNamespace(ok=True, lines=[]))
     monkeypatch.setattr(cli.RomSet, "from_zip", staticmethod(lambda *a, **k: "rs"))
     monkeypatch.setattr(cli, "tgp_budget", lambda rs: 0)
-    monkeypatch.setattr(cli, "build_all", lambda rs, saturn, plans: ("patched", ["conv"]))
+    # (the patched set is a dataclass: cli.build copies it with dataclasses.replace for each try, since db5e659)
+    @dataclass(frozen=True)
+    class Patched:
+        name: str = "patched"
+    monkeypatch.setattr(cli, "build_all", lambda rs, saturn, plans: (Patched(), ["conv"]))
     monkeypatch.setattr(cli, "ten_course_set", ten)
     rc = cli.main(["build", "--roms", str(tmp_path), "--saturn", str(tmp_path / "x.cue"), "--out", str(tmp_path / "out")] + argv)
-    assert rc == 2 and seen == {"weather": want, "weather_tunes": None, "patched": "patched", "converted": ["conv"]}, (rc, seen)
+    # (since db5e659 the build tries each order of the pictures: the stub stops each try, and the last try is kept here)
+    picked = {k: seen[k] for k in ("weather", "weather_tunes", "reserve_weather", "patched", "converted")}
+    assert rc == 2 and picked == {"weather": want, "weather_tunes": None, "reserve_weather": want, "patched": Patched(),
+                                  "converted": ["conv"]}, (rc, seen)
     # (the join: the weather's tunes go to ten_course_set too, None from the command line: the design's defaults)

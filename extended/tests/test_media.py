@@ -36,6 +36,7 @@ def test_encode_clip_refuses_what_cannot_fit(tmp_path):
 
 
 def test_still_poster_card_and_crop_sizes(tmp_path):
+    pytest.importorskip("PIL")                  # a dev dependency (pyproject.toml), as in test_convert_ps2car.py
     from PIL import Image
     from vrtools.mame.media import card_crop, poster, share_card, still
     avi = _synthetic_avi(tmp_path / "in.avi", seconds=3.0)

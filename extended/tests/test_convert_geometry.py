@@ -155,11 +155,13 @@ def test_thinning_drops_small_far_quads_only(saturn_cue, romset_zip):
     from vrtools.convert.geometry import convert_tiles
     from vrtools.convert.geometry import placed
     from vrtools.convert.lap import centreline, order_slices
-    from vrtools.convert.place import choose_placement, grid_pose
+    from vrtools.arcade import tencourse as tc
     from tests.test_convert_collision import _saturn_course
     rs = RomSet.from_zip(romset_zip)
     sat = _saturn_course(saturn_cue, "DIABLO00/TRCKDIAB")
-    pl = choose_placement(sat, grid_pose(rs, 0))
+    # the build's own placement: Diablo Canyon has a pit lane (report 24), and on the grid of course 0 that pit lane leaves the map
+    plan = next(p for p in tc.COURSES if p.path == "DIABLO00/TRCKDIAB")
+    pl = tc.course_placement(rs, sat, plan.template, min_coverage=plan.min_coverage, flag_start=plan.flag_start)
     with placed(pl.angle, pl.tx, pl.tz):                                                      # as the converter places it
         lap = order_slices(sat, start_slice=pl.start_slice, direction=pl.direction)
         cl = centreline(lap)
