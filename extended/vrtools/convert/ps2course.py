@@ -1211,7 +1211,7 @@ def scenery(course: Ps2Course, frame: Frame, keep_near, thin: float = THIN, road
     if road_floor is not None:
         kept, sea = lift_water(kept, road_floor)
     return kept, {"triangles": n, "pairs": pairs, "faces": len(quads), "thinned": dropped, "turned": turned, "sea_level": sea,
-                  "banner_faces": len(extra), "banner_moves": moves}
+                  "banner_faces": len(extra), "banner_sizes": [len(b[0]) for b in banners], "banner_moves": moves}
 
 
 MERGE_COLOUR_TOL = 12               # channel difference under which two faces count as one colour when merging (§11)

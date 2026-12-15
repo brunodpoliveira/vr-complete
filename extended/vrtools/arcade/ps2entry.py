@@ -9,6 +9,7 @@ kept: the course is read from the user's own image at build time."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -310,6 +311,29 @@ def turning_props(course, frame) -> list:
             for n, (frames, ticks) in enumerate(props)]
 
 
+def waving_props(rs: RomSet, course, conv) -> tuple[list, list, list]:
+    """vr-complete (docs/STUDY-PROPS.md, section 11): the C.P. banners and the start flags of a PS2 course on the arcade's own
+    motion (`flap`). `PC.scenery` puts them last in `conv.scenery`, the banners in order and then the flags. Returns (the scenery
+    without them, their faces that stay, the `animated.AnimatedProp`s)."""
+    from vrtools.convert.animated import AnimatedProp
+    from vrtools.convert.flap import TICKS, BannerWave, FlagWave, single_flags
+    n = conv.report.get("scenery_banner_faces", 0)
+    if not n:
+        return conv.scenery, [], []
+    faces, still, props = conv.scenery[-n:], [], []
+    wave = BannerWave.read(rs)
+    for size in conv.report["scenery_banner_sizes"]:
+        stay, frames = wave.frames(faces[:size])
+        faces, still = faces[size:], still + stay
+        props.append(AnimatedProp(len(props), 0, TICKS, frames))
+    if faces:
+        wave = FlagWave.read(rs)
+        for flag in single_flags(faces):
+            at, frames = wave.frames(flag)
+            props.append(AnimatedProp(len(props), at, TICKS, frames))
+    return conv.scenery[:-n], still, props
+
+
 def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None,
                        avoid: frozenset[int] = frozenset()) -> tuple[RomSet, T.Converted]:
     """The PS2 course `course` (a `vrtools.ps2.course.Ps2Course`) into slot `k` (tile table, race blob and spawn list k) as the plan
@@ -360,12 +384,20 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     T.write_program_blob(out, spawn_list, T.encode_spawn_list(ents, spawn_list))
     if plan.frame_records is None or not plan.tiers:
         raise PatchError(f"{plan.name}: a PS2 plan grades its cells (`tiers` and `frame_records`)")
-    # (the grading's `conv` is `conversion(course, plan, frame)`: those three are its inputs)
+    moving = turning_props(course, frame)
+    room = T.shape.blocks_base() is not None
+    if room and conv.report.get("scenery_banner_faces", 0):      # vr-complete (section 11): the banners and the flags leave the cells
+        scenery, still, waving = waving_props(rs, course, conv)
+        conv = replace(conv, scenery=scenery + still)
+        course = replace(course, banners=[], flags=[])
+        moving = moving + waving
+        if still:
+            raise PatchError(f"{plan.name}: {len(still)} faces of its banners stay still (a PS2 banner has no posts)")
+    # (the grading's `conv` is `conversion(course, plan, frame)`, less the banners that `course` has not: those three are its inputs)
     cells, outside, graded = cached_step("ps2-graded", PS2_MODULES, out, (course, plan, frame, host),
                                          lambda: graded_cells(out, conv, course, frame, plan, host))
     far = graded["far_copies"]
-    moving = turning_props(course, frame)
-    framed = bool(moving) and T.shape.blocks_base() is not None
+    framed = bool(moving) and room
     if moving and not framed:                            # (no program room for the frame table: the first frame stands still)
         from vrtools.convert.animated import prop_cell
         cells = {**cells}

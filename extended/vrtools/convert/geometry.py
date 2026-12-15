@@ -239,7 +239,8 @@ def convert_tiles(sat: SaturnCourse, rs: RomSet, course_index: int, groups: tupl
                   max_records: int = 5500, thin: float = 0.0,
                   keep_near: list[tuple[float, float]] | None = None, terrain_thin: float = 0.0,
                   outside_limit: int = 0, lettering: bool = True, props=(), prop_collision=(),
-                  far_copies: tuple = (), frame_sets: tuple = ()) -> tuple[dict[int, tuple[bytes, object, int]], dict[int, int], dict]:
+                  far_copies: tuple = (), frame_sets: tuple = (),
+                  banner_wave=None) -> tuple[dict[int, tuple[bytes, object, int]], dict[int, int], dict]:
     """The Phase 4 pipeline for a course's scenery: Saturn tiles (groups) -> world quads -> 128-unit cells ->
     coloured, encoded polygon-ROM objects, one per cell, with the colour-table entries they need.
 
@@ -263,18 +264,26 @@ def convert_tiles(sat: SaturnCourse, rs: RomSet, course_index: int, groups: tupl
     `farcopy.install_far_copies` to install after everything else, and report["far_copies"] their counts.
     vr-complete (docs/STUDY-PROPS.md, section 8): with `frame_sets` (`animated.FrameSet`) the props that move by a change of mesh
     are left out of the cells; report["animated"] holds their frame objects (`animated.encode_animated`), for `convert_course` to
-    write, and report["animated_props"] their count. Every other key is as without them, less those props' faces."""
+    write, and report["animated_props"] their count. Every other key is as without them, less those props' faces. With
+    `banner_wave` (`flap.BannerWave`, section 11) the banners of the START and C.P. gates are moving props too."""
     from vrtools.convert.gates import GATE_GROUP, lettered_quads
     moving: list = []
     if frame_sets:
         from vrtools.convert.animated import split_animated
         sat, moving = split_animated(sat, tuple(frame_sets))
+    posts: list = []
+    if banner_wave is not None:
+        from vrtools.convert.animated import split_gates
+        sat, posts, banners = split_gates(sat, banner_wave)
+        moving = [*moving, *banners]
     by_group = {g: course_quads(sat, groups=(g,)) for g in groups}
     copies = 0
     if lettering and GATE_GROUP in by_group:
         faces = len(by_group[GATE_GROUP])
         by_group[GATE_GROUP] = lettered_quads(sat)          # Phase 26 stage 2: the gates' lettering reads from both sides (scenery only)
         copies = len(by_group[GATE_GROUP]) - faces
+    if posts:
+        by_group[GATE_GROUP] = [*by_group.get(GATE_GROUP, []), *posts]
     if ROAD_GROUP in by_group:
         by_group[ROAD_GROUP] = road_greys(by_group[ROAD_GROUP])          # Phase 24: the road at the arcade's grey levels
     layered, layer_report = scenery_quads(by_group, keep_near, terrain_thin)

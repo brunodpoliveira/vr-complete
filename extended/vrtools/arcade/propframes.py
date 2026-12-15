@@ -22,7 +22,8 @@ from vrtools.arcade.patch import Allocator, PatchError, poly_free_runs, write_po
 from vrtools.arcade.romset import RomSet
 
 PROP_FRAMES = 0x32B000          # program ROM, after the more cars' routines (morecars.COUNT_CODE + 0x400), erased in the packs
-PROP_FRAMES_BYTES = 0x2000      # with program room; 0x330000 starts the reverse annex's second room (tencourse.ANNEX_MORE)
+PROP_FRAMES_BYTES = 0x5000      # with program room; 0x330000 starts the reverse annex's second room (tencourse.ANNEX_MORE). The
+                                # program has the same number (src/games/vr/gameplay.cpp)
 MAGIC = b"VRPF"
 
 

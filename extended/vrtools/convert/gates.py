@@ -17,7 +17,6 @@ GATE_GROUP = 4
 GATE_VERTICES = (68, 96)
 GATE_SPAN = 20.0          # a gate spans at least this across the road (Amazon's first C.P.: -7.6..18.9, 5 units off centre)
 GATE_NEAR = 12.0          # and its centre lies within this of a centreline point
-GATE_FRAMES = 5           # vr-complete: the Saturn code (0x06028842) waves each gate's banner through its mesh and the 4 after it
 
 
 def saturn_gates(sat: SaturnCourse, centreline: list[tuple[float, float]]) -> list[int]:
@@ -84,24 +83,16 @@ def far_start_as_checkpoint(sat: SaturnCourse, centreline: list[tuple[float, flo
     cp = min(cps, key=lambda m: abs((x_range(m)[1] - x_range(m)[0]) - (sx1 - sx0)))   # the C.P. banner nearest in width
     cx0, cx1 = x_range(cp)
     s = (sx1 - sx0) / (cx1 - cx0)
-
-    def stretched(m: Mesh, index: int) -> Mesh:
-        vertices = [(sx0 + (x - cx0) * s, y, z) for x, y, z in m.vertices]
-        normals = []
-        for nx, ny, nz in m.normals:                                    # a stretch along x tilts the normals away from x
-            nx /= s
-            d = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
-            normals.append((nx / d, ny / d, nz / d))
-        return Mesh(index, vertices, normals, m.faces, m.raw_tail)
-    wide = [stretched(cp, len(meshes))]
-    # vr-complete (docs/STUDY-PROPS.md, section 10): the Saturn waves a gate's banner through the 4 meshes after it
-    # (`GATE_FRAMES`). The wide banner gets the same 4 frames, each stretched as its first, right after it. No placement
-    # draws them: only the moving gates of the unified packs (`animated.gate_frame_sets`) read them.
-    if all(cp.index + k < len(meshes) and len(meshes[cp.index + k].vertices) == len(cp.vertices) for k in range(1, GATE_FRAMES)):
-        wide += [stretched(meshes[cp.index + k], len(meshes) + k) for k in range(1, GATE_FRAMES)]
+    vertices = [(sx0 + (x - cx0) * s, y, z) for x, y, z in cp.vertices]
+    normals = []
+    for nx, ny, nz in cp.normals:                                       # a stretch along x tilts the normals away from x
+        nx /= s
+        d = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+        normals.append((nx / d, ny / d, nz / d))
+    wide = Mesh(len(meshes), vertices, normals, cp.faces, cp.raw_tail)
     kept = list(places)
-    kept[i] = replace(places[i], mesh=wide[0].index)
-    return replace(sat, meshes={**sat.meshes, GATE_GROUP: [*meshes, *wide]}, placements={**sat.placements, GATE_GROUP: kept})
+    kept[i] = replace(places[i], mesh=wide.index)
+    return replace(sat, meshes={**sat.meshes, GATE_GROUP: [*meshes, wide]}, placements={**sat.placements, GATE_GROUP: kept})
 
 
 def hide_unused_gates(sat: SaturnCourse, centreline: list[tuple[float, float]]) -> SaturnCourse:
@@ -189,7 +180,7 @@ def _duplicated(m: Mesh) -> set[int]:
     return {i for i, k in enumerate(keys) if keys.count(k) > 1}
 
 
-def gate_lettering(m: Mesh, faces_of: Lettering | None = None) -> Lettering | None:
+def gate_lettering(m: Mesh) -> Lettering | None:
     """The lettering of a gate mesh (mesh-local, Saturn units): the faces stored once, upright, inside the banner's x and y
     span and within LETTER_DEPTH of it, all wound to face one way (the Saturn draws them from that side only), the side
     they stand on (0.008-0.045 in front on every gate; two faces of the wider START banner of Metropolis and the Surfers
@@ -205,12 +196,6 @@ def gate_lettering(m: Mesh, faces_of: Lettering | None = None) -> Lettering | No
         (xa, za), (xb, zb_), _, _ = min(panels, key=lambda p: 0.0 if p[0][0] <= x <= p[1][0] else min(abs(x - p[0][0]), abs(x - p[1][0])))
         return za + (zb_ - za) * (x - xa) / (xb - xa)
 
-    if faces_of is not None:
-        # vr-complete (docs/STUDY-PROPS.md, section 10): a banner frame of a moving gate takes the lettering faces of the gate's
-        # first frame (the frames share their faces; on one frame of a wide START banner 2 flush faces fall out of the test
-        # below), mirrored on the banner of this frame
-        c = (x0 + x1) / 2
-        return Lettering(faces_of.faces, tuple(mirror_behind(_corners(m, m.faces[i]), c, lambda x, _y: zb(x)) for i in faces_of.faces), c)
     dup = _duplicated(m)
     faces, facing, depth = [], set(), 0.0
     for i, f in enumerate(m.faces):
@@ -249,27 +234,18 @@ def lettered_quads(sat: SaturnCourse) -> list:
     for n, p in enumerate(sat.placements.get(GATE_GROUP, [])):
         if p.mesh < 0 or p.mesh >= len(meshes):
             continue
-        out.extend(gate_quads(meshes[p.mesh], p, n))
-    return out
-
-
-def gate_quads(m: Mesh, p, n: int, first: Mesh | None = None) -> list:
-    """The faces of the mesh `m` at the placement `p` (number `n`, for the error), as `lettered_quads` gives a prop: a gate
-    mesh's lettering one-sided and followed by its mirrored copy. vr-complete: also each frame of a moving gate
-    (`animated.split_animated`), with `first` its first frame: the lettering faces of `first` (`gate_lettering`, `faces_of`)."""
-    qs = face_quads(m, p)
-    if len(m.vertices) not in GATE_VERTICES:
-        return qs
-    lt = gate_lettering(m)
-    if lt is not None and first is not None and first is not m:
-        lt0 = gate_lettering(first)
-        lt = gate_lettering(m, faces_of=lt0) if lt0 is not None and len(first.faces) == len(m.faces) else None
-    if lt is None:
-        raise ConvertError(f"gate placement {n} (mesh {m.index}, {len(m.vertices)} vertices, at Saturn x {p.x:.2f} z {p.z:.2f}): "
-                           "its lettering is not recognised, so it cannot be made to read from both sides")
-    letters = set(lt.faces)
-    out = [replace(q, one_sided=True) if i in letters else q for i, q in enumerate(qs)]
-    copy = Mesh(m.index, [v for c in lt.mirrored for v in c], [],
-                [Face(m.faces[f].colour, 0, 1, tuple(range(4 * k, 4 * k + 4))) for k, f in enumerate(lt.faces)])
-    out.extend(replace(q, one_sided=True) for q in face_quads(copy, p))
+        m = meshes[p.mesh]
+        qs = face_quads(m, p)
+        if len(m.vertices) not in GATE_VERTICES:
+            out.extend(qs)
+            continue
+        lt = gate_lettering(m)
+        if lt is None:
+            raise ConvertError(f"gate placement {n} (mesh {p.mesh}, {len(m.vertices)} vertices, at Saturn x {p.x:.2f} z {p.z:.2f}): "
+                               "its lettering is not recognised, so it cannot be made to read from both sides")
+        letters = set(lt.faces)
+        out.extend(replace(q, one_sided=True) if i in letters else q for i, q in enumerate(qs))
+        copy = Mesh(m.index, [v for c in lt.mirrored for v in c], [],
+                    [Face(m.faces[f].colour, 0, 1, tuple(range(4 * k, 4 * k + 4))) for k, f in enumerate(lt.faces)])
+        out.extend(replace(q, one_sided=True) for q in face_quads(copy, p))
     return out
