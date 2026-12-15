@@ -253,3 +253,51 @@ in its cell. Tests: `extended/tests/test_deluxe32x_props.py`.
   Highland is the same with and without the horse (8cb0b8ca). Courses 7, 10, 11, 12 and 14 give the same hashes too.
 - Builder tests: the 32X and PS2 tests with the ROMs pass (59 tests). Without the ROMs, 6 tests fail, and the clean
   copy of e01ecab fails the same 6. The program code does not change.
+
+## 10. The waving gate banners (2026-12-15)
+
+The project owner's word of 2026-12-15: "Yes, start banners". This is the second step of section 8. The Saturn code
+(0x06028842, the switch of section 7.1) plays each START and C.P. gate through its mesh and the 4 meshes after it. The
+cloth and the lettering move by up to 0.26 Saturn units, and the posts stay.
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| The frame sets | `animated.gate_frame_sets` | A set of 5 frames for each gate that a placement draws (a mesh of 68 or 96 points). The 4 meshes after it must have the same count of points. 6 video frames for each frame: a guess, as for the other sets. |
+| The far START gate | `gates.far_start_as_checkpoint` | Report 15 gives the far START gate the C.P. banner, made as wide as the START banner. The 4 next frames of that C.P. banner now follow it, each as wide. No placement draws them in the other packs. |
+| The lettering | `gates.gate_quads` | Each frame gets the lettering of the cells: one-sided, with its mirrored copy. Each frame uses the lettering faces of its first frame. On one frame of the wide START banner (Metropolis and the Surfers courses), the lettering test of `gate_lettering` misses 2 flush faces. |
+| The steps | `tencourse.course_frame_sets` | The gates of the course after the far START step and the hidden gates, after the sets of section 8. Only the unified packs use these sets (`shape.blocks_base`). |
+
+The program code does not change: the table of section 8 takes any count of props and frames.
+
+What the frames need, on the 7 Saturn courses (measured on the discs):
+
+| Course | Moving gates | Faces in each frame | Polygon ROM |
+| --- | --- | --- | --- |
+| Alpine | 3 | 34 | 35,760 bytes |
+| Amazon Falls | 3 | 48 | 41,160 bytes |
+| Diablo Canyon | 3 | 34 | 35,360 bytes |
+| Metropolis | 3 | 48 | 41,360 bytes |
+| Pacific Coast | 2 | 34 | 23,640 bytes |
+| Surfers Oval | 3 | 48 | 40,960 bytes |
+| Surfers Road | 3 | 48 | 40,960 bytes |
+
+- The 7 courses need 259,200 bytes of polygon ROM. The unified build has 32 MB, and the last pack used about 21 MB.
+- Each course needs 5 colour entries for its gates. The colour table has 3,441 free entries.
+- Pacific Coast has 2 moving gates: its far START gate has no checkpoint, so `hide_unused_gates` hides it, as before.
+- The program draws a moving gate when the game draws the cell of its centre. Before, each face of the gate was in
+  the cell under it. So a gate across two cells can show a little later or earlier than before. Check this in the pictures.
+
+Tests: `extended/tests/test_moving_gates.py` (4 tests, with the discs).
+
+Checks on the pack of 2026-12-15 (`/home/pc/vr-sets/m6/banners/unified`):
+
+| Check | Result |
+| --- | --- |
+| Drive of 6,700 race frames on courses 3 to 9, with the frame table and without it | The car hashes are the same on all 7 courses. |
+| Drive on Alpine, race frames 811 to 870, with the table and without it | The pictures differ only at the C.P. gate. Without the table the gate is not drawn, because the cells keep no moving gate. |
+| The same 60 frames, one picture each 6 frames | The edges of the cloth change shape. The lettering stays on the cloth. |
+| Builder tests with the ROM files | 112 passed, 1 skipped, 1 failed. After a correction, the failed test and `test_moving_gates.py` pass (5 passed). |
+| Builder tests without the ROM files | 873 passed, 1 xfailed (the known cars block overlap) |
+
+The correction: the old test took the last mesh as the wide banner. The wide banner is now the first of 5 new meshes.
+The pictures are in `shots/banners-alpine-*` of the parent folder, outside git.

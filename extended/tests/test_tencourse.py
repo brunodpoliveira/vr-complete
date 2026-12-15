@@ -600,7 +600,7 @@ def test_a_far_start_gate_shows_the_cp_banner(saturn_cue, romset_zip):
         counts = [len(meshes[p.mesh].vertices) for p in got.placements[GATE_GROUP] if 0 <= p.mesh < len(meshes)]
         assert 96 not in counts and counts.count(68) == 3, (plan.name, counts)
         start = next(old[p.mesh] for p in sat.placements[GATE_GROUP] if 0 <= p.mesh < len(old) and len(old[p.mesh].vertices) == 96)
-        wide = meshes[-1]
+        wide = meshes[len(old)]                                   # the first new mesh; its moving frames follow it
         for f in (min, max):
             assert abs(f(v[0] for v in wide.vertices) - f(v[0] for v in start.vertices)) < 1e-6, plan.name
         assert sum(1 for p in got.placements[GATE_GROUP] if p.mesh == wide.index) == 1, plan.name
