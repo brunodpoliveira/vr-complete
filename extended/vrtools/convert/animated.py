@@ -41,6 +41,30 @@ FRAME_SETS: dict[str, tuple[FrameSet, ...]] = {
 }
 
 
+# vr-complete (docs/STUDY-PROPS.md, section 10): the Saturn code (0x06028842) waves the banner of every START and C.P. gate
+# through its mesh and the 4 meshes after it (`gates.GATE_FRAMES`): the cloth and the lettering move, the posts stay. Its rate
+# is not read: a guess, as for the other sets.
+GATE_TICKS = 6
+
+
+def gate_frame_sets(sat: SaturnCourse) -> tuple[FrameSet, ...]:
+    """A FrameSet for each placed gate mesh (68 or 96 vertices, `gates.GATE_VERTICES`) whose 4 next meshes have its vertex
+    count: its banner frames. Call it after `gates.far_start_as_checkpoint`, which gives the wide banner its frames, and
+    `gates.hide_unused_gates`: a hidden gate has no placement, so it gets no set."""
+    from vrtools.convert.gates import GATE_FRAMES, GATE_GROUP, GATE_VERTICES
+    meshes = sat.meshes.get(GATE_GROUP, [])
+    out = []
+    for p in sat.placements.get(GATE_GROUP, []):
+        m = p.mesh
+        if not 0 <= m < len(meshes) or len(meshes[m].vertices) not in GATE_VERTICES:
+            continue
+        if m + GATE_FRAMES <= len(meshes) and all(len(meshes[m + k].vertices) == len(meshes[m].vertices) for k in range(GATE_FRAMES)):
+            s = FrameSet(m, m + GATE_FRAMES - 1, GATE_TICKS)
+            if s not in out:
+                out.append(s)
+    return tuple(out)
+
+
 @dataclass(frozen=True)
 class AnimatedProp:
     placement: int      # its index in the group 4 placements
@@ -55,9 +79,10 @@ def frame_set_of(mesh: int, sets: tuple[FrameSet, ...]) -> FrameSet | None:
 
 def split_animated(sat: SaturnCourse, sets: tuple[FrameSet, ...]) -> tuple[SaturnCourse, list[AnimatedProp]]:
     """`sat` without the placements of a frame set (for the scenery cells only: the collision reads the course itself), and
-    those placements as AnimatedProps with the faces of each frame. A set whose meshes are not all in the course is left
-    as it is (baked as before)."""
-    from vrtools.convert.geometry import face_quads
+    those placements as AnimatedProps with the faces of each frame (`gates.gate_quads`: a gate frame has its lettering
+    one-sided and its mirrored copy, as `gates.lettered_quads` gives the cells). A set whose meshes are not all in the course
+    is left as it is (baked as before)."""
+    from vrtools.convert.gates import gate_quads
     meshes = sat.meshes.get(PROP_GROUP, [])
     usable = tuple(s for s in sets if 0 <= s.first <= s.last < len(meshes))
     if not usable:
@@ -68,7 +93,8 @@ def split_animated(sat: SaturnCourse, sets: tuple[FrameSet, ...]) -> tuple[Satur
         if s is None:
             kept.append(p)
             continue
-        frames = tuple(face_quads(meshes[m], p) for m in range(s.first, s.last + 1))
+        frames = tuple(gate_quads(meshes[m], p, n, first=meshes[s.first]) for m in range(s.first, s.last + 1))   # (a gate: its
+                                                                        # lettering, as in the cells, the first frame's faces)
         props.append(AnimatedProp(n, p.mesh - s.first, s.ticks, frames))
     return dataclasses.replace(sat, placements={**sat.placements, PROP_GROUP: kept}), props
 

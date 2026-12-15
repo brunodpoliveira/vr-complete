@@ -1019,11 +1019,17 @@ def _prop_reader(rs: RomSet, cl, src):
     return prop_from_cell(rs, src)
 
 
-def course_frame_sets(name: str) -> tuple:
+def course_frame_sets(name: str, sat: SaturnCourse | None = None) -> tuple:
     """vr-complete (docs/STUDY-PROPS.md, section 8): the frame sets of the course `name` (`animated.FRAME_SETS`) when the set has
-    program room for the table (`shape.blocks_base`: the unified packs), else none: the props are baked as before."""
-    from vrtools.convert.animated import FRAME_SETS
-    return FRAME_SETS.get(name, ()) if shape.blocks_base() is not None else ()
+    program room for the table (`shape.blocks_base`: the unified packs), else none: the props are baked as before. With `sat`
+    (section 10: after the far START gate and the hidden gates) also the banner frames of its gates (`animated.gate_frame_sets`),
+    less any that shares a mesh with a set of FRAME_SETS."""
+    from vrtools.convert.animated import FRAME_SETS, gate_frame_sets
+    if shape.blocks_base() is None:
+        return ()
+    named = FRAME_SETS.get(name, ())
+    gates = gate_frame_sets(sat) if sat is not None else ()
+    return named + tuple(g for g in gates if not any(g.first <= n.last and n.first <= g.last for n in named))
 
 
 def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot: int, template: int, tile_table: int,
@@ -1109,7 +1115,7 @@ def convert_course(rs: RomSet, sat: SaturnCourse, name: str, bank: int, tgp_slot
             objs, words, report = convert_tiles(sat, out, host, thin=thin, keep_near=cl, terrain_thin=terrain_thin,
                                                 props=baked, prop_collision=[q.corners for q in col.quads],
                                                 outside_limit=OUTSIDE_MAP_MAX if flag_start is not None or pit_quad is not None else 0,
-                                                far_copies=far_copies, frame_sets=course_frame_sets(name))   # Phase 22l: a flag
+                                                far_copies=far_copies, frame_sets=course_frame_sets(name, sat))   # Phase 22l: a flag
                                                                                                    # start (22n: or a pit-lane placement) may leave a few scenery quads off the map
         except ConvertError as e:                                               # Phase 26 stage 2: added for a gate whose lettering is not
             raise ConvertError(f"{name}: {e}") from e                           # recognised; it names the course in every ConvertError of convert_tiles
