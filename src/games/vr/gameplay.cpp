@@ -721,7 +721,7 @@ struct prop_frame_table
 
 namespace {
 
-constexpr uint32_t PROP_FRAMES = 0x32b000, PROP_FRAMES_BYTES = 0x2000;
+constexpr uint32_t PROP_FRAMES = 0x32b000, PROP_FRAMES_BYTES = 0x5000;
 
 // The table of this ROM set (an empty one when the pack has none or it does not read right: the props stay as the pack draws
 // them). It is read again when the ROM set changes.

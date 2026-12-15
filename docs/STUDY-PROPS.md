@@ -164,7 +164,7 @@ only. The game code does not see the moving props. So the race, the polygon budg
 | The frame sets | `extended/vrtools/convert/animated.py` | The props that move, by course: the first and the last mesh of each set (from the Saturn code, section 7.1), and the time of each frame. A placement of mesh m of a set starts on frame m - first. |
 | The scenery | `convert_tiles` | The cells get the course without the moving placements. Each moving placement becomes one object for each frame, in world space, in the cell of its first frame. The frames of one mesh share their colour entries. |
 | The polygon ROM | `convert_course` | It writes the frame objects after the cells. |
-| The table | Program ROM 0x32B000 (8 KB, erased in the packs with program room) | Magic `VRPF`, then for each course: its tile table, its count of props, and for each prop: the cell, the first frame, the time of a frame, the count of frames, then the polygon and the colour address of each frame. `ten_course_set` writes it after all the courses. |
+| The table | Program ROM 0x32B000 (8 KB, and 20 KB from section 11, erased in the packs with program room) | Magic `VRPF`, then for each course: its tile table, its count of props, and for each prop: the cell, the first frame, the time of a frame, the count of frames, then the polygon and the colour address of each frame. `ten_course_set` writes it after all the courses. |
 | The program | `src/games/vr/gameplay.cpp` (`scenery_objects`) | When the game draws its scenery cells, the program adds the current frame of each prop in a drawn cell. The frame comes from the frame count of the machine that draws. |
 
 Only a build with program room (`shape.blocks_base`, the unified packs) uses the frame sets. Other builds bake the first frame
@@ -256,6 +256,9 @@ in its cell. Tests: `extended/tests/test_deluxe32x_props.py`.
 
 ## 10. The waving gate banners (2026-12-15)
 
+**Section 11 replaces the wave of this section.** The 5 frames of the Saturn are not in the packs any more. This section
+stays as the record of the first version (commit f1e87e4).
+
 The project owner's word of 2026-12-15: "Yes, start banners". This is the second step of section 8. The Saturn code
 (0x06028842, the switch of section 7.1) plays each START and C.P. gate through its mesh and the 4 meshes after it. The
 cloth and the lettering move by up to 0.26 Saturn units, and the posts stay.
@@ -301,3 +304,60 @@ Checks on the pack of 2026-12-15 (`/home/pc/vr-sets/m6/banners/unified`):
 
 The correction: the old test took the last mesh as the wide banner. The wide banner is now the first of 5 new meshes.
 The pictures are in `shots/banners-alpine-*` of the parent folder, outside git.
+
+## 11. One wave for all the banners (2026-12-15)
+
+The project owner's words of 2026-12-15: "make all banners of all tracks flap the same way; no need for multiple bespoke
+solutions on this", and "arcade banners as well". His choice of the wave: the arcade's, for all.
+
+### 11.1 What the arcade does
+
+- The START banner and the C.P. banners each have 32 models. The game steps one model each time that it draws, so one
+  wave takes 64 video frames (1.1 seconds).
+- All these banners have the same motion, in proportion to their width. The ends of the ropes stay on the posts.
+- The start flags also have 32 models. The edge at the pole stays.
+- The arcade START banner stands at the line of the PS2, 32X and custom courses too. It already moved there.
+
+### 11.2 The method
+
+`extended/vrtools/convert/flap.py` is the one place for the motion. It reads the wave from the player's own ROM set when
+the pack is built. No numbers of the game are in the source.
+
+| Part | What it does |
+| --- | --- |
+| `BannerWave` | Measures the top and the bottom edge of the arcade cloth at each of the 32 steps. Then it takes the bend of any other cloth away and gives it the arcade bend, at its own width and its own height. |
+| The ropes | Each rope moves with the side of the cloth that it holds. The motion goes to zero at the post. |
+| The cloth | A panel wider than 1.9 units is cut into strips, so that it can bend. A Saturn cloth has only 3 panels. |
+| The letters | They keep their distance from the cloth. The one-sided letters of the Saturn get 0.5 units more, because the game sorts whole faces. The light inside of a letter gets 0.12 units more than its block. |
+| The light | A Saturn mesh stores its cloth two times, once for each side. Each copy becomes a one-sided face, so each side has the same light as the letters on it. |
+| The posts | They go to the ground, so they stay still. On the Saturn courses they go back to the scenery cells. |
+| `FlagWave` | A PS2 flag is an arcade flag model that is frozen at one step. Each corner follows the nearest corner of that model. |
+
+The same code makes the frames of 20 Saturn gates, 6 PS2 C.P. banners and the 7 start flags of Mountain. The 32X courses
+and the custom courses have only the arcade START banner, so they need no new frames.
+
+The frames go to the table of section 8, with 2 video frames for each step. The table is larger now, so its block grew
+from 8 KB to 20 KB (program ROM 0x32B000 to 0x330000). **The program and the pack must agree on this size.** A program
+from before this change reads a table over 8 KB as empty, and then it draws no moving props.
+
+The first test pack had a fault: the C.P. banners of Mountain and Island were flat. That version measured the height of
+the cloth at the ends of the ropes. On these two courses only one rope reaches the outermost point. The pictures showed
+the fault, and the tests did not. Now the code measures only the cloth, and a test checks its height at each step.
+
+The second test pack had a smaller fault: grey patches inside the letters of the Saturn banners. That version kept only
+one of the two copies of the cloth, so the cloth and its letters had different light. The row "The light" is the
+correction.
+
+### 11.3 The checks (2026-12-15, the third test pack)
+
+| Check | Result |
+| --- | --- |
+| Race, courses 3 to 14 | The autopilot drove 6,700 race frames on each course, with the table and without it. The car data has the same hash in the two runs, so the frames do not change the race. |
+| Pictures | Alpine, Metropolis, Island, Mountain and Beltway: the cloth is whole, it waves, and the light of the cloth and the letters agrees. The flags of Mountain wave. |
+| Builder tests of the change, with the ROMs | 166 passed, 1 skipped. |
+| All builder tests, without the ROMs | 884 passed, 1 xfail (the known overlap of the cars block). |
+
+The pictures of the other five Saturn courses are not made. The same code and the same tests cover them.
+
+One small mark stays on the START banner of Metropolis. The light bars inside the "S" are a little lighter than the cloth,
+and they go a little past the letter. An enlarged picture shows it.
