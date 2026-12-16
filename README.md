@@ -31,6 +31,7 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 | RELODY: the other drivers like or dislike you | Works (level 2) | Their pace and their line change. A note in the lettering of the game shows each change, and a mark after each name in the standings shows the opinion. Level 2, the default: a cold or hostile driver brakes late, goes wide, defends and attacks, and a friendly driver gives you room. Menu > Game > RELODY has a row for each change, and a Level row (1 is the first version). |
 | Pit stops | Works | Big Forest and Acropolis, as in the arcade game, and Bay Bridge with a sign, a line on the road and brackets at the stop place. The pit lanes of the three real circuits are a first version. |
 | The backgrounds of the Saturn and PS2 courses | First version | Each background is one smooth picture, made from the disc. Before, it had blotches and steps (report 20). Highland and Sand Park show the sky of the 32X ROM. The picture shows at a scale above 1x and in widescreen. At 1x in the 4:3 shape, the tiles of the game stay. |
+| Roadside objects that move | Works | The birds of Pacific Coast beat their wings, and the waterfalls of Amazon Falls and the two Surfers courses flow. The winged horse of Highland turns. The START and checkpoint banners and the start flags wave on all the courses that have them. The course set from the PS2 disc alone keeps its banners and flags still. |
 | A start grid in two rows | First version | On each course. |
 | Linked play on the new courses | Works | The tests pass with two cabinets on one computer. The project owner raced a linked race and accepted it. Play on a LAN is not tested there. |
 | Custom tracks from an OBJ model | First version, low priority | The tests pass with two sample tracks and three real circuits. A track can have a fork and a pit lane. With the two discs, the custom pack also has the cars, a Custom Cup and RELODY. See [docs/CUSTOM-TRACKS.md](docs/CUSTOM-TRACKS.md). |
@@ -43,7 +44,7 @@ The championship and RELODY work in each course set, also with the arcade course
 
 Known faults: the car shows below the road in some parts of Beltway. At a scale of 1x in the 4:3 shape, the backgrounds of the Saturn and PS2 courses still have blotches. [docs/ROADMAP.md](docs/ROADMAP.md) has the full list.
 
-The features of the runtime stay: widescreen, up to 120 frames a second, split screen, LAN rooms, a free camera and race replays (the pause menu, **Replay**; the keys are in the [runtime's README](https://github.com/svera/model1-recomps#replays)).
+The features of the runtime stay: widescreen, up to 120 frames a second, split screen, LAN rooms, a free camera and race replays (the pause menu, **Replay**; the keys are in the [runtime's README](https://github.com/svera/model1-recomps#replays)). The pause menu of a solo race also has **Restart race** and **Quit race**.
 The [README of model1-recomps](https://github.com/svera/model1-recomps#readme) describes them.
 
 ### Pictures
