@@ -1267,6 +1267,7 @@ struct job
 	uint64_t started = 0;                    // SDL_GetTicks
 	bool deluxe = false;                     // the unified pack and the Saturn pack: the build has the 32X ROM
 	bool cars = false;                       // the custom pack: the build has the discs, so the cars (batch 8)
+	void *group = nullptr;                   // Windows: the job object that holds the builder and its child processes
 	bool running() const { return process != nullptr; }
 	int minutes() const { return int((SDL_GetTicks() - started) / 60000); }
 };
@@ -1341,6 +1342,27 @@ std::string last_progress(const std::filesystem::path &log)
 	return last;
 }
 
+// The folder the packed builder unpacks its Python into (see start).
+std::filesystem::path unpack_folder(const job &j) { return j.pack.parent_path() / "tmp"; }
+
+// Removes what the packed builders of stopped builds unpacked.
+void remove_unpacked(const std::filesystem::path &tmp)
+{
+	std::error_code ec;
+	std::vector<std::filesystem::path> left;
+	for (const std::filesystem::directory_entry &e : std::filesystem::directory_iterator(tmp, ec))
+		if (e.path().filename().string().rfind("_MEI", 0) == 0) left.push_back(e.path());
+	for (const std::filesystem::path &p : left) std::filesystem::remove_all(p, ec);
+}
+
+void release_group(job &j)
+{
+#ifdef _WIN32
+	if (j.group) CloseHandle(HANDLE(j.group));
+#endif
+	j.group = nullptr;
+}
+
 // Starts the builder for the pack `name` from the set in `roms` and the disc image `disc`. It
 // writes into a folder beside the pack's, and that folder takes the pack's place only when the
 // build succeeds (poll), so a build that fails or is stopped leaves the pack as it was. Its
@@ -1383,6 +1405,21 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	}
 	// a course converted by a build that was stopped is kept for the next one
 	SDL_setenv_unsafe("VR_BUILD_CACHE", (fs::path(data) / "packs" / "cache").string().c_str(), 1);
+	// The packed builder is one file that unpacks its Python (about 40 MB) into a temporary folder, and removes it when it
+	// ends. A build that is killed (on Windows, the stop ends it with no cleanup, see stop) leaves that folder behind.
+	// GitHub issue 6: so the temporary folder is in the data folder, not on the system drive (with portable.txt, nothing
+	// goes there), and each build removes what the killed builds left. (Only one build runs at a time.)
+	if (!packed.empty()) {
+		const fs::path tmp = unpack_folder(j);
+		remove_unpacked(tmp);
+		fs::create_directories(tmp, ec);
+		if (!ec) {
+			SDL_setenv_unsafe("TMP", tmp.string().c_str(), 1);    // (Windows: the folder the builder unpacks into)
+			SDL_setenv_unsafe("TEMP", tmp.string().c_str(), 1);
+			SDL_setenv_unsafe("TMPDIR", tmp.string().c_str(), 1); // (Linux and macOS)
+		}
+		ec.clear();
+	}
 	std::vector<std::string> words = packed.empty() ? std::vector<std::string>{ python, "-m", "vrtools", "build" } :
 		std::vector<std::string>{ packed, "build" };
 	if (unified) {
@@ -1456,6 +1493,19 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 			if (!SetPriorityClass(h, BELOW_NORMAL_PRIORITY_CLASS)) fprintf(stderr, "course pack %s: priority not lowered\n", name.c_str());
 			CloseHandle(h);
 		}
+		// The packed builder is two processes: the outer one unpacks Python, and the inner one builds (with its worker
+		// processes). A kill of the outer process left the inner one building (GitHub issue 6, seen under Wine). So all of
+		// them go in one job object: stop() ends it, and Windows ends it when the program ends, also after a crash. (The
+		// builder goes in at once: its inner process starts only after the unpack.)
+		if (HANDLE h = pid ? OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, DWORD(pid)) : nullptr) {
+			if (HANDLE g = CreateJobObjectW(nullptr, nullptr)) {
+				JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
+				limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+				if (SetInformationJobObject(g, JobObjectExtendedLimitInformation, &limits, sizeof limits) && AssignProcessToJobObject(g, h)) j.group = g;
+				else { CloseHandle(g); fprintf(stderr, "course pack %s: no job object for the builder\n", name.c_str()); }
+			}
+			CloseHandle(h);
+		}
 #else
 		if (pid && setpriority(PRIO_PROCESS, id_t(pid), 15) != 0) fprintf(stderr, "course pack %s: priority not lowered\n", name.c_str());
 #endif
@@ -1481,6 +1531,7 @@ int poll(job &j, bool wait, std::string &error)
 	if (!SDL_WaitProcess(j.process, wait, &code)) return -1;
 	SDL_DestroyProcess(j.process);
 	j.process = nullptr;
+	release_group(j);
 	std::error_code ec;
 	// built: the set and, written after it, the builder's report (the exit code alone is not
 	// enough: a background process has none)
@@ -1523,7 +1574,22 @@ int poll(job &j, bool wait, std::string &error)
 void stop(job &j)
 {
 	if (!j.process) return;
-	SDL_KillProcess(j.process, true);
+#ifdef _WIN32
+	// (all the builder's processes: see start)
+	if (j.group) TerminateJobObject(HANDLE(j.group), 1);
+	else SDL_KillProcess(j.process, true);
+	SDL_WaitProcess(j.process, true, nullptr);
+	if (j.group) remove_unpacked(unpack_folder(j)); // (not while the inner process can still run, else at the next build)
+	release_group(j);
+#else
+	// A soft stop (SIGTERM): the outer process of the packed builder passes it to the inner one, waits for it, and removes
+	// the folder it unpacked. A hard kill (SIGKILL) of the outer process left the inner one building (GitHub issue 6).
+	// The hard kill comes only after 3 s.
+	SDL_KillProcess(j.process, false);
+	bool ended = false;
+	for (int i = 0; i < 30 && !(ended = SDL_WaitProcess(j.process, false, nullptr)); ++i) SDL_Delay(100);
+	if (!ended) SDL_KillProcess(j.process, true);
+#endif
 	SDL_DestroyProcess(j.process);
 	j.process = nullptr;
 	fprintf(stderr, "course pack %s: the build was stopped\n", j.name.c_str());
