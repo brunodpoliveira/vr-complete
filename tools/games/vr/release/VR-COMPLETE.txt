@@ -52,6 +52,14 @@ IF SOMETHING IS WRONG
     https://github.com/brunodpoliveira/vr-complete/issues
 
 
+ALL FILES IN THE PROGRAM FOLDER (PORTABLE MODE)
+-----------------------------------------------
+The program keeps its settings, your ROMs and the courses in a data folder of your user
+account (on Windows, in AppData). To keep all of them in the program folder, put an empty
+file named portable.txt beside VirtuaRacing.exe or VirtuaRacing.sh. Then the course builder
+also writes its temporary files there. The first line of log.txt shows the data folder.
+
+
 CUSTOM TRACKS
 -------------
 The program makes a course from a model of your own (an OBJ file). Menu > Courses > "Custom
