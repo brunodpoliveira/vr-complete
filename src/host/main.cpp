@@ -1273,8 +1273,10 @@ struct job
 };
 
 // Why the builder refused or failed, for the player: its own words (the first "problem:" line of
-// its report, else its last line).
-std::string failure_reason(const std::filesystem::path &log)
+// its report, else its last line). An empty report: the builder stopped before its first line. Only the
+// source tree's builder needs the system's Python, so only a development build names it (packed: the
+// packed builder ran, with its own Python; GitHub issue 6, where an emulator stopped it).
+std::string failure_reason(const std::filesystem::path &log, bool packed)
 {
 	std::ifstream in(log);
 	std::string line, problem, last;
@@ -1285,7 +1287,9 @@ std::string failure_reason(const std::filesystem::path &log)
 		if (problem.empty() && (line.rfind("problem:", 0) == 0 || line.rfind("build failed:", 0) == 0)) problem = line;
 	}
 	std::string why = problem.empty() ? last : problem;
-	if (why.empty()) return "The course builder did not start. It needs Python 3.12 or later with numpy.";
+	if (why.empty())
+		return packed ? "The course builder stopped at its start and wrote no report."
+		              : "The course builder did not start. It needs Python 3.12 or later with numpy.";
 	// its reason without the file's long path in front of it: the row has one line
 	if (const size_t cut = why.rfind(": "); cut != std::string::npos && cut + 2 < why.size()) why = why.substr(cut + 2);
 	if (why.size() > 70) why = why.substr(0, 67) + "...";
@@ -1536,7 +1540,7 @@ int poll(job &j, bool wait, std::string &error)
 	// built: the set and, written after it, the builder's report (the exit code alone is not
 	// enough: a background process has none)
 	if (code != 0 || !fs::is_regular_file(j.work / "vr.zip", ec) || !fs::is_regular_file(j.work / "build-report.txt", ec)) {
-		error = j.name == CUSTOM ? custom_failure_reason(j.log) : failure_reason(j.log);
+		error = j.name == CUSTOM ? custom_failure_reason(j.log) : failure_reason(j.log, !packed_builder().empty());
 		fprintf(stderr, "course pack %s: the builder failed (exit %d): %s\n", j.name.c_str(), code, error.c_str());
 		fs::remove_all(j.work, ec);
 		return 1;
