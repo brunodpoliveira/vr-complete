@@ -181,3 +181,29 @@ def test_a_value_that_cannot_be_pickled_is_given_but_not_kept(monkeypatch, tmp_p
     for _ in range(2):
         assert precompute.cached_step("v", PS2, _Set(b"rom"), ("course",), make)(3) == 3
     assert len(calls) == 2 and not list(tmp_path.iterdir())
+
+
+@dataclass(frozen=True)
+class _Plan:                                                   # stands in for a CoursePlan: what precompute reads
+    name: str = "ALPINE"
+    path: str = "ALPINE.TRK"
+
+
+def test_a_kept_saturn_course_needs_the_same_arcade_set(monkeypatch, tmp_path):
+    """The review of pull request 11: course_placement and backdrop_for read the arcade set, so the Saturn course cache keys
+    on it too (rom_digest). Another set converts the course again, and the same set takes the kept one."""
+    from vrtools.arcade import tencourse as tc
+    monkeypatch.setenv("VR_BUILD_CACHE", str(tmp_path))
+    monkeypatch.setenv("VR_BUILD_JOBS", "1")
+    monkeypatch.setattr(tc, "PRECOMPUTED", {})                 # the session's own table stays as it was
+    monkeypatch.setattr(tc, "_disc", lambda cue: type("D", (), {"read": lambda self, name: b"trck"})())
+    calls = []
+
+    def heavy(rs, cue, plan):
+        calls.append(rs)
+        return precompute.Heavy(("col", "cells"), None)
+    monkeypatch.setattr(precompute, "heavy_saturn", heavy)
+    for rs in (_Set(b"rom"), _Set(b"rom"), _Set(b"other rom"), _Set(b"rom")):
+        precompute.precompute(rs, tmp_path / "disc.cue", [_Plan()])
+    assert calls == [_Set(b"rom"), _Set(b"other rom")]
+    assert tc.PRECOMPUTED["ALPINE"] == precompute.Heavy(("col", "cells"), None)
