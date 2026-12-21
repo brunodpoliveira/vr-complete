@@ -938,7 +938,7 @@ inline constexpr const char *UNIFIED = "unified";
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
-inline constexpr int UNIFIED_VERSION = 31;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
+inline constexpr int UNIFIED_VERSION = 32;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
                                             // 8: the lanes of the 32X courses join the ground as verges, report D6. 9: the sign
                                             // of Bay Bridge's pit, report 26. 10: the line and the brackets of that pit. 11: the
                                             // faces of the cars draw from one side and sort at their nearest corner, report 4.
@@ -965,7 +965,10 @@ inline constexpr int UNIFIED_VERSION = 31;  // (6: the start jingle by the level
                                             // of the 32X ROM on Highland and Sand Park, docs/STUDY-32X-SKY.md.
                                             // 30: the rain under a pits roof stays inside the exit opening, 1fd9233.
                                             // 31: the moving props, docs/STUDY-PROPS.md sections 8 to 11: the birds, the
-                                            // waterfalls, the horse of Highland, the banners and the start flags)
+                                            // waterfalls, the horse of Highland, the banners and the start flags.
+                                            // 32: no face on a colour that the game does not load (black faces on the
+                                            // PS2 courses and in the water of Highland), and the 32X faces drawn from
+                                            // one side, GitHub issue 8)
 // The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack).
 // 3: Bay Bridge's pit stop, and the pit lane of a track (report 12). 4: the sign of Bay Bridge's pit (report 26). 5: the
 // line and the brackets of that pit. 6: the fork of a track, and the lap credits of its road (report 24). 7: the faces of
@@ -978,7 +981,8 @@ inline constexpr int UNIFIED_VERSION = 31;  // (6: the start jingle by the level
 // time trial (morecars.py, step 5). 17: the open plates of the GO KART draw from both sides (GitHub issue 4).
 // 18: each car's shadow outline after its wheel table (GitHub issue 4, item 1). 19: no pass sound in a time trial (morecars.py,
 // step 6, his report of 2026-12-08). 20: the rain under a pits roof stays inside the exit opening (1fd9233).
-inline constexpr int CUSTOM_VERSION = 20;
+// 21: no face on a colour that the game does not load or changes in a race (GitHub issue 8).
+inline constexpr int CUSTOM_VERSION = 21;
 inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // the packs there are, in the order the game tries them
 // The custom pack (docs/ROADMAP.md, M11): the arcade courses and the player's own tracks, built from the folders in
@@ -994,9 +998,11 @@ inline constexpr const char *CUSTOM = "custom";
 // issue 4, item 1). 9: no pass sound in a time trial (morecars.py, step 6), and on Highland the left walls at the tarmac's edge
 // and road on both branches of its two splits (his report of 2026-12-08). 10: the sky of the 32X ROM on Highland and Sand
 // Park (docs/STUDY-32X-SKY.md). 11: the rain under a pits roof stays inside the exit opening (1fd9233). 12: the horse of
-// Highland turns (docs/STUDY-PROPS.md, section 9).
+// Highland turns (docs/STUDY-PROPS.md, section 9). 13: Highland before Sand Park, as in the 32X game (a new battery RAM
+// tag clears the best times of the old order), no face on a colour that the game does not load, and the 32X faces drawn
+// from one side (GitHub issue 8).
 inline constexpr const char *ARCADE32X = "arcade32x";
-inline constexpr int ARCADE32X_VERSION = 12;
+inline constexpr int ARCADE32X_VERSION = 13;
 // The Saturn pack (his word of 2026-12-04: "Give the program's Saturn pack the extra ROM room; i've no intention of it being
 // a valid MAME rom"): the program builds it with the ROM room past the board's sizes (`--pack saturn-room`), so it has 40
 // cars, the time trial, the course vote and the cars of the Saturn disc. MAME does not run it. Its version file: 1, the
@@ -1006,8 +1012,9 @@ inline constexpr int ARCADE32X_VERSION = 12;
 // wheel table (GitHub issue 4, item 1). 4: no road holes and no grass over the tarmac (GitHub issue 4, item 7). 5: no pass sound
 // in a time trial (morecars.py, step 6, his report of 2026-12-08). 6: the rain under a pits roof stays inside the exit
 // opening (1fd9233). 7: the birds, the waterfalls and the banners move (docs/STUDY-PROPS.md, sections 8 and 11).
+// 8: no face on a colour that the game does not load or changes in a race (GitHub issue 8: 16 colours of the Saturn courses).
 inline constexpr const char *SATURN = "saturn";
-inline constexpr int SATURN_VERSION = 7;
+inline constexpr int SATURN_VERSION = 8;
 inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", ARCADE32X, CUSTOM };
 
 std::vector<std::string> built(const std::string &data)

@@ -229,8 +229,11 @@ UNIFIED_DELUXE = check(Pack("unified", (*UNIFIED_COURSES, replace(HIGHLAND, bank
 # vr-complete (GitHub issue 3, 2026-12-03): the arcade courses and the two courses of the 32X ROM, for a player who has the ROM
 # and no disc. The two courses go in the copies of their hosts' banks and in the first new TGP slots, as the custom pack puts its
 # tracks (Sand Park's host is Bay Bridge, Highland's is Acropolis). The cars come from the 32X ROM only (`cardir.install_cars`).
-ARCADE32X_MAGIC = b"S-RAM CHECK OK DX\x00"
-ARCADE32X = check(Pack("arcade32x", (replace(SAND_PARK, bank=4, tgp_slot=3), replace(HIGHLAND, bank=5, tgp_slot=4),
+# (GitHub issue 8: a new tag with the new order of the 32X courses. The game clears battery RAM with another tag, so the best
+# times of the old order go: Sand Park's times are not kept under Highland. His word of 2026-12-21: "Reset".)
+ARCADE32X_MAGIC = b"S-RAM CHECK OK D2\x00"
+# The order of the 32X game (GitHub issue 8): Highland is its fourth course and Sand Park its fifth (deluxe32x.COURSES).
+ARCADE32X = check(Pack("arcade32x", (replace(HIGHLAND, bank=5, tgp_slot=3), replace(SAND_PARK, bank=4, tgp_slot=4),
                                      *[Hidden(1)] * (NEW_COURSES_32X - 2)),
                        menu=5, magic=ARCADE32X_MAGIC, reserve_weather=True, room=("polygons", "copro", "program", "data"),
                        blocks_base=0x300000, cars=True, link_vote=True, music_by_level=True, two_row_grid=True, bay_bridge_pit=True,
