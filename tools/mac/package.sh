@@ -69,7 +69,7 @@ for G in $GAMES; do
 	release_assets $G "$APP/Contents/Resources/assets"
 	# VR's course builder with its own Python inside (docs/ROADMAP.md, M4), when it was made on a Mac
 	# (VR_BUILDER_OUT=build/mac tools/vr/builder/package.sh); the game looks beside its assets
-	[ "$G" != vr ] || [ ! -f build/mac/vrtools-builder ] || cp build/mac/vrtools-builder "$APP/Contents/Resources/"
+	[ "$G" != vr ] || [ ! -f build/mac/vrtools/vrtools-builder ] || cp -R build/mac/vrtools "$APP/Contents/Resources/"
 	ICON_KEY=
 	NETWORK_KEY=
 	if [ "$G" = vr ]; then
