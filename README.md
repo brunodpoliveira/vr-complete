@@ -169,7 +169,7 @@ The extra room gives these sets 40 cars, the time trial, the course vote of a li
 The Saturn set was full at the board's sizes, with no room for these features.
 
 Only the PS2 set stays at the board's sizes.
-For a Saturn set that MAME can run, use the builder on the command line: `vrtools-builder build --saturn DISC.cue --roms ROMS --out OUT`.
+For a Saturn set that MAME can run, use the builder on the command line: `vrtools/vrtools-builder build --saturn DISC.cue --roms ROMS --out OUT`.
 That set has the Saturn courses only, with none of the features above.
 
 ## How to start

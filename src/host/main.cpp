@@ -1272,12 +1272,29 @@ struct job
 	int minutes() const { return int((SDL_GetTicks() - started) / 60000); }
 };
 
+// The builder's own first line ("progress: the builder started", extended/vrtools/__main__.py) is in its report: its
+// Python ran. A packed builder can stop before that, and its report then has only the lines of its unpacker or of an
+// emulator (GitHub issue 6: box64 wrote "Could not find memory region..." and the unpacker a warning about its
+// temporary folder, and the game showed that warning as the reason). (find, not a match at the start: an emulator's
+// lines can end with no new line, so the builder's first line can follow them on the same line.)
+bool builder_ran(const std::filesystem::path &log)
+{
+	std::ifstream in(log);
+	std::string line;
+	while (std::getline(in, line))
+		if (line.find("progress: ") != std::string::npos || line.rfind("problem:", 0) == 0 || line.rfind("build failed:", 0) == 0) return true;
+	return false;
+}
+inline constexpr const char *STOPPED_AT_START = "The course builder stopped at its start and wrote no report.";
+
 // Why the builder refused or failed, for the player: its own words (the first "problem:" line of
 // its report, else its last line). An empty report: the builder stopped before its first line. Only the
 // source tree's builder needs the system's Python, so only a development build names it (packed: the
-// packed builder ran, with its own Python; GitHub issue 6, where an emulator stopped it).
+// packed builder ran, with its own Python; GitHub issue 6, where an emulator stopped it). A packed builder whose
+// Python did not run (builder_ran) stopped at its start too, whatever other lines its report has.
 std::string failure_reason(const std::filesystem::path &log, bool packed)
 {
+	if (packed && !builder_ran(log)) return STOPPED_AT_START;
 	std::ifstream in(log);
 	std::string line, problem, last;
 	while (std::getline(in, line)) {
@@ -1288,8 +1305,7 @@ std::string failure_reason(const std::filesystem::path &log, bool packed)
 	}
 	std::string why = problem.empty() ? last : problem;
 	if (why.empty())
-		return packed ? "The course builder stopped at its start and wrote no report."
-		              : "The course builder did not start. It needs Python 3.12 or later with numpy.";
+		return packed ? STOPPED_AT_START : "The course builder did not start. It needs Python 3.12 or later with numpy.";
 	// its reason without the file's long path in front of it: the row has one line
 	if (const size_t cut = why.rfind(": "); cut != std::string::npos && cut + 2 < why.size()) why = why.substr(cut + 2);
 	if (why.size() > 70) why = why.substr(0, 67) + "...";
@@ -1298,8 +1314,9 @@ std::string failure_reason(const std::filesystem::path &log, bool packed)
 
 // Why the build of the custom pack failed: the builder's own sentence, which names the file of the track and says what
 // to change. The folder path in front of a file name is left out, so the sentence fits the row.
-std::string custom_failure_reason(const std::filesystem::path &log)
+std::string custom_failure_reason(const std::filesystem::path &log, bool packed)
 {
+	if (packed && !builder_ran(log)) return STOPPED_AT_START;
 	std::ifstream in(log);
 	std::string line, why;
 	while (std::getline(in, line)) {
@@ -1315,9 +1332,10 @@ std::string custom_failure_reason(const std::filesystem::path &log)
 	return why;
 }
 
-// The packed builder (docs/ROADMAP.md, M4): one program beside this one, with its own Python
+// The packed builder (docs/ROADMAP.md, M4): a program beside this one, with its own Python
 // inside, so the player installs nothing. Empty: none there (a development build runs the source
-// tree's builder with the system's Python).
+// tree's builder with the system's Python). Since GitHub issue 6 it is the folder vrtools (one process, nothing to
+// unpack). The folder comes first: a new release unpacked over 0.8.1 or older still has the one-file builder beside.
 std::string packed_builder()
 {
 	if (const char *e = getenv("VR_BUILDER_EXE"); e && *e) return e;
@@ -1329,7 +1347,7 @@ std::string packed_builder()
 #else
 	const char *name = "vrtools-builder";
 #endif
-	for (const std::filesystem::path &p : { here / name, here / "vrtools" / name })
+	for (const std::filesystem::path &p : { here / "vrtools" / name, here / name })
 		if (std::filesystem::is_regular_file(p, ec)) return p.string();
 	return {};
 }
@@ -1346,7 +1364,7 @@ std::string last_progress(const std::filesystem::path &log)
 	return last;
 }
 
-// The folder the packed builder unpacks its Python into (see start).
+// The folder the one-file packed builder (0.8.1 and older) unpacked its Python into (see start).
 std::filesystem::path unpack_folder(const job &j) { return j.pack.parent_path() / "tmp"; }
 
 // Removes what the packed builders of stopped builds unpacked.
@@ -1409,10 +1427,9 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	}
 	// a course converted by a build that was stopped is kept for the next one
 	SDL_setenv_unsafe("VR_BUILD_CACHE", (fs::path(data) / "packs" / "cache").string().c_str(), 1);
-	// The packed builder is one file that unpacks its Python (about 40 MB) into a temporary folder, and removes it when it
-	// ends. A build that is killed (on Windows, the stop ends it with no cleanup, see stop) leaves that folder behind.
-	// GitHub issue 6: so the temporary folder is in the data folder, not on the system drive (with portable.txt, nothing
-	// goes there), and each build removes what the killed builds left. (Only one build runs at a time.)
+	// The temporary folder of the builder is in the data folder, not on the system drive (GitHub issue 6: with
+	// portable.txt, nothing goes there). The one-file builder of 0.8.1 and older unpacked its Python (about 40 MB) there,
+	// and a killed build left that folder behind: each build removes what such builds left. (Only one build runs at a time.)
 	if (!packed.empty()) {
 		const fs::path tmp = unpack_folder(j);
 		remove_unpacked(tmp);
@@ -1497,10 +1514,10 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 			if (!SetPriorityClass(h, BELOW_NORMAL_PRIORITY_CLASS)) fprintf(stderr, "course pack %s: priority not lowered\n", name.c_str());
 			CloseHandle(h);
 		}
-		// The packed builder is two processes: the outer one unpacks Python, and the inner one builds (with its worker
-		// processes). A kill of the outer process left the inner one building (GitHub issue 6, seen under Wine). So all of
-		// them go in one job object: stop() ends it, and Windows ends it when the program ends, also after a crash. (The
-		// builder goes in at once: its inner process starts only after the unpack.)
+		// The builder starts worker processes, and the one-file builder of 0.8.1 and older was two processes: the outer one
+		// unpacked Python, and the inner one built. A kill of the outer process left the inner one building (GitHub issue 6,
+		// seen under Wine). So all of them go in one job object: stop() ends it, and Windows ends it when the program ends,
+		// also after a crash. (The builder goes in at once, before it starts other processes.)
 		if (HANDLE h = pid ? OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, DWORD(pid)) : nullptr) {
 			if (HANDLE g = CreateJobObjectW(nullptr, nullptr)) {
 				JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
@@ -1540,8 +1557,17 @@ int poll(job &j, bool wait, std::string &error)
 	// built: the set and, written after it, the builder's report (the exit code alone is not
 	// enough: a background process has none)
 	if (code != 0 || !fs::is_regular_file(j.work / "vr.zip", ec) || !fs::is_regular_file(j.work / "build-report.txt", ec)) {
-		error = j.name == CUSTOM ? custom_failure_reason(j.log) : failure_reason(j.log, !packed_builder().empty());
+		const bool packed = !packed_builder().empty();
+		error = j.name == CUSTOM ? custom_failure_reason(j.log, packed) : failure_reason(j.log, packed);
 		fprintf(stderr, "course pack %s: the builder failed (exit %d): %s\n", j.name.c_str(), code, error.c_str());
+		if (error == STOPPED_AT_START) {
+			// (for a report on GitHub: what else is in its report, such as an emulator's lines)
+			std::ifstream in(j.log);
+			std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			for (char &c : all) if (c == '\r' || c == '\n') c = ' ';
+			if (all.size() > 300) all = all.substr(0, 297) + "...";
+			if (!all.empty()) fprintf(stderr, "course pack %s: its report: %s\n", j.name.c_str(), all.c_str());
+		}
 		fs::remove_all(j.work, ec);
 		return 1;
 	}
@@ -1586,9 +1612,9 @@ void stop(job &j)
 	if (j.group) remove_unpacked(unpack_folder(j)); // (not while the inner process can still run, else at the next build)
 	release_group(j);
 #else
-	// A soft stop (SIGTERM): the outer process of the packed builder passes it to the inner one, waits for it, and removes
-	// the folder it unpacked. A hard kill (SIGKILL) of the outer process left the inner one building (GitHub issue 6).
-	// The hard kill comes only after 3 s.
+	// A soft stop (SIGTERM), and the hard kill only after 3 s. (The one-file builder of 0.8.1 and older: its outer process
+	// passed SIGTERM to the inner one and removed the folder it unpacked, but a hard kill of the outer process left the
+	// inner one building, GitHub issue 6.)
 	SDL_KillProcess(j.process, false);
 	bool ended = false;
 	for (int i = 0; i < 30 && !(ended = SDL_WaitProcess(j.process, false, nullptr)); ++i) SDL_Delay(100);

@@ -128,8 +128,8 @@ RC
 	$T-strip "$P/$EXE.exe"
 	cp $D/sdl/bin/SDL3.dll "$P/"
 	# VR's course builder with its own Python inside (docs/ROADMAP.md, M4), when it was made
-	# (tools/vr/builder/package.sh on Windows, or with a Windows Python under Wine: build/win/vrtools-builder.exe)
-	[ "$G" != vr ] || [ ! -f $D/vrtools-builder.exe ] || cp $D/vrtools-builder.exe "$P/"
+	# (tools/vr/builder/package.sh on Windows, or with a Windows Python under Wine: the folder build/win/vrtools)
+	[ "$G" != vr ] || [ ! -f $D/vrtools/vrtools-builder.exe ] || cp -r $D/vrtools "$P/"
 	[ "$G" != vr ] || [ ! -f $D/vrtools-builder-LICENSES.txt ] || cp $D/vrtools-builder-LICENSES.txt "$P/"
 	release_assets $G "$P/assets"
 	cp $README_WIN "$P/README.txt"
