@@ -474,6 +474,40 @@ Wing War), which share the changed code.
 The patch is a change to MAME's own files and carries their licence (BSD-3-Clause), not this repository's. It is not part of
 MAME and was not submitted to it. No program built from it is offered here.
 
+**Another way: Supermodel.** Supermodel (https://github.com/trzy/Supermodel), the emulator known for Sega's Model 3, runs the
+Model 1 games since late 2026, linked Virtua Racing included, and draws the 3D at the resolution you choose (`-res=1984,1536`,
+for example). Its game list checks each file's CRC32, and a set built here changes most of them (27 of the 36 files the list
+names, in v0.7.1's second set), so give it a copy of the list without the checksums, where Supermodel finds the files by name:
+
+```sh
+sed -E 's/ crc32="0x[0-9A-Fa-f]+"//' /path/to/Supermodel/Config/Games.xml > Games-by-name.xml
+supermodel /path/to/your/built/set/vr.zip -game-xml-file=Games-by-name.xml -res=1984,1536
+```
+
+For linked play, each cabinet runs Supermodel with `-net`, the port it listens on and the next cabinet's address and port (two
+cabinets on one computer: `-net -port-in=1970 -port-out=1971 -address-out=127.0.0.1` and `-net -port-in=1971 -port-out=1970
+-address-out=127.0.0.1`, each started in its own folder so that each keeps its own settings). `vrtools link` writes MAME's
+settings files, which Supermodel does not read: on each cabinet, set LINK ID (MASTER on one, SLAVE on the others) and CAR COLOR
+(one colour per cabinet) in the test menu (Supermodel's key 6), on the GAME ASSIGNMENTS page (in our test we wrote both into
+Supermodel's settings file instead, `NVRAM/vr.nv`). We also set Supermodel's `Model1CommFrameSync = 1` (its
+`Supermodel.ini`, section `[ vr ]`), MAME's `-comm_framesync`; we did not try without it.
+
+**How far it is tested with Supermodel** (a build of its source of 8 December 2026, on one Mac): v0.7.1's second set, two linked
+cabinets on that Mac at 992x768, raced by a person: the link made, each car in its cabinet's colour on both screens. The first
+set loads but was not played; a single cabinet at 4x, Windows and Linux were not tried.
+
+## On main since v0.7.1 (not a release)
+
+These two changes from [@brunodpoliveira](https://github.com/brunodpoliveira) change no byte of the built sets:
+
+- **A faster PS2 Tracks build** (pull request #9): the converter remembers each colour's nearest palette entry instead of
+  searching the whole palette for every face. On the contributor's PC the second set built in 9 min 29 s instead of 15 min 51 s,
+  every file the same.
+- **Three collision tests brought up to date** (pull request #10): they checked values that later rounds of the converter had
+  changed. Tests only.
+
+The other open pull requests (#11 to #14, including the direction of Alpine and Pacific Coast, issue 7) are still under review.
+
 ## What's new in v0.7.1
 
 A correction and an addition to linked play, in the second set only. With LINK ID "NO LINK" (one cabinet) the second set still
@@ -905,8 +939,9 @@ cp local.env.example local.env   # set the paths (VR_PS2_DISC for the second set
 
 The tests that disassemble the game's code need MAME's `unidasm`, which `tools/build-mame.sh` builds into
 `build/mame/` (macOS with Homebrew; it compiles MAME's Model 1 driver, which takes a while); without it they
-skip and say so. Seventeen tests written for earlier rounds are known to fail and are being restated (the
-seventeen that failed in v0.5's own whole run, name for name, of which v0.5's README listed ten; none is of the cars): five collision tests, the thinning test, two profile tests,
+skip and say so. Fourteen tests written for earlier rounds are known to fail and are being restated (of the
+seventeen that failed in v0.5's own whole run, name for name, of which v0.5's README listed ten, none of the cars; three collision
+tests were updated after v0.7.1, pull request #10): two collision tests, the thinning test, two profile tests,
 the hard steer into Diablo Canyon's first right turn (two) and four of the first autopilot drives, whose old
 autopilot now meets the walls, a pinned size of the direction screen's routines, and Surfers Road's pit stop
 in both directions, which never triggers in the test.
