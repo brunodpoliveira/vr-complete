@@ -21,6 +21,11 @@ PALETTE_BASE = 0x1000              # palette index of the first polygon colour
 PALETTE_SIZE = 0x400
 PALETTE_ROM = {0: 0xEC980, 1: 0xEC980, 2: 0xEC980}   # program-ROM offset of the 0x1000.. polygon palette: boot routine 0xfe6b04 copies 0x2ec980..0x2ed082 to palette RAM 0x902000 for every course
 BRIGHT = 0x400
+# vr-complete (GitHub issue 8): the boot routine copies 0x2ec980..0x2ed082 only, entries 0 to 0x380. The palette RAM of the
+# other entries stays 0 in a race, so a face of such an entry is black (the lighter water of Highland, entry 0x3a1, and its
+# black triangles). The game changes entries 40 and 41 at run time (weather.rain.DYNAMIC). `nearest` picks none of these.
+LOADED_ENTRIES = (0x2ED082 - 0x2EC980) // 2
+DYNAMIC_ENTRIES = (40, 41)
 
 
 @dataclass(frozen=True)
@@ -74,9 +79,12 @@ def rgb555_word(r: int, g: int, b: int) -> int:
 
 
 def nearest(pal: Palette, colour: tuple[int, int, int]) -> int:
-    """Palette index (PALETTE_BASE + i) of the entry closest to `colour` in RGB."""
+    """Palette index (PALETTE_BASE + i) of the entry closest to `colour` in RGB, of the entries that the boot loads and the
+    game does not change (LOADED_ENTRIES, DYNAMIC_ENTRIES)."""
     best = None
-    for i, w in enumerate(pal.entries):
+    for i, w in enumerate(pal.entries[:LOADED_ENTRIES]):
+        if i in DYNAMIC_ENTRIES:
+            continue
         r, g, b = rgb(w)
         d = (r - colour[0]) ** 2 + (g - colour[1]) ** 2 + (b - colour[2]) ** 2
         if best is None or d < best[0]:

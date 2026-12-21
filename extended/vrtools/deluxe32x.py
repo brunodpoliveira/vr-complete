@@ -523,9 +523,12 @@ def course_source(data: bytes, name: str):
         points, records = _records(data, cell - ROM_AT)
         for corners, entry in _faces(records):
             p = [tuple(c / COURSE_UNITS for c in points[i]) for i in corners]
-            for k in range(1, len(p) - 1):              # a fan
+            # A fan. The corners go the other way (GitHub issue 8): with `one_sided` the arcade draws each face from one side
+            # only, as the 32X does. Drawn from both sides, a face seen from its back came in front of nearer faces (the
+            # arcade has no depth buffer): dark bands over the high road of Highland, and pieces of it that went away.
+            for k in range(1, len(p) - 1):
                 if len({p[0], p[k], p[k + 1]}) == 3:
-                    tris.append((p[0], p[k], p[k + 1]))
+                    tris.append((p[0], p[k + 1], p[k]))
                     entries.append(entry)
     tris, entries = np.array(tris, dtype=float), np.array(entries)
     # the ground of the cars: the road polygons
@@ -583,7 +586,7 @@ def course_source(data: bytes, name: str):
         course = coursekit.make_course(name, tris, entries, palette(data, pal), ground, tarmac, line,
                                        [np.array(centres[k]) / LOGIC_UNITS for k in gate_sections],
                                        start_height=start_grid(data, name)[0][1] / LOGIC_HEIGHTS,
-                                       forks=[f for f, _, _ in forks], fork_ground=fork_ground)
+                                       forks=[f for f, _, _ in forks], fork_ground=fork_ground, one_sided=True)
     except coursekit.CourseError as e:
         raise DeluxeError(str(e)) from None
     course.steady_middle = True          # (convert.ps2course.build_lap: the line of the builder is the racing line of the game)
