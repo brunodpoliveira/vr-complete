@@ -44,7 +44,7 @@ object_effects video_effects(model1 &machine, uint32_t owner, uint32_t polygon, 
 	if (data != reinterpret_cast<const float *>(machine.polygon_rom().data())) polygon |= 0x800000;
 	object_effects effect;
 	const bool shadows = machine.rt_shadows_enabled(), reflections = machine.rt_reflections_enabled();
-	effect.raytrace = polygon != 0x100ede && !(shadows && polygon == 0x106ec4);
+	effect.raytrace = polygon != 0x100ede && polygon != 0x101777 && !(shadows && polygon == 0x106ec4);
 	const bool world = owner < 0x400000 || owner >= 0x410000;
 	const bool seating = world && (polygon == 0x8168 || polygon == 0x101c0 ||
 		polygon == 0x16210 || polygon == 0x1c2f6);
@@ -163,12 +163,21 @@ object_effects video_effects(model1 &machine, uint32_t owner, uint32_t polygon, 
 				fprintf(stderr, "model %06x face %d: flags %08x material %04x pen %03x colour %04x normal %.2f %.2f %.2f world %d lamp %d emissive %.2f\n",
 					polygon, face, flags, surface.material, pen, machine_at->palette_word(0x1000 | pen), n.x, n.y, n.z, world, surface.lamp, surface.emissive);
 		}
+		const bool road_paint = pen == 0x23d || pen == 0x23e || pen == 0x243 || pen == 0x24e || pen == 0x24f ||
+			pen == 0x25d || pen == 0x2ad || pen == 0x2ae || pen == 0x2b0 || pen == 0x344 || pen == 0x35b;
+		const bool upward = n.y < 0 && n.y * n.y >= 0.64f * glm::dot(n, n);
 		const bool road_marking = world &&
-			(pen == 0x23d || pen == 0x243 || pen == 0x24e || pen == 0x24f || pen == 0x2b0 || pen == 0x344 ||
-			 (pen >= 0x28c && pen <= 0x28f) || (pen >= 0x2b2 && pen <= 0x2b3) ||
-			 (pen >= 0x361 && pen <= 0x362)) && n.y < 0 && n.y * n.y >= 0.64f * glm::dot(n, n);
-		surface.raytrace = (!road_marking || reflections) && !(banner && face >= 100);
+			(road_paint || (pen >= 0x28c && pen <= 0x28f) || (pen >= 0x2b2 && pen <= 0x2b3) ||
+			 (pen >= 0x361 && pen <= 0x362)) && upward;
+		const bool podium_lettering = polygon == 0x120004 &&
+			(face < 49 || (face >= 1244 && face < 1418));
+		surface.raytrace = (!road_marking || reflections || (road_paint && shadows)) &&
+			!(banner && face >= 100) && !podium_lettering;
 		surface.reflection_decal = road_marking;
+		surface.receive_shadow = !road_marking || road_paint;
+		surface.shadow_support = world && polygon < 0x80000 && upward && !road_marking;
+		// Authored paint can intersect the track by almost 0.2 model units.
+		if (road_marking && road_paint) surface.shadow_support_bias = 0.25f;
 		if (road_marking) surface.depth_bias = 0.05f;
 		surface.hidden = collect && shadows && (polygon == 0x12a822 || polygon == 0x12a927) && (flags & 0x2000);
 		if (reflections && water_surface(polygon, pen, normal)) surface.reflection = reflection_surface::water;

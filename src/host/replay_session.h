@@ -47,13 +47,14 @@ public:
 	virtual replay_control_state controls(const control_profile &, const player_controls &,
 		SDL_Gamepad *, SDL_JoystickID touch_pad) const = 0;
 	virtual bool paused() const = 0;
+	virtual bool frame_stepping() const = 0;
 	virtual bool instant() const = 0;
 	virtual void pause(uint64_t now) = 0;
 	virtual std::string toggle_pause(uint64_t now) = 0;
 	virtual void change_speed(int delta, uint64_t now) = 0;
 	virtual std::string set_direction(int direction, uint64_t now) = 0;
 	virtual std::string restart(uint64_t now) = 0;
-	virtual std::string step(uint64_t now) = 0;
+	virtual std::string step(int direction, uint64_t now) = 0;
 	virtual std::string change_camera(camera_action action) = 0;
 	virtual std::string change_target(int direction) = 0;
 	virtual std::string update(uint64_t now, double refresh_hz, bool picture_due = true, bool suspended = false) = 0;

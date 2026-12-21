@@ -29,6 +29,9 @@ struct ghost_lap
 
 struct prop_frame_table;   // gameplay.cpp: the Saturn props that move (docs/STUDY-PROPS.md, section 8)
 
+inline constexpr uint32_t PASS_THROUGH_RIVALS = 1;
+inline constexpr uint32_t EXTEND_TIME = 2;
+
 struct gameplay_state : game::gameplay_state
 {
 	bool extended_draw_distance = true;
@@ -103,6 +106,7 @@ struct gameplay_state : game::gameplay_state
 };
 
 gameplay_callbacks create_gameplay(model1 &machine);
+bool single_player_cheats_available(model1 &machine);
 object_effects video_effects(model1 &machine, uint32_t owner, uint32_t polygon, const float *data);
 bool water_surface(uint32_t object, uint16_t pen, const std::array<float, 3> &normal);
 bool car_paint(uint16_t pen, uint16_t body_paint, bool rival_body = false);

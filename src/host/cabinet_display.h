@@ -11,9 +11,45 @@ inline SDL_FRect screen_filter_rect(SDL_FRect picture)
 	return {x, y, std::round(picture.x + picture.w) - x, std::round(picture.y + picture.h) - y};
 }
 
-inline Uint64 next_cabinet_picture(Uint64 deadline, Uint64 now, int fps)
+inline double refresh_paced_elapsed(double elapsed, double refresh_hz, double &pass_avg,
+	double &even_real, double &even_shown)
+{
+	pass_avg = pass_avg > 0 ? pass_avg + (elapsed - pass_avg) * 0.05 : elapsed;
+	const double per = pass_avg * refresh_hz, whole = std::round(per);
+	if (refresh_hz <= 0 || elapsed > 0.5 || whole < 1 || std::fabs(per - whole) >= 0.12) {
+		even_real = even_shown = 0;
+		return elapsed;
+	}
+	const double unit = 1 / refresh_hz, step = std::max(1.0, std::round(elapsed * refresh_hz)) * unit;
+	even_real += elapsed;
+	const double behind = even_real - even_shown;
+	const double result = std::max(0.0, std::fabs(behind - step) > 2 * unit ?
+		behind : step + (behind - step) * 0.1);
+	even_shown += result;
+	if (even_shown > 1e6) { even_real -= even_shown; even_shown = 0; }
+	return result;
+}
+
+inline Uint64 next_cabinet_picture(Uint64 deadline, Uint64 now, int fps, double refresh_hz = 0)
 {
 	const Uint64 period = 1000000000ull / fps;
+	if (refresh_hz > 0) {
+		const double refresh_period = 1e9 / refresh_hz;
+		const double picture_refreshes = period / refresh_period;
+		const double whole_refreshes = std::round(picture_refreshes);
+		// When the display is faster than the configured cap, interpolate a picture each refresh.
+		if (refresh_hz > fps || std::fabs(picture_refreshes - whole_refreshes) < 0.02) {
+			const Uint64 refresh_period_ns = Uint64(std::llround(refresh_period));
+			const Uint64 refreshes = refresh_hz > fps ? 1 : Uint64(std::max(1.0, whole_refreshes));
+			const Uint64 refresh_aligned_period = refresh_period_ns * refreshes;
+			if (!deadline) {
+				const Uint64 first = now + refresh_aligned_period;
+				return ((first + refresh_period_ns / 2) / refresh_period_ns) * refresh_period_ns;
+			}
+			if (now < deadline) return deadline;
+			return deadline + refresh_aligned_period;
+		}
+	}
 	if (!deadline) return now + period;
 	if (now < deadline) return deadline;
 	return deadline + ((now - deadline) / period + 1) * period;
@@ -101,14 +137,36 @@ inline SDL_FRect cabinet_picture_rect(SDL_Rect viewport, float aspect)
 	return dst;
 }
 
+inline float cabinet_picture_aspect(SDL_Rect viewport, float max_aspect, bool triple_composition)
+{
+	float aspect = std::clamp(float(viewport.w) / viewport.h, 4.0f / 3, max_aspect);
+	// The composition viewport is rounded to whole pixels before its aspect is measured.
+	if (triple_composition && max_aspect >= 48.0f / 9 &&
+		std::fabs(viewport.w - viewport.h * (48.0f / 9)) <= (1 + 48.0f / 9) / 2)
+		aspect = 48.0f / 9;
+	return aspect;
+}
+
+inline float cabinet_center_display_aspect(SDL_FRect composition, SDL_FRect picture, float aspect)
+{
+	return aspect * std::min(1.0f, composition.w / (3 * picture.w));
+}
+
 inline SDL_Rect cabinet_composition_viewport(cabinet_layout layout, int width, int height,
 	int player, float aspect, int player_count, bool live_monitor_above = false)
 {
 	if (width <= 0 || height <= 0) return {};
-	if (aspect <= 0) aspect = std::clamp(float(width) / height, 4.0f / 3, 32.0f / 9);
+	if (aspect <= 0) aspect = std::clamp(float(width) / height, 4.0f / 3, 48.0f / 9);
 	const auto picture = cabinet_picture_rect({0, 0, width, height}, aspect);
-	auto viewport = cabinet_viewport(layout, int(std::lround(picture.w)), int(std::lround(picture.h)),
+	const int picture_width = int(std::lround(picture.w)), picture_height = int(std::lround(picture.h));
+	auto viewport = cabinet_viewport(layout, picture_width, picture_height,
 		player, player_count, live_monitor_above);
+	if (aspect >= 48.0f / 9 && layout != cabinet_layout::windows && live_monitor_above && player_count == 3) {
+		if (player == player_count)
+			viewport = {picture_width / 3, 0, 2 * picture_width / 3 - picture_width / 3, picture_height / 2};
+		else if (player == 0)
+			viewport = {2 * picture_width / 3, 0, picture_width - 2 * picture_width / 3, picture_height / 2};
+	}
 	viewport.x += int(std::lround(picture.x));
 	viewport.y += int(std::lround(picture.y));
 	return viewport;

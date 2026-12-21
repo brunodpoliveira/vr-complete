@@ -99,6 +99,7 @@ struct surface_effects
 {
 	uint16_t material;
 	bool raytrace = true;
+	bool raytrace_occluder = true; // false keeps receivers but omits this face from the BVH
 	bool hidden = false;
 	reflection_surface reflection = reflection_surface::none;
 	float emissive = 0; // relative local-light intensity
@@ -106,6 +107,9 @@ struct surface_effects
 	bool lamp = false;   // a light (a lamp, a flame): it keeps its colour under a time-of-day grade (docs/STUDY-NIGHT.md)
 	float depth_bias = 0; // model units along the face normal; positive sorts toward the camera
 	bool reflection_decal = false; // reflected coplanar detail, not a shadow caster
+	bool receive_shadow = true;
+	bool shadow_support = false;
+	float shadow_support_bias = 0; // model-space tolerance for intersecting supporting surfaces
 	std::optional<std::array<float, 3>> reflection_normal; // model-space reflection shading normal
 };
 
@@ -130,6 +134,7 @@ struct object_effects
 {
 	bool hidden = false;
 	bool raytrace = true;
+	bool raytrace_occluder = true; // false keeps receivers but omits this object from the BVH
 	int lightmode = -1;
 	std::function<void(float &, float &, float &)> point;
 	std::function<void(float &, float &, float &)> normal;
@@ -211,9 +216,9 @@ struct gameplay_callbacks
 	std::function<void()> frame_end;
 	// Receive-only local cabinets may take a race snapshot before any cabinet advances.
 	std::function<void(model1 *)> observe;
-	// An optional aligned work-RAM word to observe after the CPU writes it (mask: bytes written).
-	uint32_t work_ram_watch = 0;
-	std::function<void(uint16_t)> work_ram_written;
+	// Optional aligned work-RAM words to observe after the CPU writes them (mask: bytes written).
+	uint32_t work_ram_watch = 0, work_ram_watch_extra = 0;
+	std::function<void(uint16_t)> work_ram_written, work_ram_written_extra;
 	// Optional adjustment of a completed TGP result as the V60 reads it.
 	std::function<uint32_t(uint32_t, uint32_t)> copro_result;
 	// Optional adjustment of a word the V60 writes to the TGP's input FIFO (PC, value).
@@ -284,6 +289,8 @@ struct gameplay_callbacks
 	// Non-tile state used by layer_sides; equal revisions must produce the same side treatment.
 	std::function<uint64_t(int layer)> layer_sides_revision;
 	std::function<tile_cache_policy(int layer, bool wide)> tile_cache;
+	// Tile-map entries suppressed only while the host menu overlays attract mode.
+	std::function<std::vector<uint16_t>()> attract_menu_hidden_tiles;
 };
 
 // What the shared video code (src/machine) needs to know about a game's own data: none of it is

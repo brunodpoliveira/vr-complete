@@ -19,7 +19,7 @@ struct menu_item
 	bool info = false;                    // a line of text: not selectable
 	std::function<void()> clear;          // Delete / Y: back to none (a key or button binding)
 	bool heading = false;                 // a section's title (with info: not selectable)
-	bool sub = false;                     // a row belonging to the one above it (indented)
+	bool sub = false;                     // a row belonging to the one above it
 	std::function<std::string()> below;   // a line under the row when not empty (a mistake to put right)
 	bool separated = false;               // extra space before this row
 };
@@ -55,6 +55,7 @@ public:
 	bool set_notice(const std::string &text, bool over_menu = false,
 		notice_style style = notice_style::banner);  // persistent status; empty hides it, false if its element is missing
 	bool set_replay_progress(double fraction, const std::string &speed, const std::string &elapsed, const std::string &duration);
+	void set_picture_aspect(float aspect) { m_picture_aspect = aspect; }
 	bool set_replay_inputs(float steering, float accelerator, float brake);
 	void clear_replay_inputs();
 	void toggle_replay_inputs();
@@ -76,13 +77,14 @@ public:
 
 	// Takes the event if the menu is open; true when it was used.
 	bool handle_event(const SDL_Event &e);
-	// The menu uses window pixels; an optional game-picture rectangle anchors and scales the HUD.
+	// The menu uses picture pixels; an optional game-picture rectangle anchors and scales the HUD.
 	void render(const SDL_FRect *game_viewport = nullptr);
 
 	struct impl;
 private:
 	std::unique_ptr<impl> m;
 	bool m_open = false;
+	float m_picture_aspect = 0;
 	std::string m_fps;
 	std::string m_notice;
 	bool m_notice_over_menu = false;
