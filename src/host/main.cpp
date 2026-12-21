@@ -1014,6 +1014,11 @@ inline constexpr int ARCADE32X_VERSION = 13;
 // opening (1fd9233). 7: the birds, the waterfalls and the banners move (docs/STUDY-PROPS.md, sections 8 and 11).
 // 8: no face on a colour that the game does not load or changes in a race (GitHub issue 8: 16 colours of the Saturn courses).
 inline constexpr const char *SATURN = "saturn";
+// The PS2 pack's version file: 1, the first (GitHub issue 8: no face on a colour that the game does not load or changes in a
+// race, up to 54 black faces on one course). A PS2 pack with no version file is from 0.8.1 or older: the program builds it
+// again by itself, from the disc that it has a record of (ps2_wanted).
+inline constexpr const char *PS2 = "ps2";
+inline constexpr int PS2_VERSION = 1;
 inline constexpr int SATURN_VERSION = 8;
 inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", ARCADE32X, CUSTOM };
 
@@ -1233,6 +1238,18 @@ bool saturn_wanted(const std::string &data, const std::string &roms)
 	std::string with;
 	in >> with;
 	return with != "32x" && !deluxe_rom(roms).empty();
+}
+
+// The PS2 pack is built again with no question when it is from an older version (no version file: 0.8.1 or older), and the
+// program has the record of its disc.
+bool ps2_wanted(const std::string &data)
+{
+	std::error_code ec;
+	const std::filesystem::path pack = std::filesystem::path(data) / "packs" / PS2;
+	if (!std::filesystem::is_regular_file(pack / "vr.zip", ec) || disc_of(data, PS2).empty()) return false;
+	std::ifstream in(pack / VERSION_FILE);
+	int version = 0;
+	return !(in >> version) || version < PS2_VERSION;
 }
 
 // The arcade and 32X pack is built when the ROM folder has the 32X ROM and the pack is not there or is from an older version.
@@ -1624,6 +1641,10 @@ int poll(job &j, bool wait, std::string &error)
 	if (j.name == SATURN) {
 		std::ofstream out(j.pack / VERSION_FILE);
 		out << SATURN_VERSION << (j.deluxe ? " 32x" : "") << "\n";
+	}
+	if (j.name == PS2) {
+		std::ofstream out(j.pack / VERSION_FILE);
+		out << PS2_VERSION << "\n";
 	}
 	fprintf(stderr, "course pack %s: built in %s (%d minutes)\n", j.name.c_str(), j.pack.string().c_str(), j.minutes());
 	return 0;
@@ -2988,7 +3009,18 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		pack_queue.push_back({ course_packs::SATURN, course_packs::disc_of(data_dir, course_packs::SATURN) });
 		start_next_pack();
 	};
+	// The PS2 pack follows the version of the program with no question (PS2_VERSION, GitHub issue 8), before the unified
+	// pack. A build that failed is not tried again in this run: Enter on its row in Menu > Courses tries it.
+	bool ps2_tried = false;
+	auto queue_ps2 = [&] {
+		if (!has_course_packs || ps2_tried || pack_job.running() || !pack_queue.empty() ||
+			!course_packs::ps2_wanted(data_dir)) return;
+		ps2_tried = true;
+		pack_queue.push_back({ course_packs::PS2, course_packs::disc_of(data_dir, course_packs::PS2) });
+		start_next_pack();
+	};
 	queue_saturn();
+	queue_ps2();
 	queue_unified();
 	queue_arcade32x();
 	queue_custom();
@@ -6675,6 +6707,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			if (state >= 0) start_next_pack();
 			if (!pack_job.running()) queue_saturn();
+			if (!pack_job.running()) queue_ps2();
 			if (state == 0 && !unified) queue_unified();
 			if (!pack_job.running()) queue_arcade32x();
 			if (!pack_job.running()) queue_custom();
