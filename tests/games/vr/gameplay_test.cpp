@@ -372,8 +372,9 @@ static void replay_cockpit_parts()
 		uint32_t texture = 0x40200, polygon = 600, size = 100;
 		assert(callbacks.replay_camera_model(0x400d00, texture, polygon, size));
 		assert(texture == 0x40100 && polygon == 500 && size == 0);
+		// the shadow (2E06A0) goes through here: callbacks.object hides it, so it keeps the car's lights (Night replays)
 		polygon = 700;
-		assert(!callbacks.replay_camera_model(0x400d00, texture, polygon, size));
+		assert(callbacks.replay_camera_model(0x400d00, texture, polygon, size));
 		assert(input_replay::ram_hash(machine) == ram);
 	}
 	camera.view = 0;
