@@ -4,6 +4,7 @@
 #include "../src/machine/linked_pair.h"
 #include "../src/games/vr/gameplay.h"
 #include "../src/games/swa/gameplay.h"
+#include "../src/games/wingwar/assignments.h"
 #include "../src/games/script.h"
 #include "../src/host/regions.h"
 #include "../src/host/free_cam_path.h"
@@ -26,6 +27,328 @@
 
 struct model1_video_test
 {
+	static void wingwar_attract_menu_tiles()
+	{
+		model1::regions regions;
+		regions.title = game::id{"wingwar"};
+		model1 m(std::move(regions));
+		auto put = [&](int map, int x, int y, uint16_t value) {
+			m.tile_write(map * 0x1000 + y * 64 + x, value);
+		};
+		auto contains = [&](int map, int x, int y) {
+			const auto hidden = m.m_gameplay.attract_menu_hidden_tiles();
+			return std::find(hidden.begin(), hidden.end(), map * 0x1000 + y * 64 + x) != hidden.end();
+		};
+		for (int start : {13, 19, 21}) {
+			const std::array<uint16_t, 4> prompt = start == 21
+				? std::array<uint16_t, 4>{0x85a3, 0x85ba, 0x85bb, 0x85bc}
+				: std::array<uint16_t, 4>{0x8514, 0x8515, 0x8516, 0x8517};
+			for (int i = 0; i < 4; i++) put(0, start + i, 41, prompt[i]);
+			put(0, start, 42, 0x852d);
+			assert(contains(0, start, 41) && contains(0, start, 42));
+			put(0, start, 41, 0);
+			assert(!contains(0, start, 42));
+		}
+		for (int i = 0; i < 4; i++) put(0, 19 + i, 41, 0x8500 + i);
+		put(0, 17, 41, 0x80c4);
+		assert(contains(0, 17, 41));
+		put(0, 19, 41, 0);
+		for (const auto &caption : {std::array<uint16_t, 4>{0x8500, 0x8501, 0x8502, 0x8503},
+			std::array<uint16_t, 4>{0x810c, 0x810d, 0x8144, 0x8145}}) {
+			for (int i = 0; i < 4; i++) put(0, 22 + i, 44, caption[i]);
+			put(0, 37, 45, 0x80d1);
+			assert(contains(0, 22, 44) && contains(0, 37, 45));
+			put(0, 22, 44, 0);
+			assert(!contains(0, 37, 45));
+		}
+		for (int i = 0; i < 3; i++) {
+			put(2, 30 + i, 3, 0xae80);
+			put(2, 30 + i, 11, 0xaed6);
+		}
+		put(2, 52, 8, 0xae80);
+		put(2, 53, 8, 0xa780);
+		put(0, 51, 41, 0x848a);
+		assert(contains(2, 52, 8) && !contains(2, 53, 8) && !contains(0, 51, 41));
+		m.screen_update(m.m_bitmap, m.m_bitmap.cliprect());
+		const auto before = m.m_tiles.layer_revision(5);
+		m.set_attract_menu_open(true);
+		m.screen_update(m.m_bitmap, m.m_bitmap.cliprect());
+		const auto hidden = m.m_tiles.layer_revision(5);
+		assert(hidden > before && m.tile_word(0x2000 + 8 * 64 + 52) == 0xae80);
+		m.set_attract_menu_open(false);
+		m.screen_update(m.m_bitmap, m.m_bitmap.cliprect());
+		assert(m.m_tiles.layer_revision(5) > hidden);
+		put(2, 30, 11, 0);
+		assert(!contains(2, 52, 8));
+		puts("Wing War attract-menu captions: selective tile hiding and restoration passed");
+	}
+
+	static void wingwar_attract_menu_rom(const char *dir)
+	{
+		model1 m(load_regions(dir, game::id{"wingwar"}));
+		m.reset();
+		m.set_drawing(false);
+		for (int f = 0; f < 900; f++) m.run_frame();
+		for (bool free_play : {false, true}) {
+			if (free_play)
+				assert(game::wingwar::set_coin_setting(m, game::wingwar::free_play_coin_setting(game::wingwar::coin_setting(m))));
+			m.reset();
+			int prompts = 0, credits = 0, views = 0;
+			for (int f = 0; f < 6500; f++) {
+				m.run_frame();
+				if (f % 10 || m.read8(0x40f006) < 2 || m.read8(0x40f006) > 7) continue;
+				const auto hidden = m.m_gameplay.attract_menu_hidden_tiles();
+				auto contains = [&](int at) {
+					return std::find(hidden.begin(), hidden.end(), at) != hidden.end();
+				};
+				const auto prompt = m.tile_word(41 * 64 + (free_play ? 21 : 19));
+				if (prompt == (free_play ? 0x85a3 : 0x8514) || (!free_play && prompt == 0x8500)) {
+					assert(contains(41 * 64 + (free_play ? 21 : 19)));
+					prompts++;
+				}
+				const auto credit = m.tile_word(44 * 64 + 22);
+				if (credit == (free_play ? 0x810c : 0x8500)) {
+					assert(contains(44 * 64 + 22));
+					credits++;
+				}
+				if (m.tile_word(0x2000 + 3 * 64 + 30) == 0xae80 &&
+					m.tile_word(0x2000 + 11 * 64 + 30) == 0xaed6) {
+					assert(contains(0x2000 + 3 * 64 + 30));
+					views++;
+				}
+				assert(!contains(41 * 64 + 51));
+			}
+			assert(prompts && credits && views);
+		}
+		puts("Wing War attract-menu captions: arcade and free-play ROM cycles passed");
+	}
+	static void ranking_caption_rom(const char *dir)
+	{
+		model1 m(load_regions(dir, game::id{"vr"}));
+		m.reset();
+		for (int f = 0; f < 900; f++) m.run_frame();
+		game::vr::set_language(m, 1);
+		std::set<int> seen;
+		int entries = 0;
+		for (int course : {1, 2, 3}) {
+			game::vr::set_machine_setting(m, game::vr::machine_setting::course_select, course);
+			m.reset();
+			m.set_attract_menu_open(true);
+			for (int f = 1; f <= 1000; f++) {
+				m.run_frame();
+				const auto first = m.tile_word(4 * 64 + 9);
+				int kind = -1;
+				if (m.tile_word(4 * 64 + 8) == 0x8303 && first == 0x8302) kind = 0;
+				else if (first == 0x830a) kind = 1;
+				else if (first == 0x8303) kind = 2;
+				if (kind < 0) continue;
+				seen.insert(kind);
+				const auto hidden = m.m_gameplay.attract_menu_hidden_tiles();
+				auto contains = [&](int entry) {
+					return std::find(hidden.begin(), hidden.end(), entry) != hidden.end();
+				};
+				assert(contains(4 * 64 + (kind == 0 ? 8 : 9)));
+				assert(contains(4 * 64 + (kind == 0 ? 54 : 52)));
+				const int entry = 0x1000 + 12 * 64 + 12;
+				if (m.tile_word(entry) & 0x8000) {
+					assert(contains(entry));
+					entries++;
+				}
+			}
+		}
+		assert(seen.size() == 3 && entries > 0);
+		puts("VR attract-menu rankings: Beginner, Medium and Expert headings and entries hidden");
+	}
+	static void viewing_caption_rom(const char *dir)
+	{
+		model1 m(load_regions(dir, game::id{"vr"}));
+		m.reset();
+		for (int f = 0; f < 900; f++) m.run_frame();
+		for (int language : {0, 1}) {
+			game::vr::set_language(m, language);
+			m.reset();
+			m.set_attract_menu_open(true);
+			int observed = 0;
+			for (int f = 1; f <= 3300; f++) {
+				m.run_frame();
+				const int row = language ? 14 : 15, col = language ? 15 : 22;
+				if (m.tile_word(row * 64 + col) == 0xa99e) {
+					observed++;
+					const auto hidden = m.m_gameplay.attract_menu_hidden_tiles();
+					auto contains = [&](int entry) {
+						return std::find(hidden.begin(), hidden.end(), entry) != hidden.end();
+					};
+					assert(contains(row * 64 + col));
+					assert(contains(2 * 64 + (language ? 9 : 17)));
+					assert(contains((language ? 19 : 20) * 64 + (language ? 15 : 22)));
+				}
+			}
+			assert(observed > 300);
+		}
+		puts("VR attract-menu viewing instructions: both languages and animated labels hidden");
+	}
+	static void linked_caption_rom(const char *dir)
+	{
+		model1 m(load_regions(dir, game::id{"vr"}));
+		m.set_drawing(false);
+		m.reset();
+		for (int f = 0; f < 900; f++) m.run_frame();
+		game::vr::set_machine_setting(m, game::vr::machine_setting::race_type, 1);
+		game::vr::set_link_player(m, 1);
+		m.enable_link({}, false, true);
+		for (int language : {0, 1}) {
+			game::vr::set_language(m, language);
+			game::vr::set_coin_setting(m, language ? game::vr::FREE_PLAY : 0);
+			m.reset();
+			m.set_attract_menu_open(true);
+			int observed = 0;
+			int heading_hidden = 0;
+			for (int f = 1; f <= 3000; f++) {
+				m.run_frame();
+				const uint16_t heading = language ? 0x9d00 : 0x9a00;
+				const int message = 9 * 64 + (language ? 3 : 6);
+				const uint16_t message_tile = language ? 0xae80 : 0x9a00;
+				if (m.tile_word(message) != message_tile) continue;
+				observed++;
+				if (m.tile_word(2 * 64 + 15) != heading) heading_hidden++;
+				const auto hidden = m.m_gameplay.attract_menu_hidden_tiles();
+				auto contains = [&](int entry) {
+					return std::find(hidden.begin(), hidden.end(), entry) != hidden.end();
+				};
+				for (int y = 2; y < 23; ++y)
+					for (int x = 3; x < 59; ++x)
+						if (m.tile_word(y * 64 + x) & 0x8000) assert(contains(y * 64 + x));
+				assert(!contains(2 * 64 + 59) && !contains(23 * 64 + 3) && !contains(45 * 64 + 59));
+				assert(m.tile_word(message) == message_tile);
+				assert(m.link()->read(3) == 1);
+			}
+			assert(observed > 100 && heading_hidden > 100);
+		}
+		puts("VR solo Grand Prix attract captions: both languages, racer count and unchanged tile RAM passed");
+	}
+	static void road_shadow_rom(const char *dir)
+	{
+		model1 m(load_regions(dir, game::id{"vr"}));
+		m.reset();
+		m.set_drawing(false);
+		for (int f = 0; f < 900; f++) m.run_frame();
+		assert(game::vr::set_machine_setting(m, game::vr::machine_setting::course_select, 3));
+		m.reset();
+		m.set_raytrace_shadows(true);
+		m.set_raytrace_reflections(true);
+		auto play = game::make_auto_play(game::id{"vr"}, "", 12345, false);
+		assert(play);
+		for (int frame = 1; frame <= 3400; frame++) {
+			const auto in = play->frame(frame, m);
+			for (size_t c = 0; c < in.analog.size(); c++)
+				if (in.analog[c] >= 0) assert(m.set_analog_input(c, uint8_t(in.analog[c])));
+			for (size_t p = 0; p < in.pressed.size(); p++) m.m_inputs[p] = uint8_t(~in.pressed[p]);
+			m.run_frame();
+		}
+		int checked = 0;
+		for (bool reflections : {false, true}) {
+			m.set_raytrace_reflections(reflections);
+			m.m_view->scale = 1;
+			m.m_view->ayyc = 1;
+			m.gpu3d_begin(m.m_bitmap);
+			m.m_rec_rt = true;
+			m.tgp_render(m.m_bitmap, m.m_bitmap.cliprect(), model1::RENDER_BELOW_HUD);
+			for (const auto &batch : m.m_rec_batches) {
+				std::vector<model1_raytrace::triangle> opaque;
+				for (const auto &triangle : batch.rt_triangles)
+					if (!triangle.reflection_decal) opaque.push_back(triangle);
+				const model1_raytrace::bvh scene(opaque);
+				for (size_t i = batch.first; i < batch.first + batch.count; i++) {
+					const auto &q = *m.m_rec_quads[i];
+					if (q.obj != 0x79adf || q.rt_source == UINT32_MAX || q.rt_source * 2 >= batch.rt_triangles.size() ||
+						!batch.rt_triangles[q.rt_source * 2].reflection_decal || !q.rt_shadow) continue;
+					std::array<glm::vec3, 4> points;
+					std::array<glm::vec2, 4> screen;
+					for (int k = 0; k < 4; k++) {
+						points[k] = {q.p[k]->x, q.p[k]->y, q.p[k]->z};
+						screen[k] = {q.p[k]->fx, q.p[k]->fy};
+					}
+					glm::vec3 normal = glm::normalize(glm::cross(points[1] - points[0], points[2] - points[0]));
+					if (glm::dot(normal, -points[0]) < 0) normal = -normal;
+					const float cosine = glm::dot(normal, batch.rt_light);
+					if (!(cosine > 1e-4f)) continue;
+					const model1_raytrace::receiver original(points, screen, batch.rt_light, q.rt_source);
+					const model1_raytrace::receiver corrected(points, screen, batch.rt_light, q.rt_source, {},
+						q.rt_shadow_support_bias);
+					for (int sample = 1; sample < 20; sample++) {
+						const float along = float(sample) / 20;
+						const std::array weights{(1 - along) * 0.98f, 0.02f, along * 0.98f};
+						glm::vec3 center(0);
+						glm::vec2 projected(0);
+						for (int k = 0; k < 3; k++) {
+							center += weights[k] * points[k];
+							projected += weights[k] * points[k].z * screen[k];
+						}
+						projected /= center.z;
+						const glm::vec3 origin = center + normal * std::max(0.002f, glm::length(center) * 1e-4f);
+						const auto hit = scene.nearest(origin, batch.rt_light, q.rt_source);
+						if (!hit || hit->distance * cosine >= 0.2f) continue;
+						const auto &support = batch.rt_triangles[hit->source * 2];
+						if (!support.shadow_support) continue;
+						const model1_raytrace::bvh support_scene(std::array{support, batch.rt_triangles[hit->source * 2 + 1]});
+						if (!original.shadowed(support_scene, projected.x, projected.y)) continue;
+						assert(!corrected.shadowed(support_scene, projected.x, projected.y));
+						checked++;
+					}
+				}
+			}
+			m.m_rec = false;
+		}
+		assert(checked >= 10);
+		printf("Expert road paint: %d intersecting-asphalt shadow probes passed\n", checked);
+	}
+
+	static void raytrace_podium_rom(const char *dir)
+	{
+		model1 m(load_regions(dir, game::id{"vr"}));
+		const auto callback = m.m_gameplay.object;
+		m.m_view->scale = 1;
+		m.m_view->ayyc = 1;
+		m.m_view->translation[0] = m.m_view->translation[4] = m.m_view->translation[8] = 1;
+		m.m_view->translation[11] = 50;
+		m.m_view->set_viewport(248, 192, 0, 495, 0, 383);
+		m.m_view->set_zoom(128, 128);
+		const auto draw = [&](bool collect) {
+			m.m_pointpt = m.m_pointdb.get();
+			m.m_quadpt = m.m_quaddb.get();
+			m.m_rt_triangles.clear();
+			m.m_rt_collect = collect;
+			float depth = 0;
+			m.push_object(0x42c77, 0x120004, 1529, depth);
+			return m.m_quadpt - m.m_quaddb.get();
+		};
+		const auto baseline = draw(false);
+		assert(baseline > 0);
+		// Points between each painted number/letter and its supporting solid surface.
+		const std::array<glm::vec3, 4> probes{{
+			{-0.01f, 0.5f, 50 - 11.73f},
+			{-0.9f, 0.1f, 50 - 11.73f},
+			{0.7f, 0.27f, 50 - 11.73f},
+			{-2.4f, 4.1f, 50 - 9.59f}
+		}};
+		for (const auto [shadows, reflections] : {std::pair{true, false}, std::pair{false, true}, std::pair{true, true}}) {
+			m.set_raytrace_shadows(shadows);
+			m.set_raytrace_reflections(reflections);
+			assert(draw(true) == baseline);
+			const model1_raytrace::bvh scene(m.m_rt_triangles);
+			for (const auto &origin : probes) {
+				assert(!scene.occluded(origin, {0, 0, -1}, UINT32_MAX));
+				assert(scene.occluded(origin, {0, 0, 1}, UINT32_MAX));
+			}
+			m.m_gameplay.object = {};
+			assert(draw(true) == baseline);
+			const model1_raytrace::bvh unfiltered(m.m_rt_triangles);
+			for (const auto &origin : probes)
+				assert(unfiltered.occluded(origin, {0, 0, -1}, UINT32_MAX));
+			m.m_gameplay.object = callback;
+		}
+	}
+
 	static void raytrace_vr_pit_shadow_rom(const char *dir)
 	{
 		model1 m(load_regions(dir, game::id{"vr"}));
@@ -568,6 +891,41 @@ struct model1_video_test
 		assert(!replay.gpu3d_target() && input_replay::ram_hash(replay) == hash);
 	}
 
+	static void triple_display_overlay_layout()
+	{
+		model1::regions regions{};
+		regions.title = game::id{"vr"};
+		regions.replay_presentation = true;
+		model1 m(std::move(regions));
+		m.set_aspect(32.0f / 9);
+		assert(m.screen_edge_offset(32, 80) == -m.m_ext);
+		assert(m.screen_edge_offset(352, 448) == m.m_ext);
+		m.set_aspect(48.0f / 9);
+		const int center_ext = int(std::lround((model1::SCREEN_W * (16.0f / 9) / (4.0f / 3) -
+			model1::SCREEN_W) / 2));
+		for (bool wide : {false, true})
+			for (uint8_t phase : {0x10, 0x14}) {
+				m.m_wide_frame = wide;
+				m.write8(0x501138, phase);
+				assert(m.screen_edge_offset(32, 80) == -center_ext);
+				assert(m.screen_edge_offset(352, 448) == center_ext);
+			}
+		m.set_aspect(64.0f / 9);
+		assert(m.screen_edge_offset(32, 80) == -m.m_ext);
+		m.m_layer_cache[1].frame = 42;
+		assert(m.set_hud_safe_aspect(32.0f / 9));
+		const int stacked_ext = int(std::lround((model1::SCREEN_W * (32.0f / 9) / (4.0f / 3) -
+			model1::SCREEN_W) / 2));
+		assert(m.m_layer_cache[1].frame == ~0ull);
+		assert(m.screen_edge_offset(32, 80) == -stacked_ext);
+		m.m_wide_frame = true;
+		m.write8(0x501138, 0x14);
+		assert(m.hud_view_offset(405, 59, true) == stacked_ext);
+		assert(!m.set_hud_safe_aspect(32.0f / 9));
+		assert(m.set_hud_safe_aspect(0));
+		assert(m.screen_edge_offset(32, 80) == -m.m_ext);
+	}
+
 	static void replay_overlay_layout()
 	{
 		model1::regions regions{};
@@ -583,7 +941,7 @@ struct model1_video_test
 		};
 		bitmap_rgb32 overlay;
 		uint64_t key = 0, gen = 0;
-		for (float aspect : {4.0f / 3, 16.0f / 9, 21.0f / 9}) {
+		for (float aspect : {4.0f / 3, 16.0f / 9, 21.0f / 9, 32.0f / 9, 48.0f / 9, 64.0f / 9}) {
 			replay.set_aspect(aspect);
 			replay.m_wide_frame = true;
 			replay.write8(0x501138, 0x14);
@@ -1747,12 +2105,31 @@ struct model1_video_test
 		gpu.expected_shadow_half = true;
 		gpu.expected_flags = RT_WATER | RT_SHADOW;
 		gpu.target_called = false;
+		q.rt_shadow_support_bias = 0.25f;
+		m.gpu3d_begin(bitmap);
+		m.m_rt_triangles = {{{0, -6, 5}, {6, -6, 5}, {6, 6, 5}, 3, 0x123456}};
+		m.record_quads(m.m_view.get(), 1);
+		assert(m.m_rec_rt_receivers[0].shadow_support_bias == q.rt_shadow_support_bias);
+		m.next_batch();
+		m.gpu3d_end(bitmap);
+		assert(gpu.target_called && !gpu.called);
+		q.rt_shadow = false;
+		gpu.expected_flags = RT_WATER;
+		gpu.target_called = false;
 		m.gpu3d_begin(bitmap);
 		m.m_rt_triangles = {{{0, -6, 5}, {6, -6, 5}, {6, 6, 5}, 3, 0x123456}};
 		m.record_quads(m.m_view.get(), 1);
 		m.next_batch();
 		m.gpu3d_end(bitmap);
 		assert(gpu.target_called && !gpu.called);
+		q.rt_reflection = 0;
+		m.gpu3d_begin(bitmap);
+		m.m_rt_triangles = {{{0, -6, 5}, {6, -6, 5}, {6, 6, 5}, 3, 0x123456}};
+		m.record_quads(m.m_view.get(), 1);
+		assert(m.m_rec_rt_indices.back() == UINT32_MAX && m.m_rec_rt_receivers.empty());
+		q.rt_shadow = true;
+		q.rt_reflection = RT_WATER;
+		gpu.expected_flags = RT_WATER | RT_SHADOW;
 		m.set_raytrace_reflections_half(false);
 		gpu.expected_half = false;
 		gpu.target_called = false;
@@ -2407,6 +2784,113 @@ struct model1_video_test
 		assert(r.local_illumination(clear, short_reach, 5, 5).tint == 0);
 	}
 
+	static void raytrace_receiver_only()
+	{
+		using namespace model1_raytrace;
+		model1::regions regions{};
+		regions.title = game::id{"vr"};
+		model1 m(std::move(regions));
+		m.set_raytrace_shadows(true);
+		m.set_raytrace_reflections(true);
+		m.m_view->scale = 1;
+		m.m_view->ayyc = 1;
+		m.m_view->translation[0] = m.m_view->translation[4] = m.m_view->translation[8] = 1;
+		m.m_view->set_viewport(248, 192, 0, 495, 0, 383);
+		m.m_view->set_zoom(128, 128);
+		m.m_gameplay.object = [](uint32_t, uint32_t, uint32_t, uint32_t, const float *) {
+			game::object_effects effect;
+			effect.raytrace_occluder = false;
+			effect.surface = [](int, uint32_t, const std::array<float, 3> &, bool, game::surface_effects &surface) {
+				surface.reflection = game::reflection_surface::water;
+			};
+			return effect;
+		};
+		const float object[] = {-2, -2, 8, 2, -2, 8, 0, 0, -1, 0, -2, 2, 8, 2, 2, 8};
+		float *poly = reinterpret_cast<float *>(m.m_poly_ram.get());
+		std::copy(std::begin(object), std::end(object), poly);
+		const uint32_t flags = 0x4901;
+		std::memcpy(poly + 6, &flags, sizeof flags);
+		m.m_pointpt = m.m_pointdb.get();
+		m.m_quadpt = m.m_quaddb.get();
+		m.m_rt_collect = true;
+		float depth = 0;
+		m.push_object(0x40000, 0x800000, 1, depth, 1);
+		assert(m.m_quadpt - m.m_quaddb.get() == 1);
+		assert(m.m_rt_triangles.empty());
+		assert(m.m_quaddb[0].rt_source == receiver_only_source);
+		assert(m.m_quaddb[0].rt_reflection == RT_WATER);
+
+		const std::array<glm::vec3, 4> points{{{-2, -2, 8}, {2, -2, 8}, {2, 2, 8}, {-2, 2, 8}}};
+		const std::array<glm::vec2, 4> screen{{{40, 40}, {60, 40}, {60, 60}, {40, 60}}};
+		const std::array<triangle, 1> occluders{{{{-10, -10, 5}, {10, -10, 5}, {0, 10, 5}, 42}}};
+		const bvh scene(occluders);
+		const receiver r(points, screen, {0, 0, -1}, receiver_only_source);
+		assert(r.shadowed(scene, 50, 50));
+		const auto reflected = r.reflected(scene, 50, 50);
+		assert(reflected && reflected->source == 42);
+
+		struct mock_gpu : gpu3d {
+			const char *name() const override { return "receiver test"; }
+			bool supports_raytrace_shadows() const override { return true; }
+			bool draw(const gpu3d_poly *, size_t, const gpu3d_span *, size_t, size_t,
+				uint32_t *, size_t, int, int, int, int, double *) override { return false; }
+		} gpu;
+		m.set_gpu3d(&gpu);
+		m.set_gpu3d_on(true);
+		bitmap_rgb32 bitmap;
+		bitmap.allocate(496, 384);
+		m.gpu3d_begin(bitmap);
+		m.m_rt_triangles.assign(occluders.begin(), occluders.end());
+		m.m_quadind[0] = &m.m_quaddb[0];
+		m.record_quads(m.m_view.get(), 1);
+		assert(m.m_rec_rt_indices.size() == 1 && m.m_rec_rt_indices[0] == 0);
+		assert(m.m_rec_rt_receivers[0].source == receiver_only_source);
+		assert(m.m_rec_rt_receivers[0].flags == (RT_WATER | RT_SHADOW));
+
+		const float next_face[] = {0, 0, -1, 0, -2, 4, 8, 2, 4, 8};
+		std::copy(std::begin(next_face), std::end(next_face), poly + 16);
+		std::memcpy(poly + 16, &flags, sizeof flags);
+		m.m_gameplay.object = [](uint32_t, uint32_t, uint32_t, uint32_t, const float *) {
+			game::object_effects effect;
+			effect.surface = [](int face, uint32_t, const std::array<float, 3> &, bool, game::surface_effects &surface) {
+				if (face == 0) {
+					surface.raytrace_occluder = false;
+					surface.reflection = game::reflection_surface::water;
+				}
+			};
+			return effect;
+		};
+		m.m_pointpt = m.m_pointdb.get();
+		m.m_quadpt = m.m_quaddb.get();
+		m.m_rt_triangles.clear();
+		m.push_object(0x40000, 0x800000, 2, depth, 1);
+		assert(m.m_quadpt - m.m_quaddb.get() == 2);
+		assert(m.m_rt_triangles.size() == 2);
+		assert(m.m_quaddb[0].rt_source == receiver_only_source);
+		assert(m.m_quaddb[0].rt_reflection == RT_WATER);
+		assert(m.m_quaddb[1].rt_source == 0);
+		assert(m.m_quaddb[1].rt_reflection == 0);
+
+		model1::regions wingwar_regions{};
+		wingwar_regions.title = game::id{"wingwar"};
+		model1 wingwar(std::move(wingwar_regions));
+		wingwar.m_view->translation[0] = wingwar.m_view->translation[4] = wingwar.m_view->translation[8] = 1;
+		const auto *rom = wingwar.polygon_data(false);
+		auto object_effect = [&](uint32_t texture, uint32_t polygon, uint32_t size) {
+			return wingwar.m_gameplay.object(0, texture, polygon, size, rom);
+		};
+		assert(object_effect(0x46a75, 0xc6e0f, 8).raytrace_occluder);
+		wingwar.set_aspect(16.0f / 9.0f);
+		wingwar.m_wide_frame = true;
+		for (const auto &[texture, polygon, size] : {
+				std::tuple{0x46a75u, 0xc6e0fu, 8u}, std::tuple{0x46a68u, 0xc6d4du, 5u},
+				std::tuple{0x46aabu, 0xc7ca2u, 20u}}) {
+			const auto effect = object_effect(texture, polygon, size);
+			assert(effect.point && effect.raytrace && !effect.raytrace_occluder);
+		}
+		assert(object_effect(0x46a75, 0xc6e0e, 8).raytrace_occluder);
+	}
+
 	static void raytrace_vr_surfaces()
 	{
 		const float object[] = {
@@ -2465,21 +2949,19 @@ struct model1_video_test
 		m.set_raytrace_shadows(true);
 		const uint32_t opaque_flags = 0x4901;
 		std::memcpy(poly + 6, &opaque_flags, sizeof opaque_flags);
-		for (uint16_t pen : {0x23d, 0x243, 0x24e, 0x24f, 0x2b0, 0x344}) {
-			m.m_tgp_ram[0] = pen;
-			assert(push(0x800000, 1) == 1);
-			assert(m.m_quaddb[0].rt_source == UINT32_MAX && m.m_rt_triangles.empty());
-		}
 		for (uint16_t pen : {0x28c, 0x28d, 0x28e, 0x28f, 0x2b2, 0x2b3, 0x361, 0x362}) {
 			m.m_tgp_ram[0] = pen;
 			assert(push(0x800000, 1) == 1);
 			assert(m.m_quaddb[0].rt_source == UINT32_MAX && m.m_rt_triangles.empty());
 		}
 		m.set_raytrace_reflections(true);
-		for (uint16_t pen : {0x23d, 0x243, 0x24e, 0x24f, 0x2b0, 0x344, 0x28c, 0x28d,
-				0x28e, 0x28f, 0x2b2, 0x2b3, 0x361, 0x362}) {
+		for (uint16_t pen : {0x23d, 0x23e, 0x243, 0x24e, 0x24f, 0x2b0, 0x344,
+				0x28c, 0x28d, 0x28e, 0x28f, 0x2b2, 0x2b3, 0x361, 0x362}) {
 			m.m_tgp_ram[0] = pen;
 			assert(push(0x800000, 1) == 1 && m.m_rt_triangles.size() == 2);
+			const bool skid = (pen >= 0x28c && pen <= 0x28f) || (pen >= 0x2b2 && pen <= 0x2b3) ||
+				(pen >= 0x361 && pen <= 0x362);
+			assert(m.m_quaddb[0].rt_shadow == !skid);
 			for (const auto &triangle : m.m_rt_triangles) assert(triangle.reflection_decal);
 			assert(m.m_quaddb[0].p[0]->z == 8);
 			assert(std::fabs(m.m_rt_triangles[0].a.z - 7.998f) < 1e-5f);
@@ -2495,31 +2977,79 @@ struct model1_video_test
 			const auto hit = model1_raytrace::bvh(layered).nearest({0, 0, 0}, {0, 0, 1}, UINT32_MAX);
 			assert(hit && hit->source == m.m_quaddb[0].rt_source);
 		}
+		for (bool reflections : {false, true}) {
+			m.set_raytrace_reflections(reflections);
+			for (uint16_t pen : {0x23d, 0x23e, 0x243, 0x24e, 0x24f, 0x25d, 0x2ad, 0x2ae, 0x2b0, 0x344, 0x35b}) {
+				m.m_tgp_ram[0] = pen;
+				assert(push(0x800000, 1) == 1 && m.m_rt_triangles.size() == 2);
+				const auto &q = m.m_quaddb[0];
+				assert(q.rt_shadow && q.rt_source != UINT32_MAX);
+				for (const auto &triangle : m.m_rt_triangles) assert(triangle.reflection_decal);
+				std::array<glm::vec3, 4> points;
+				std::array<glm::vec2, 4> screen;
+				for (int k = 0; k < 4; k++) {
+					points[k] = {q.p[k]->x, q.p[k]->y, q.p[k]->z};
+					screen[k] = {q.p[k]->fx, q.p[k]->fy};
+				}
+				const model1_raytrace::receiver receiver(points, screen, {0, 0, -1}, q.rt_source, {},
+					q.rt_shadow_support_bias);
+				auto scene = m.m_rt_triangles;
+				// Coplanar asphalt must not shadow the paint, but a separate occluder must.
+				scene.push_back({{-2, -2, 8}, {2, -2, 8}, {0, 2, 8}, 99});
+				assert(!receiver.shadowed(model1_raytrace::bvh(scene), 248, 192));
+				scene.back().a.z = scene.back().b.z = scene.back().c.z = 7.8f;
+				assert(receiver.shadowed(model1_raytrace::bvh(scene), 248, 192));
+				scene.back().shadow_support = true;
+				const model1_raytrace::bvh support_scene(scene);
+				assert(!receiver.shadowed(support_scene, 248, 192));
+				const model1_raytrace::receiver ordinary(points, screen, {0, 0, -1}, q.rt_source);
+				assert(ordinary.shadowed(support_scene, 248, 192));
+				const std::array<model1_raytrace::local_light, 1> lights{{{{0, 0, 4}, 100}}};
+				assert(receiver.local_illumination(support_scene, lights, 248, 192).warm > 0);
+				assert(ordinary.local_illumination(support_scene, lights, 248, 192).warm == 0);
+				std::vector<gpu3d_rt_node> nodes;
+				std::vector<gpu3d_rt_triangle> triangles;
+				support_scene.append_gpu(nodes, triangles);
+				assert(std::any_of(triangles.begin(), triangles.end(), [](const auto &t) {
+					return t.source == 99 && (t.colour & RT_SHADOW_SUPPORT);
+				}));
+				assert(receiver.gpu_data(0).shadow_support_bias == 0.25f);
+				scene.back().a.z = scene.back().b.z = scene.back().c.z = 7.5f;
+				assert(receiver.shadowed(model1_raytrace::bvh(scene), 248, 192));
+				scene.push_back({{-2, -2, 4}, {2, -2, 4}, {0, 2, 4}, 100});
+				assert(receiver.shadowed(model1_raytrace::bvh(scene), 248, 192));
+			}
+		}
 		m.set_raytrace_reflections(false);
 		m.m_tgp_ram[0] = 0x28e;
 		assert(push(0x800000, 0x400d00) == 1);
+		assert(m.m_quaddb[0].rt_shadow);
 		assert(m.m_quaddb[0].rt_source != UINT32_MAX && m.m_rt_triangles.size() == 2);
 		poly[7] = 1; poly[8] = 0;
 		assert(push(0x800000, 1) == 1);
+		assert(m.m_quaddb[0].rt_shadow);
 		assert(m.m_quaddb[0].rt_source != UINT32_MAX && m.m_rt_triangles.size() == 2);
 		poly[7] = 0; poly[8] = -1;
-		for (uint16_t pen : {0x28b, 0x290, 0x2b1, 0x2b4, 0x360, 0x363}) {
+		for (uint16_t pen : {0x23f, 0x28b, 0x290, 0x2af, 0x2b1, 0x2b4, 0x360, 0x363}) {
 			m.m_tgp_ram[0] = pen;
 			assert(push(0x800000, 1) == 1);
 			assert(m.m_quaddb[0].rt_source != UINT32_MAX && m.m_rt_triangles.size() == 2);
 		}
 		m.m_tgp_ram[0] = 0x344;
 		assert(push(0x800000, 0) == 1);
-		assert(m.m_quaddb[0].rt_source == UINT32_MAX && m.m_rt_triangles.empty());
+		assert(m.m_quaddb[0].rt_shadow && m.m_rt_triangles.size() == 2);
 		m.m_tgp_ram[0] = 0x242;
 		assert(push(0x800000, 1) == 1);
 		assert(m.m_quaddb[0].rt_source != UINT32_MAX && m.m_rt_triangles.size() == 2);
-		m.m_tgp_ram[0] = 0x243;
-		assert(push(0x800000, 0x400d00) == 1);
-		assert(m.m_quaddb[0].rt_source != UINT32_MAX && m.m_rt_triangles.size() == 2);
-		poly[7] = 1; poly[8] = 0;
-		assert(push(0x800000, 1) == 1);
-		assert(m.m_quaddb[0].rt_source != UINT32_MAX && m.m_rt_triangles.size() == 2);
+		for (uint16_t pen : {0x23e, 0x243, 0x25d, 0x2ad, 0x2ae, 0x35b}) {
+			m.m_tgp_ram[0] = pen;
+			poly[7] = 0; poly[8] = -1;
+			assert(push(0x800000, 0x400d00) == 1);
+			assert(m.m_quaddb[0].rt_source != UINT32_MAX && m.m_rt_triangles.size() == 2);
+			poly[7] = 1; poly[8] = 0;
+			assert(push(0x800000, 1) == 1);
+			assert(m.m_quaddb[0].rt_source != UINT32_MAX && m.m_rt_triangles.size() == 2);
+		}
 		m.set_raytrace_reflections(true);
 		m.m_tgp_ram[0] = 0x315;
 		assert(push(0x49198, 1) == 1);
@@ -2527,6 +3057,13 @@ struct model1_video_test
 		poly[7] = 0; poly[8] = -1;
 		assert(push(0x800000, 1) == 1);
 		assert(m.m_quaddb[0].rt_reflection == 0);
+		for (uint32_t owner : {1u, 0x400d00u})
+			for (const std::array<float, 3> normal : {std::array<float, 3>{0, -1, 0}, {1, 0, 0}}) {
+				auto effect = game::vr::video_effects(m, owner, 0x49198, rom);
+				game::surface_effects surface{0x242};
+				effect.surface(0, opaque_flags, normal, true, surface);
+				assert(surface.shadow_support == (owner == 1 && normal[1] < 0));
+			}
 		m.m_gameplay.object = {};
 		assert(push(0x49198, 1) == 1);
 		assert(m.m_quaddb[0].rt_reflection == 0);
@@ -3021,6 +3558,7 @@ struct model1_video_test
 		model1::regions regions{};
 		regions.title = game::id{"vr"};
 		model1 m(std::move(regions));
+		m.set_raytrace_shadows(true);
 		m.m_view->scale = 1;
 		m.m_view->ayyc = 1;
 		m.m_view->set_viewport(248, 192, 0, 495, 0, 383);
@@ -3060,12 +3598,15 @@ struct model1_video_test
 					t[4] = t[8] = scale * std::cos(pitch);
 					t[5] = scale * std::sin(pitch);
 					t[7] = -t[5];
-					for (uint16_t pen : {0x23d, 0x243, 0x24e, 0x24f, 0x2b0, 0x344, 0x28c, 0x28f, 0x2b2, 0x361}) {
+					for (uint16_t pen : {0x23d, 0x23e, 0x243, 0x24e, 0x24f, 0x25d, 0x2ad, 0x2ae, 0x2b0, 0x344, 0x35b,
+							0x28c, 0x28f, 0x2b2, 0x361}) {
 						m.m_tgp_ram[1] = 0x400 | pen;
 						push();
 						assert(m.m_quadind[0] == &m.m_quadbase[0]);
 						assert(m.m_quadind[1] == &m.m_quadbase[1]);
-						assert(m.m_quadbase[1].rt_source == UINT32_MAX);
+						const bool skid = pen == 0x28c || pen == 0x28f || pen == 0x2b2 || pen == 0x361;
+						assert((m.m_quadbase[1].rt_source != UINT32_MAX) == (collect && !skid));
+						assert(std::fabs(m.m_quadbase[1].rt_shadow_support_bias - (skid ? 0 : 0.25f * scale)) < 1e-5f);
 					}
 				}
 		m.m_tgp_ram[1] = 0x400 | 0x28c;
@@ -3239,6 +3780,16 @@ struct model1_video_test
 			m.set_raytrace_reflections(reflections);
 			assert(draw(0x40179, 0x100ede, true) == baseline);
 			assert(m.m_rt_triangles.empty());
+			for (uint32_t owner : {0u, 0x400d00u}) {
+				const auto goal_baseline = draw(0x40000, 0x101777, false, owner);
+				assert(goal_baseline > 0);
+				assert(draw(0x40000, 0x101777, true, owner) == goal_baseline);
+				assert(m.m_rt_triangles.empty());
+				m.m_gameplay.object = {};
+				assert(draw(0x40000, 0x101777, true, owner) == goal_baseline);
+				assert(!m.m_rt_triangles.empty());
+				m.m_gameplay.object = object_effect;
+			}
 			const auto lights_baseline = draw(0x40000, 0x106ec4, false);
 			assert(lights_baseline > 0);
 			assert(draw(0x40000, 0x106ec4, true) == lights_baseline);
@@ -4205,6 +4756,103 @@ struct model1_video_test
 				}
 		}
 		puts("Free camera GPU commands: backdrops and 3D retained, overlay commands omitted, restored on exit");
+	}
+
+	static void game_2d_layer_visibility()
+	{
+		model1::regions regions;
+		regions.title = game::id{"vr"};
+		model1 m(std::move(regions));
+		auto put = [&](int map, int x, int y, uint16_t value) {
+			m.tile_write(map * 0x1000 + y * 64 + x, value);
+		};
+		auto contains = [&](uint16_t entry) {
+			const auto hidden = m.m_gameplay.attract_menu_hidden_tiles();
+			return std::find(hidden.begin(), hidden.end(), entry) != hidden.end();
+		};
+		int x = 24;
+		for (uint16_t v : {0x8201, 0x8202, 0x8201, 0x8202, 0x8205, 0x8205}) put(0, x++, 4, v);
+		put(1, 12, 12, 0x8245);
+		put(0, 5, 44, 0x84e4); put(0, 6, 44, 0x84e5);
+		put(0, 7, 44, 0x852c); put(0, 8, 44, 0x852d);
+		put(0, 17, 36, 0xa081); put(0, 18, 36, 0xa082);
+		put(0, 19, 36, 0xa0a5); put(0, 20, 36, 0xa0a6);
+		put(0, 59, 45, 0x90a9);
+		put(0, 20, 20, 0x9f00);
+		assert(contains(4 * 64 + 24) && contains(0x1000 + 12 * 64 + 12));
+		assert(contains(36 * 64 + 17) && contains(44 * 64 + 5));
+		assert(!contains(45 * 64 + 59));
+		assert(!contains(20 * 64 + 20));
+		m.set_render_scale(2);
+		m.screen_update(m.m_bitmap, m.m_bitmap.cliprect());
+		const auto before = m.m_tiles.layer_revision(1);
+		m.set_attract_menu_open(true);
+		m.screen_update(m.m_bitmap, m.m_bitmap.cliprect());
+		const auto hidden_revision = m.m_tiles.layer_revision(1);
+		assert(hidden_revision > before && m.tile_word(4 * 64 + 24) == 0x8201);
+		m.set_attract_menu_open(false);
+		m.screen_update(m.m_bitmap, m.m_bitmap.cliprect());
+		assert(m.m_tiles.layer_revision(1) > hidden_revision);
+		model1::gpu_parts parts;
+		m.m_parts = &parts;
+		m.set_attract_menu_open(true);
+		m.screen_update(m.m_bitmap, m.m_bitmap.cliprect());
+		m.m_parts = nullptr;
+		assert(std::any_of(parts.ops.begin(), parts.ops.end(),
+			[](const auto &op) { return op.tex == model1::TEX_TOP; }));
+		assert(std::any_of(parts.ops.begin(), parts.ops.end(),
+			[](const auto &op) { return op.tex == model1::TEX_MID; }));
+		put(0, 24, 4, 0x8020);
+		assert(!contains(0x1000 + 12 * 64 + 12));
+		x = 26;
+		for (uint16_t v : {0x8201, 0x8202, 0x8201, 0x8202, 0x8205, 0x8205}) put(0, x++, 4, v);
+		put(0, 8, 4, 0x8303); put(0, 54, 4, 0x8202);
+		assert(contains(4 * 64 + 8) && contains(4 * 64 + 54));
+		assert(contains(0x1000 + 12 * 64 + 12));
+		put(0, 26, 4, 0x8020);
+		assert(!contains(0x1000 + 12 * 64 + 12));
+		put(0, 14, 36, 0xa06e); put(0, 15, 36, 0xa055);
+		put(0, 16, 36, 0xa09a); put(0, 17, 36, 0xa0af);
+		assert(contains(36 * 64 + 14));
+		put(0, 14, 36, 0x9f00);
+		assert(!contains(36 * 64 + 14));
+		put(0, 9, 2, 0xa9cc); put(0, 10, 2, 0xa9cd);
+		put(0, 11, 2, 0xa9ce); put(0, 12, 2, 0xa9cf);
+		put(0, 15, 19, 0x81cd);
+		put(0, 59, 2, 0xa780);
+		assert(contains(2 * 64 + 9) && contains(19 * 64 + 15));
+		assert(!contains(2 * 64 + 59));
+		put(0, 9, 2, 0x8020);
+		assert(!contains(19 * 64 + 15));
+		put(0, 17, 2, 0xa801); put(0, 18, 2, 0xa802);
+		put(0, 19, 2, 0xa801); put(0, 20, 2, 0xa802);
+		put(0, 16, 3, 0xa80d); put(0, 17, 3, 0xa80e);
+		put(0, 18, 3, 0xa80f); put(0, 19, 3, 0xa810);
+		assert(contains(2 * 64 + 17) && contains(19 * 64 + 15));
+		put(0, 16, 3, 0x8020);
+		assert(!contains(19 * 64 + 15));
+		x = 15;
+		for (uint16_t v : {0x9d00, 0x9d01, 0x9d01, 0x9d00, 0x9d02, 0x9d03}) put(0, x++, 2, v);
+		put(0, 3, 9, 0xae80);
+		put(0, 4, 9, 0xae81); put(0, 5, 9, 0xae82); put(0, 6, 9, 0xae83);
+		put(0, 21, 21, 0x9c4b);
+		assert(contains(2 * 64 + 15) && contains(9 * 64 + 3) && contains(21 * 64 + 21));
+		assert(!contains(2 * 64 + 59) && !contains(45 * 64 + 59));
+		put(0, 15, 2, 0x8020);
+		assert(contains(9 * 64 + 3) && contains(21 * 64 + 21));
+		put(0, 3, 9, 0x8020);
+		assert(!contains(9 * 64 + 3) && !contains(21 * 64 + 21));
+		x = 15;
+		for (uint16_t v : {0x9a00, 0x9a00, 0x9a01, 0x9a02, 0x9a03, 0x9a04}) put(0, x++, 2, v);
+		assert(contains(2 * 64 + 15) && contains(9 * 64 + 3) && contains(21 * 64 + 21));
+		put(0, 6, 9, 0x9a00); put(0, 7, 9, 0x9c46);
+		put(0, 8, 9, 0x9c45); put(0, 9, 9, 0x9a00);
+		put(0, 4, 22, 0x9b84);
+		put(0, 15, 2, 0x8020);
+		assert(contains(9 * 64 + 6) && contains(21 * 64 + 21) && contains(22 * 64 + 4));
+		put(0, 7, 9, 0x8020);
+		assert(!contains(9 * 64 + 6) && !contains(21 * 64 + 21) && !contains(22 * 64 + 4));
+		puts("VR attract-menu caption selection and tile restoration passed");
 	}
 
 	static void cockpit_coverage()
@@ -7935,6 +8583,69 @@ struct model1_video_test
 		assert(colour(1) == 0xffffff);  // A negative starting shade uses the current pose.
 	}
 
+	static void vr_map_priority(const char *dir)
+	{
+		model1 m(load_regions(dir, game::id{"vr"}));
+		rec::hints map;
+		assert(map.read("assets/games/vr/vr_map.txt"));
+		rec::attach(m.cpu(), "vr");
+		assert(rec::build_native(m.program_rom(), map));
+		m.run_cpu = [](int cycles) { rec::run(cycles); };
+		m.set_aspect(48.0f / 9);
+		m.set_smooth(true);
+		m.reset();
+		auto play = game::make_auto_play(game::id{"vr"}, "", 12345, false);
+		assert(play);
+		int racing_frames = 0;
+		for (int frame = 1; frame <= 4500 && racing_frames < 180; frame++) {
+			const auto in = play->frame(frame, m);
+			for (size_t c = 0; c < in.analog.size(); c++)
+				if (in.analog[c] >= 0) assert(m.set_analog_input(c, uint8_t(in.analog[c])));
+			for (size_t p = 0; p < in.pressed.size(); p++) m.m_inputs[p] = uint8_t(~in.pressed[p]);
+			if (racing_frames >= 100 && racing_frames < 106) m.m_inputs[0] &= ~0x20;
+			m.set_drawing(frame >= 3100);
+			m.run_frame();
+			if (m.work_ram()[0x1138] == 0x14) racing_frames++;
+		}
+		assert(m.work_ram()[0x1138] == 0x14);
+		assert(m.render_smooth(double(m.frame_number()) - 0.5));
+		const auto callback = m.m_gameplay.object;
+		std::set<uint32_t> map_models;
+		m.m_gameplay.object = [&](uint32_t owner, uint32_t texture, uint32_t polygon, uint32_t size, const float *data) {
+			if (m.m_view->viewx == 149 + m.hud_edge_extent() && m.m_view->viewy == 12)
+				map_models.insert(polygon);
+			return callback(owner, texture, polygon, size, data);
+		};
+		for (bool replaying : {false, true}) {
+			map_models.clear();
+			m.m_replaying = replaying;
+			m.gpu3d_begin(m.m_bitmap);
+			m.tgp_render(m.m_bitmap, m.m_bitmap.cliprect(), model1::RENDER_BELOW_HUD);
+			size_t map_quads = 0;
+			bool map_with_world = false;
+			for (const auto &batch : m.m_rec_batches) {
+				bool foreground_seen = false;
+				bool world_seen = false, map_seen = false;
+				for (size_t i = batch.first; i < batch.first + batch.count; i++) {
+					const auto *quad = m.m_rec_quads[i];
+					foreground_seen |= quad->foreground;
+					world_seen |= !quad->foreground;
+					assert(!foreground_seen || quad->foreground);
+					if (map_models.count(quad->obj & 0x7fffff)) {
+						map_quads++;
+						map_seen = true;
+						assert(quad->foreground);
+					}
+				}
+				map_with_world |= map_seen && world_seen;
+			}
+			assert(!map_models.empty() && map_quads > 0 && map_with_world);
+			m.m_rec = false;
+		}
+		m.m_replaying = false;
+		puts("VR track map: HUD geometry sorted after world geometry");
+	}
+
 	static void foreground_order()
 	{
 		model1::regions regions;
@@ -8240,6 +8951,25 @@ struct model1_video_test
 		m.pin_hud_point(&a, offset);
 		m.pin_hud_point(&b, offset);
 		assert(a.fx - b.fx == 50 && offset == ext);
+		m.set_aspect(48.0f / 9);
+		const int center_ext = int(std::lround((model1::SCREEN_W * (16.0f / 9.0f) / (4.0f / 3.0f) -
+			model1::SCREEN_W) / 2));
+		assert(m.hud_edge_extent() == center_ext);
+		assert(m.hud_edge_offset(48, 100) == -center_ext);
+		assert(m.hud_edge_offset(400, 448) == center_ext);
+		assert(m.hud_view_offset(149, 12) == center_ext);
+		assert(m.hud_view_offset(-232, 134) == -center_ext);
+		assert(m.hud_view_offset(405, 59, true) == center_ext);
+		bitmap_rgb32 triple_display;
+		triple_display.allocate(model1::SCREEN_W + 2 * m.m_ext, model1::SCREEN_H);
+		triple_display.fill(KEY);
+		triple_display.pix(100, m.m_ext + 20) = 0x000000ff;
+		triple_display.pix(100, m.m_ext + 400) = 0x00ff0000;
+		m.pin_hud_tiles(triple_display, 1);
+		assert(triple_display.pix(100, m.m_ext - center_ext + 20) == 0x000000ff);
+		assert(triple_display.pix(100, m.m_ext + center_ext + 400) == 0x00ff0000);
+		assert(triple_display.pix(100, m.m_ext + 20) == KEY);
+		assert(triple_display.pix(100, m.m_ext + 400) == KEY);
 		m.m_ram_b[0x1138] = 0x10;
 		model1::point_t unchanged{ .x = -200 };
 		m.m_view->project_point_direct(&unchanged);
@@ -9182,6 +9912,42 @@ struct model1_video_test
 
 int main(int argc, char **argv)
 {
+	if (argc > 1 && std::string(argv[1]) == "--wingwar-attract-menu") {
+		model1_video_test::wingwar_attract_menu_tiles();
+		if (argc > 2) model1_video_test::wingwar_attract_menu_rom(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--ranking-caption-rom") {
+		model1_video_test::ranking_caption_rom(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--viewing-caption-rom") {
+		model1_video_test::viewing_caption_rom(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--linked-caption-rom") {
+		model1_video_test::linked_caption_rom(argv[2]);
+		return 0;
+	}
+	if (argc > 1 && std::string(argv[1]) == "--2d-layer-visibility") {
+		model1_video_test::game_2d_layer_visibility();
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--raytrace-podium-rom") {
+		model1_video_test::raytrace_podium_rom(argv[2]);
+		puts("Ray-tracing podium ROM tests passed");
+		return 0;
+	}
+	if (argc == 3 && std::string(argv[2]) == "--vr-map-priority") {
+		model1_video_test::vr_map_priority(argv[1]);
+		return 0;
+	}
+	if (argc == 2 && std::string(argv[1]) == "--triple-display-overlay") {
+		model1_video_test::triple_display_overlay_layout();
+		model1_video_test::replay_overlay_layout();
+		puts("Triple display: replay and Live Monitor overlay offsets passed");
+		return 0;
+	}
 	if (argc == 3 && std::string(argv[2]) == "--hud-transition") {
 		for (const char *scenario : {"", "intermediate"})
 			model1_video_test::race_grid_hud_transition(argv[1], scenario);
@@ -9251,6 +10017,11 @@ int main(int argc, char **argv)
 		model1_video_test::expert_billboard_motion(argv[1]);
 		return 0;
 	}
+	if (argc > 1 && std::string(argv[1]) == "--raytrace-receiver-only") {
+		model1_video_test::raytrace_receiver_only();
+		puts("Ray-tracing receiver-only tests passed");
+		return 0;
+	}
 	model1_video_test::world_space_camera_motion();
 	if (argc > 1 && std::string(argv[1]) == "--raytrace-stands") {
 		model1_video_test::raytrace_stand_seating();
@@ -9270,6 +10041,10 @@ int main(int argc, char **argv)
 	if (argc > 1 && std::string(argv[1]) == "--road-marking-depth") {
 		model1_video_test::road_marking_depth();
 		puts("Road-marking depth tests passed");
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--road-shadow-rom") {
+		model1_video_test::road_shadow_rom(argv[2]);
 		return 0;
 	}
 	if (argc > 1 && std::string(argv[1]) == "--raytrace-switch") {
@@ -9397,6 +10172,8 @@ int main(int argc, char **argv)
 	model1_video_test::rear_camera_list_pivot();
 	model1_video_test::free_camera_hides_tile_layers();
 	model1_video_test::free_camera_parts_layers();
+	model1_video_test::game_2d_layer_visibility();
+	model1_video_test::wingwar_attract_menu_tiles();
 	model1_video_test::narrow_screen_backdrops();
 	if (argc > 2 && std::string(argv[2]) == "--swa-name-fall") {
 		for (float aspect : { 4.0f / 3, 16.0f / 9 }) model1_video_test::swa_name_fall(argv[1], aspect);

@@ -29,6 +29,113 @@ with tempfile.TemporaryDirectory(prefix="vr-local-host-") as directory:
         assert result.returncode == 0, result.stderr
         return result.stderr
 
+    if sys.argv[5:] == ["--replay-boundary-multiplayer"]:
+        env["SDL_AUDIO_DRIVER"] = "dummy"
+        output = run(
+            "10:fourpads,20:tap1,100:tap2,300:tab,2500:escape,"
+            "2502:down,2504:return,2506:up-tab", frames=100000,
+            timed_events="200:left,1000:status,1500:status,1600:dpadright,2000:status,2100:close")
+        for player in (1, 2):
+            states = [tuple(map(int, row)) for row in re.findall(
+                rf"two cabinets: replay player={player} position=(\d+) .*paused=(\d+) .*length=(\d+)",
+                output)]
+            assert len(states) == 3, output
+            assert states[0][:2] == states[1][:2] == (0, 1), output
+            assert 1 < states[2][0] < states[2][2] and states[2][1] == 0, output
+        print("VR multiplayer replay: controller resumes both players after the beginning")
+        sys.exit(0)
+
+    if sys.argv[5:] == ["--game-settings"]:
+        env["SDL_AUDIO_DRIVER"] = "dummy"
+        env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x1209/0x0001"
+        for players in (1, 2):
+            events = (
+                "10:escape,12:down,14:down,16:down,18:return,"
+                "20:up,22:up,24:right,26:escape,28:escape,30:status,40:close"
+                if players == 1 else
+                "10:2,100:escape,102:down,104:down,106:down,108:down,110:return,"
+                "112:up,114:up,116:right,118:escape,120:escape,122:status,140:close")
+            output = run(events)
+            assert f"reset complete, {players} cabinet(s) running" in output, output
+            assert re.search(rf"cabinets={players} .*menu=0", output), output
+        print("VR Game pages: settings directly precede Back; changes restart and preserve local players")
+        sys.exit(0)
+
+    if sys.argv[5:] in (["--single-quit-race"], ["--single-restart-race"]):
+        restart = sys.argv[5] == "--single-restart-race"
+        env["SDL_AUDIO_DRIVER"] = "dummy"
+        env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x1209/0x0001"
+        script = data / "single-cabinet.script"
+        script.write_text("wait 100\npress 0 01 6\nwait 46\npress 0 10 6\nwait 200\npress 0 10 6\nwait 10000\n", encoding="utf-8")
+        for replay in (False, True):
+            select = "Up,3014:Up,3016:Return" if restart else "Up,3014:Return"
+            events = ("3002:esc,3004:Down,3006:Return,3008:esc,3010:status,"
+                      f"3012:{select},3020:status,3100:status" if replay else
+                      ("3002:esc,3004:Up,3006:Up,3008:Return,3020:status,3100:status" if restart else
+                       "3002:esc,3004:Up,3006:Return,3010:status,3100:status"))
+            single_env = dict(env, M1_SCRIPT=str(script), M1_QUIT_AFTER="3200",
+                              M1_EVENTS_AT=f"10:Tab,3000:status,{events}")
+            single = subprocess.run([str(vr), str(data), "--scale", "1"], env=single_env,
+                                    capture_output=True, text=True, timeout=120)
+            assert single.returncode == 0, single.stderr
+            states = re.findall(r"single cabinet: status phase=([0-9a-f]+) frame=(\d+) menu=(\d+) paused=(\d+) replay=(\d+)", single.stderr)
+            assert len(states) == (4 if replay else 3) and states[0][0] in ("12", "13", "14"), single.stderr
+            if replay:
+                assert states[1][2:] == ("1", "1", "1"), single.stderr
+            phases = ("12", "13", "14") if restart else ("03", "07")
+            assert all(row[0] in phases and row[2:] == ("0", "0", "0") for row in states[-2:]), single.stderr
+            if restart:
+                assert states[-2][0] == "12", single.stderr
+            assert int(states[-1][1]) > int(states[-2][1]), single.stderr
+        print(f"VR single-cabinet {'Restart' if restart else 'Quit'} race: live and instant replay")
+        sys.exit(0)
+
+    if sys.argv[5:] == ["--restart-race"]:
+        env["SDL_AUDIO_DRIVER"] = "dummy"
+        env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x1209/0x0001"
+        for replay in (False, True):
+            enter = "1500:p,1502:down,1504:return,1506:escape" if replay else "1500:escape"
+            output = run(f"10:fourpads,20:tap1,100:tab,{enter},1508:status,"
+                         "1510:up,1512:up,1514:return,1516:status,1600:status,1602:close", frames=20000)
+            states = re.findall(r"two cabinets: status frame=(\d+) cabinets=(\d+) .*phase=([0-9a-f]+).*menu=(\d+)", output)
+            assert len(states) == 3 and states[0][1:] == ("1", "14", "1"), output
+            assert states[1][1:] == ("1", "12", "0"), output
+            assert states[2][1] == "1" and states[2][2] in ("12", "13", "14") and states[2][3] == "0", output
+            assert int(states[2][0]) > int(states[1][0]), output
+            assert re.findall(r"two cabinets: audio paused=(-?\d+)", output)[1:] == ["0", "0"], output
+            assert output.count("restarted the solo race") == 1, output
+            assert "two cabinets: replay player=" not in output[output.index("restarted the solo race"):], output
+        multiplayer = run(
+            "10:fourpads,20:tap1,100:tap2,300:tab,1500:escape,"
+            "1502:up,1504:up,1506:return,1508:status,1510:close", frames=20000)
+        assert re.search(r"two cabinets: status frame=\d+ cabinets=2 .*phase=14 .*menu=1", multiplayer), multiplayer
+        assert "restarted the solo race" not in multiplayer, multiplayer
+        print("VR Restart race: solo and instant replay restart the countdown; multiplayer has no restart action")
+        sys.exit(0)
+
+    if sys.argv[5:] == ["--quit-race"]:
+        env["SDL_AUDIO_DRIVER"] = "dummy"
+        env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x1209/0x0001"
+        for players, replay in ((1, False), (1, True), (2, False)):
+            bootstrap = "10:fourpads,20:tap1,100:tab" if players == 1 else "10:fourpads,20:tap1,100:tap2,300:tab"
+            enter = "1500:p,1502:down,1504:return,1506:escape" if replay else "1500:escape"
+            output = run(
+                f"{bootstrap},{enter},1508:status,1510:up,1512:return,"
+                "1520:status,1600:status,1602:close", frames=20000)
+            states = re.findall(r"two cabinets: status frame=(\d+) cabinets=(\d+) .*phase=([0-9a-f]+).*menu=(\d+)", output)
+            assert len(states) == 3, output
+            assert states[0][1:] == (str(players), "14", "1"), output
+            assert all(row[1] == str(players) and row[2] in ("03", "07") and row[3] == "0" for row in states[1:]), output
+            assert int(states[2][0]) > int(states[1][0]), output
+            audio = re.findall(r"two cabinets: audio paused=(-?\d+)", output)
+            assert audio[1:] == ["0", "0"], output
+            assert f"reset complete, {players} cabinet(s) running" in output, output
+            assert "two cabinets: replay player=" not in output[output.index("reset complete"):], output
+        attract = run("10:escape,12:up,14:return,16:status,18:close", frames=1000)
+        assert "two cabinets: status frame=" not in attract, attract
+        print("VR Quit race: solo, instant replay and local multiplayer return to running attract mode")
+        sys.exit(0)
+
     if sys.argv[5:] == ["--replay-audio"]:
         env["SDL_AUDIO_DRIVER"] = "dummy"
         output = run(
@@ -36,7 +143,7 @@ with tempfile.TemporaryDirectory(prefix="vr-local-host-") as directory:
             timed_events="200:p,230:down,260:return,300:home,500:status,"
                          "600:down,800:status,900:down,1100:status,"
                          "1200:up,1400:up,1600:up,1800:status,1900:up,2100:status,"
-                         "2200:space,2400:status,2500:left,2650:status,2700:right,2750:status,"
+                         "2200:space,2400:status,2500:left,2600:space,2600:left,2650:status,2700:right,2750:status,"
                          "2800:escape,2900:return,3100:status,3200:close")
         audio_states = [(float(speed), int(eligible)) for speed, eligible in re.findall(
             r"two cabinets: audio paused=-?\d+ queued=-?\d+ speed=([0-9.]+) replay=(\d+)", output)]
@@ -44,13 +151,44 @@ with tempfile.TemporaryDirectory(prefix="vr-local-host-") as directory:
         print("VR replay audio: 0.25x-4x forward/reverse playback, pause mute and exit restores 1x")
         sys.exit(0)
 
+    if sys.argv[5:] == ["--attract-mode-collision"]:
+        env["SDL_AUDIO_DRIVER"] = "dummy"
+        env["SDL_VIDEODRIVER"] = "dummy"
+        env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x1209/0x0001"
+        bootstrap = "10:tab,900:up-tab"
+        output = run(
+            bootstrap, frames=100000,
+            timed_events="100:status,200:escape,400:status,1000:status,"
+                         "1200:escape,1400:status,1500:close")
+        states = [(int(frame), int(mode), phase, int(menu)) for frame, mode, phase, menu in re.findall(
+            r"two cabinets: status frame=(\d+) cabinets=1 mode=(\d+) phase=([0-9a-f]+).*menu=(\d+)", output)]
+        assert len(states) == 4, output
+        assert states[0][1:3] == states[1][1:3] == (18, "03"), output
+        assert [state[3] for state in states] == [0, 1, 1, 0], output
+        assert all(states[i + 1][0] > states[i][0] for i in range(3)), output
+        audio = [int(value) for value in re.findall(r"two cabinets: audio paused=(-?\d+)", output)]
+        assert audio == [0, 1, 1, 0], output
+
+        paused = run(
+            bootstrap, frames=100000,
+            timed_events="100:status,200:p,300:escape,500:status,900:status,"
+                         "1000:escape,1200:status,1300:close")
+        states = [(int(frame), int(mode), phase, int(menu)) for frame, mode, phase, menu in re.findall(
+            r"two cabinets: status frame=(\d+) cabinets=1 mode=(\d+) phase=([0-9a-f]+).*menu=(\d+)", paused)]
+        assert len(states) == 4 and states[0][1:3] == (18, "03"), paused
+        assert states[1][3] == states[2][3] == 1 and states[1][0] == states[2][0], paused
+        assert states[3][3] == 0 and states[3][0] > states[2][0], paused
+        print("VR attract menu: real mode-byte collision keeps running; explicit pause stays paused")
+        sys.exit(0)
+
     if sys.argv[5:] == ["--attract-menu"]:
         env["SDL_AUDIO_DRIVER"] = "dummy"
+        env["SDL_VIDEODRIVER"] = "dummy"
         attract = run(
             "10:tab,600:up-tab", frames=100000,
             timed_events="200:status,300:escape,500:status,700:2,750:down,800:return,"
-                         "1000:status,1100:escape,1500:status,1550:up,"
-                         "1600:return,1800:status,1900:close")
+                         "1000:status,1100:escape,1500:status,"
+                         "1600:escape,1800:status,1900:close")
         states = [(int(frame), int(cabinets), phase, int(menu)) for frame, cabinets, phase, menu in re.findall(
             r"two cabinets: status frame=(\d+) cabinets=(\d+) .*phase=([0-9a-f]+).*menu=(\d+)", attract)]
         audio = [tuple(map(int, row)) for row in re.findall(r"two cabinets: audio paused=(-?\d+) queued=(-?\d+)", attract)]
@@ -68,7 +206,7 @@ with tempfile.TemporaryDirectory(prefix="vr-local-host-") as directory:
                          "1600:escape,1800:status,1900:close")
         frames = [int(frame) for frame in re.findall(r"two cabinets: status frame=(\d+)", paused)]
         assert len(frames) == 3 and frames[0] == frames[1] and frames[2] > frames[1], paused
-        print("VR attract menu: Close menu restores audio; simulation continues silently; explicit pause stays paused")
+        print("VR attract menu: dismissal restores audio; simulation continues silently; explicit pause stays paused")
         sys.exit(0)
 
     if sys.argv[5:] == ["--background-filter"]:
@@ -196,25 +334,31 @@ with tempfile.TemporaryDirectory(prefix="vr-local-host-") as directory:
         sys.exit(0)
 
     if sys.argv[5:] == ["--race-menu"]:
+        env["SDL_AUDIO_DRIVER"] = "dummy"
+        env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x1209/0x0001"
         for players in (1, 2):
             bootstrap = "10:fourpads,20:tap1,100:tab" if players == 1 else "10:fourpads,20:tap1,100:tap2,300:tab"
+            # Back must follow Controls in Settings and Free camera in Picture.
             race = run(
                 bootstrap + ",1500:escape,1502:status,"
-                "1504:down,1506:down,1508:down,1510:down,1512:down," +
-                ("1513:down," if players == 1 else "") +
-                "1514:return,1516:status,1518:escape,1520:down," +
-                ("1521:down," if players == 1 else "") + "1522:return,1524:return,"
-                "1526:down,1528:down,1530:down,1532:down,1534:down,1536:return,"
-                "1538:escape,1540:escape,1542:status,1544:escape,1546:down,1548:down," +
-                ("1549:down," if players == 1 else "") + "1550:return,1552:left,"
-                "1554:escape,1556:escape,1558:status,1560:close",
+                "1504:return,1506:status,1508:escape,1510:down," +
+                ("1512:down," if players == 1 else "") +
+                "1514:return,1516:down,1518:return,1520:left,1522:escape,"
+                "1524:down,1526:down,1528:return,1530:escape,1532:status,"
+                "1540:escape,1542:down," +
+                ("1544:down," if players == 1 else "") +
+                "1546:return,1548:return,1550:return,"
+                "1552:down,1554:down,1556:down,1558:down,1560:down,"
+                "1564:left,1566:return,1568:escape,1570:escape,1572:escape,"
+                "1574:status,1576:close",
                 frames=20000)
-            states = re.findall(r"two cabinets: status frame=(\d+) .*phase=([0-9a-f]+).*menu=(\d+)", race)
+            states = re.findall(r"two cabinets: status frame=(\d+) cabinets=(\d+) .*phase=([0-9a-f]+).*menu=(\d+)", race)
             assert len(states) == 4, race
-            assert [menu for _, _, menu in states] == ["1", "0", "0", "0"], race
-            assert all(phase == "14" for _, phase, _ in states), race
+            assert [menu for _, _, _, menu in states] == ["1", "0", "0", "0"], race
+            assert all(count == str(players) and phase == "14" for _, count, phase, _ in states), race
             assert int(states[-1][0]) > int(states[0][0]), race
-            assert "restarted the solo race" not in race, race
+            assert "restarted the solo race" not in race and "reset complete" not in race, race
+            assert "Live Monitor: status" not in race, race
             assert re.search(rf"^volume\s*=\s*{100 - 10 * players}\s*$",
                              (data / "settings.ini").read_text(encoding="utf-8"), re.MULTILINE), race
         print("VR race menu: race-safe actions, sound accessible, no Live Monitor restart")

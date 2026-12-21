@@ -996,6 +996,32 @@ Tests of the merge:
 | The strict lockstep test on pack 29 | 32 races equal to the interpreter, with 0 interpreter calls |
 | The builder tests without the ROM | The same 6 failures before and after the merge (see the entry for Extended v0.7) |
 
+### 2026-12-21: model1-recomps 9576c85 (v0.14.1) and Extended 9a019a0
+
+The project owner: "we'd need to merge everything to the main branch, then update the main branch with upstream updates from the extended and recomp repos".
+
+- `svera/model1-recomps` ab62921..9576c85, 22 commits: the collision and time cheats, the Grand Prix race type for one player, the pause menu with Restart race and Quit race, the shadows of the ray tracer on the road paint (`shadow_support`), the 120 fps judder fix, the attract mode with the menu, the pedal bindings, the 48:9 picture, and our pull requests 88 and 90.
+- Conflicts in 16 files:
+  - The ray tracer (`gpu3d.hlsl`, `gpu3d_sdlgpu.cpp`, `gpu3d_metal.mm`, `model1_raytrace.cpp`): our Night lamps (colour, cone and reach) and the upstream support bias. A receiver is 180 bytes, a lamp 52 bytes, a batch 3356 bytes. `gpu3d_shaders.h` is made again with `tools/gpu/shaders.sh`.
+  - `main.cpp`: the upstream pause menu. Our own Restart race and Quit race rows (M34) go, because upstream has the same rows.
+  - `gameplay.cpp`, `gameplay.h`: both sides. The cheat "pass through the rivals" finds all 40 car records (`car_record_index`), not only the 16 of the arcade.
+  - `video.cpp`, `menu.cpp`, `host.cpp`, three test files: both sides. `README.md` keeps our text.
+- Two upstream tests changed for vr-complete: `model1_video_test` reads the warm light of a `light_sample`, and `solo_race_type` finds the menu items by name, because our Game page has more items.
+- `ppeltriaux/virtua-racing-extended` d2ff9aa..9a019a0, as a subtree merge into `extended/`: our pull requests 9 and 10 and the README. `extended/` had the same code already, so the two conflicts keep our files.
+- From the review of the upstream pull requests on 2026-12-21: e17ac65 (the digest of the arcade set in the key of the Saturn cache, pull request 11). The other fixes of that night (af9a877, 07bf38f) are for the upstream branches only.
+
+Tests of the merge:
+
+| Test | Result |
+| --- | --- |
+| `vr_gameplay_test`, `model1_video_test` (also `--barrier-distance` and `--expert-billboard`), `vr_profile_test`, `vr_championship_test` | Pass |
+| `vr_local_host_test` without and with the ROM, `--solo-race-type`, `--rival-wheels` | Pass |
+| `host_graphics_test`, `host_window_size_test` | Pass |
+| The builder tests `test_test_speed.py` and `test_convert_collision.py` (with e17ac65) | 86 pass, 55 skip (they need the ROM) |
+| `vr_course_pack_test` on the unified pack in `/home/pc/vr-sets/m6/flap/unified` | Pass, 15 courses |
+
+`replay_cockpit_parts` in `vr_gameplay_test` failed before the merge too (base 87c0f09). Night replays (9ec4d1a) let the shadow through `replay_camera_model`, because `callbacks.object` hides it. The test now expects that.
+
 ## Rules for this repository
 
 - No game data in the repository. The builder and the program read the player's own files.

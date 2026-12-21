@@ -181,6 +181,7 @@ bool model1::save_simulation_state(simulation_state &saved, bool include_link) c
 	if (m_comm) saved.link = m_comm->save_state();
 	else saved.link.reset();
 	saved.link_external_clock = m_comm_external_clock;
+	saved.link_single_racer = m_comm_single_racer;
 	return true;
 }
 
@@ -189,6 +190,7 @@ bool model1::load_simulation_state(const simulation_state &saved, bool include_l
 	if ((m_comm && !include_link) || m_ioboard2 ||
 		bool(m_comm) != bool(saved.link) ||
 		(m_comm && m_comm_external_clock != saved.link_external_clock) ||
+		(m_comm && m_comm_single_racer != saved.link_single_racer) ||
 		bool(m_lle) != bool(saved.lle) ||
 		bool(m_ioboard) != bool(saved.io_board) ||
 		saved.ram_a.size() != m_ram_a.size() || saved.ram_b.size() != m_ram_b.size() ||
@@ -364,7 +366,7 @@ void model1::run_scanline()
 	if (line == VBLANK_LINE) {
 		if (m_comm) {
 			if (replay_link_override) replay_link_override(m_frame, *m_comm);
-			else if (!m_comm_external_clock) m_comm->tick();
+			else if (!m_comm_external_clock) m_comm->tick(m_comm_single_racer);
 			if (replay_link_observer) replay_link_observer(m_frame, *m_comm);
 		}
 		if (!BIT(m_irq_mask, 1))
@@ -710,6 +712,7 @@ void model1::bus_write16(uint32_t a, uint16_t v, uint16_t mask)
 	if (a >= 0x500000 && a < 0x540000) {
 		wr(&m_ram_b[a - 0x500000]);
 		if (a == m_gameplay.work_ram_watch && m_gameplay.work_ram_written) m_gameplay.work_ram_written(mask);
+		if (a == m_gameplay.work_ram_watch_extra && m_gameplay.work_ram_written_extra) m_gameplay.work_ram_written_extra(mask);
 		return;
 	}
 	if (a >= 0x600000 && a < 0x610000) { combine(m_display_list0[(a - 0x600000) >> 1]); m_list_written[0] = m_frame; list_written(0, (a - 0x600000) >> 1); return; }
@@ -805,6 +808,15 @@ void model1::set_aspect(float aspect)
 	float width = SCREEN_H * m_aspect * float(SCREEN_W) / (SCREEN_H * 4.0f / 3.0f);
 	m_ext = std::max(0, int(std::lround((width - SCREEN_W) / 2)));
 	resize_frame();
+}
+
+bool model1::set_hud_safe_aspect(float aspect)
+{
+	const int old_extent = hud_edge_extent();
+	m_hud_safe_aspect = aspect;
+	if (hud_edge_extent() == old_extent) return false;
+	m_layer_cache[1].frame = ~0ull;
+	return true;
 }
 
 void model1::set_free_cam(bool on)
@@ -1514,9 +1526,20 @@ bool model1::rebuild_hud_bands(layer_cache &c, uint64_t bands)
 
 float model1::screen_edge_offset(float left, float right) const
 {
-	if (right < SCREEN_W / 2.0f - 32) return -float(m_ext);
-	if (left > SCREEN_W / 2.0f + 32) return float(m_ext);
+	if (right < SCREEN_W / 2.0f - 32) return -float(hud_edge_extent());
+	if (left > SCREEN_W / 2.0f + 32) return float(hud_edge_extent());
 	return 0;
+}
+
+int model1::hud_edge_extent() const
+{
+	float safe_aspect = m_hud_safe_aspect;
+	if (safe_aspect <= 0) {
+		if (m_aspect < 48.0f / 9.0f || m_aspect >= 64.0f / 9.0f) return m_ext;
+		safe_aspect = 16.0f / 9.0f;
+	}
+	const float width = SCREEN_W * std::max(safe_aspect, 4.0f / 3.0f) / (4.0f / 3.0f);
+	return std::min(m_ext, int(std::lround((width - SCREEN_W) / 2)));
 }
 
 float model1::hud_edge_offset(float left, float right) const
@@ -1528,7 +1551,7 @@ float model1::hud_view_offset(float x, float y, bool viewport) const
 {
 	if (hud_edge_pinning_active())
 		for (const auto &view : viewport ? m_video->edge_viewports : m_video->edge_views)
-			if (x == view.x && y == view.y) return float(view.edge * m_ext);
+			if (x == view.x && y == view.y) return float(view.edge * hud_edge_extent());
 	return 0;
 }
 
@@ -1922,7 +1945,9 @@ void model1::screen_update(bitmap_rgb32 &bitmap, const rectangle &cliprect)
 	view->ayys = sin(view->ayy);
 	if (m_regions.replay_presentation) update_replay_camera();
 
-	if (m_tiles_updated != m_frame) {                // (once per game frame)
+	const bool hidden_changed = m_tiles.set_hidden_entries(m_attract_menu_open && m_gameplay.attract_menu_hidden_tiles
+		? m_gameplay.attract_menu_hidden_tiles() : std::vector<uint16_t>{});
+	if (m_tiles_updated != m_frame || hidden_changed) {
 		android_frame_trace decode("M1 tile decode");
 		const uint64_t t0 = trace_ns();
 		m_work.tiles_full += m_tiles.all_to_decode();

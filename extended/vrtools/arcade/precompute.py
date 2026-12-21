@@ -121,10 +121,13 @@ def code_id(modules=CONVERSION_MODULES) -> str:
     return h.hexdigest()
 
 
-def cache_file(cache: Path | None, kind: str, code: str, plan, source: bytes) -> Path | None:
+def cache_file(cache: Path | None, kind: str, code: str, plan, source: bytes, rom: bytes = b"") -> Path | None:
+    """The cache file of one course: its key holds the code, the plan, the course file and `rom` (`rom_digest` of the arcade set,
+    which `course_placement` and `backdrop_for` read: the review of pull request 11)."""
     if cache is None:
         return None
-    key = hashlib.sha256(b"\0".join((kind.encode(), code.encode(), repr(plan).encode(), hashlib.sha256(source).digest()))).hexdigest()
+    key = hashlib.sha256(b"\0".join((kind.encode(), code.encode(), repr(plan).encode(), hashlib.sha256(source).digest(),
+                                      rom))).hexdigest()
     return cache / f"{kind}-{key[:32]}.pickle"
 
 
@@ -234,9 +237,10 @@ def precompute(rs, saturn_cue: Path, plans: list) -> None:
         return
     cache = Path(os.environ["VR_BUILD_CACHE"]) if os.environ.get("VR_BUILD_CACHE") else None
     code = code_id() if cache else ""
+    rom = rom_digest(rs) if cache else b""
     todo = []
     for p in plans:
-        path = cache_file(cache, "saturn", code, p, tc._disc(saturn_cue).read(f"VRSRCDIR/TRACKS00/{p.path}")) if cache else None
+        path = cache_file(cache, "saturn", code, p, tc._disc(saturn_cue).read(f"VRSRCDIR/TRACKS00/{p.path}"), rom) if cache else None
         got = load_cached(path)
         if isinstance(got, Heavy):
             tc.PRECOMPUTED[p.name] = got
