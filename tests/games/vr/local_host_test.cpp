@@ -2,6 +2,7 @@
 #include "../../../src/games/vr/profile.h"
 #include "../../../src/games/vr/controls.h"
 #include "../../../src/games/vr/gameplay.h"
+#include "../../../src/games/vr/autopilot.h"
 #include "../../../src/games/vr/romset.h"
 #include "../../../src/games/vr/link.h"
 #include "../../../src/games/vr/replay.h"
@@ -4304,8 +4305,103 @@ static void solo_race_type_with_roms(const char *dir, bool native)
 	}
 }
 
+// GitHub issue 8 (2026-12-22): "the track map in REPLAY, sometimes disappear, sometimes smaller, sometimes the cross is not
+// in the map". --replay-map PACK FOLDER COURSE [REVERSE]: the test driver races the course of the pack's wheel, the race
+// is recorded, and the replay is drawn in the player's four views at several moments, beside the race picture of the same
+// moment. The pictures are 2x and 16:9, as in the screenshots of the report.
+static void replay_map_with_pack(const char *pack, const char *pictures, int course, int reverse)
+{
+	setvbuf(stdout, nullptr, _IONBF, 0);
+	auto regions = load_course_pack(pack);
+	const int entries = int(game::vr::course_pack_names(regions).size());
+	model1 live(std::move(regions));
+	live.set_drawing(true);
+	live.set_aspect(1.7778f);
+	live.set_render_scale(2);
+	auto host = make_game_host();
+	host->load_settings({});
+	bool pc_mode = true;
+	host_context context{.machine = live, .pc_mode = pc_mode};
+	host->start(context);
+	live.reset();
+	rec::context runtime;
+	rec::hints map;
+	assert(map.read("assets/games/vr/vr_map.txt") && map.read("assets/games/vr/vr_pack_map.txt"));
+	runtime.attach(live.cpu(), "vr");
+	assert(rec::build_native(live.maincpu_rom(), map));
+	live.run_cpu = [&](int cycles) { runtime.run(cycles); };
+	game::vr::course_chooser chooser;
+	chooser.set({ course, reverse, 0 }, entries);
+	game::vr::autopilot pilot;
+	const auto save = [&](model1 &machine, const std::string &name) {
+		const std::string path = std::string(pictures) + "/" + name + ".png";
+		assert(write_png(path.c_str(), machine.frame().data(), machine.frame_w(), machine.frame_h()));
+	};
+	constexpr int START = 300, RECORDED = 2400, STEP = 150;
+	std::optional<race_replay::race_recorder> recorder;
+	int racing = 0, frame = 0;
+	while (racing < START + RECORDED && frame < 12000) {
+		++frame;
+		chooser.frame(live);
+		const uint8_t phase = live.work_ram()[0x1138];
+		const bool coin = frame >= 1000 && frame < 1010, start = frame >= 1120 && frame < 1130;
+		live.m_inputs[0] = uint8_t(~((coin ? 1 : 0) | (start ? 0x10 : 0)));
+		int wheel = chooser.wheel() >= 0 ? chooser.wheel() : 128;
+		int gas = chooser.accelerator() >= 0 ? chooser.accelerator() : phase == 0x14 ? 0xff : 0x30, brake = 0x30;
+		if (phase == 0x14 && racing > 30) pilot.drive(live, racing, wheel, gas, brake);
+		assert(live.set_analog_input(0, uint8_t(wheel)) && live.set_analog_input(1, uint8_t(gas)) &&
+			live.set_analog_input(2, uint8_t(brake)));
+		if (phase == 0x14 && racing == START && !recorder) {
+			recorder.emplace(live, race_replay::race_recording::MAX_BYTES, race_replay::recording_mode::scenes);
+			assert(recorder->start().empty());
+		}
+		host->before_frame();
+		if (recorder) assert(recorder->begin_frame().empty());
+		live.run_frame();
+		if (recorder) assert(recorder->end_frame().empty());
+		host->after_frame();
+		live.m_audio_out.clear();
+		if (phase == 0x14) {
+			++racing;
+			if (recorder && (racing - START) % STEP == 0) save(live, "race-" + std::to_string(racing - START));
+		}
+	}
+	assert(recorder && racing == START + RECORDED);
+	recorder->stop();
+	printf("VR replay map: course %d reverse %d, %d race frames recorded from race frame %d\n", course, reverse, RECORDED, START);
+	auto replay_regions = load_course_pack(pack);
+	replay_regions.replay_presentation = true;
+	model1 replay(std::move(replay_regions));
+	replay.set_drawing(true);
+	replay.set_aspect(1.7778f);
+	replay.set_render_scale(2);
+	replay.sync_replay_render_settings(live);
+	race_replay::race_player scenes(replay, recorder->share(), [] {
+		assert(false && "scene playback must not reconstruct simulation");
+		return std::string("unexpected reconstruction");
+	}, {}, race_replay::race_player::mode::scenes);
+	assert(scenes.start(RECORDED).empty());
+	assert(game::vr::initialize_replay_camera(replay));
+	const auto first = *replay.replay_camera_override();
+	for (int at = STEP; at <= RECORDED; at += STEP)
+		for (int view = 0; view < 4; view++) {
+			auto camera = first;
+			camera.owner = 0;
+			camera.view = view;
+			camera.cockpit = view == 1;
+			assert(replay.set_replay_camera(camera));
+			assert(scenes.seek(at).empty());
+			save(replay, "replay-" + std::to_string(at) + "-view" + std::to_string(view));
+		}
+	printf("VR replay map: %d moments, 4 views each\n", RECORDED / STEP);
+}
+
 int main(int argc, char **argv)
 {
+	if ((argc == 5 || argc == 6) && std::string(argv[2]) == "--replay-map") {
+		replay_map_with_pack(argv[1], argv[3], atoi(argv[4]), argc == 6 ? atoi(argv[5]) : 0);
+		return 0;
+	}
 	if ((argc == 3 || argc == 4) && std::string(argv[2]) == "--replay-lights") {
 		replay_lights_with_pack(argv[1], argc == 4 ? argv[3] : nullptr);
 		return 0;

@@ -908,7 +908,8 @@ int main(int argc, char **argv)
 	bool ok = true;
 	for (int course = first; course < last; course++) {
 		// (VR_TEST_RAIN=1: the first race in rain, for pictures with the test driver; the README media of 2026-12-02)
-		ok &= race(loaded.regions, names, course, 0, getenv("VR_TEST_RAIN") ? 1 : 0);
+		// (VR_TEST_REVERSE=1: the first race in reverse, for pictures of a reverse course with the test driver; GitHub issue 8)
+		ok &= race(loaded.regions, names, course, getenv("VR_TEST_REVERSE") && !arcade_set ? 1 : 0, getenv("VR_TEST_RAIN") ? 1 : 0);
 		if (!autopilot && !arcade_set) ok &= race(loaded.regions, names, course, 1, 1);   // (the autopilot measures the dry lap only)
 	}
 	// the two mixed answers, on the first course the pack adds

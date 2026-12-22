@@ -8855,6 +8855,7 @@ struct model1_video_test
 		m.m_wide_frame = true;
 		m.m_ram_b[0x1138] = 0x14;
 		assert(m.hud_view_offset(149, 12) == m.m_ext);
+		assert(m.hud_view_offset(237, 12) == m.m_ext);   // (the course kit's map on an anticlockwise lap)
 		assert(m.hud_view_offset(-232, 134) == -m.m_ext);
 		assert(m.hud_view_offset(0, -30) == 0);
 		assert(m.hud_view_offset(405, 59, true) == m.m_ext);
