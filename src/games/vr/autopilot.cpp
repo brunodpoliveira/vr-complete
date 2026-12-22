@@ -103,10 +103,13 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 	const bool on_road = !road.empty();
 	const auto &way = on_road ? road : line;
 	const float x = read_float(m, car + 0x1e), z = read_float(m, car + 0x26);
-	// the nearest point: near the last one, or anywhere at the start
+	// the nearest point: near the last one, or anywhere at the start. After the car goes to the points of `via`, a third of
+	// the line ahead: a fork can end far along the line (GitHub issue 8, report 3: the shortcut of Sand Park joins 106 points
+	// after its split, and the car steered back to the point where it left the line)
 	int best = at;
 	float best_d = 1e30f;
-	for (int i = 0; i < (at < 0 ? n : 12); i++) {
+	const int search = at < 0 ? n : via_next >= 0 ? std::max(12, n / 3) : 12;
+	for (int i = 0; i < search; i++) {
 		const int k = at < 0 ? i : ((at - 3 + i) % n + n) % n;
 		const float dx = line[size_t(k)].first - x, dz = line[size_t(k)].second - z, d = dx * dx + dz * dz;
 		if (d < best_d) { best_d = d; best = k; }

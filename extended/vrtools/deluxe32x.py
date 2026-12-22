@@ -441,13 +441,34 @@ LANE_NEAR = 60.0      # (arcade units, about metres) a left-out lane whose each 
 # the racing line, and the branch that the line does not take was a verge. That branch is a fork now, as the forks of a
 # custom track (report 24): the player can drive both branches on road. On Highland: the island after the river bend
 # (sections 211 to 216 beside the main sections 95 to 100: the line takes the main sections) and the island and the
-# divider before the bridge (217 to 225 beside 108 to 116: the line takes the flagged sections). The pit lane and the other
-# route of the fork of Sand Park are not splits.
+# divider before the bridge (217 to 225 beside 108 to 116: the line takes the flagged sections). The two ROMs have the
+# same sections on Highland.
 SPLIT_SECTIONS = {"HIGHLAND": ((211, 216), (217, 225))}
+# On Sand Park (GitHub issue 8, report 3): the shortcut across the middle, from the second split line of the game to the
+# main section 172 of the Japan ROM. It is 884 units long, and the main route there is 1,018 (the line takes the main
+# sections). Before, it was not ground, and a wall stood where it leaves the road. The two ROMs number its sections in
+# different ways (Japan: 198 to 235 beside 135 to 172, USA: 191 to 225 beside 131 to 165). In both, the shortcut is the
+# flagged sections whose main sections are the second split line and after it. The pit lane of Sand Park is beside the
+# start (main sections 3 to 6): it is not a split, and it joins the ground as a lane (`_near_lanes`).
+SHORTCUTS = frozenset({"SAND PARK"})
 
 
-def _split_branches(name: str, centres: list, owner: list, used: set, line, index) -> list:
-    """For each split of the course `name` (SPLIT_SECTIONS): (the fork (`custom.fork_line`: line, split point, join point),
+def split_sections(data: bytes, name: str) -> tuple:
+    """The splits of the course `name`: (first, last) for each one, the flagged sections of its other branch
+    (SPLIT_SECTIONS, and the shortcut of a course of SHORTCUTS)."""
+    out = SPLIT_SECTIONS.get(name, ())
+    if name in SHORTCUTS:
+        _, owner = course_sections(data, name)
+        second = min(p.section for p in road_polygons(data, name) if p.timing == TIMING_SPLIT_TWO and owner[p.section] == p.section)
+        branch = [k for k in range(len(owner)) if owner[k] != k and owner[k] >= second]
+        if not branch or branch != list(range(branch[0], branch[-1] + 1)):
+            raise DeluxeError(f"{name}: the sections of the shortcut ({branch}) are not one run")
+        out += ((branch[0], branch[-1]),)
+    return out
+
+
+def _split_branches(name: str, splits: tuple, centres: list, owner: list, used: set, line, index) -> list:
+    """For each split `splits` of the course `name` (`split_sections`): (the fork (`custom.fork_line`: line, split point, join point),
     the sections of the branch that the racing line does not take). That branch is the flagged sections or their main
     sections, the one with fewer sections under the line (`used`). The line of the fork is the centres of its sections in
     the order of their main sections, from the point of `line` at the main section before the branch to the point at the
@@ -455,7 +476,7 @@ def _split_branches(name: str, centres: list, owner: list, used: set, line, inde
     import numpy as np
     from vrtools import custom
     out = []
-    for first, last in SPLIT_SECTIONS.get(name, ()):
+    for first, last in splits:
         flagged = sorted(range(first, last + 1), key=lambda k: owner[k])
         mains = [owner[k] for k in flagged]
         if any(owner[k] == k for k in flagged) or mains != list(range(min(mains), max(mains) + 1)):
@@ -476,8 +497,8 @@ def _near_lanes(left_out: list, fine) -> list:
     """The polygons of `left_out` (a second route that the racing line does not go over) that join the ground: each group
     of connected polygons whose each polygon is within LANE_NEAR of the racing line `fine`. This is a lane beside the
     route, as the pit lane of Highland and the grass between it and the road (report D6 of docs/ROADMAP.md: without
-    it a wall stood at each edge of that grass). A route that goes away from the line, as the other route of the fork
-    of Sand Park, stays out: the arcade game has one road. The road of such a lane joins as a verge (`course_source`)."""
+    it a wall stood at each edge of that grass). A route that goes away from the line stays out, unless it is a split
+    (`split_sections`: the shortcut of Sand Park). The road of such a lane joins as a verge (`course_source`)."""
     import numpy as np
     parent = list(range(len(left_out)))
 
@@ -509,8 +530,8 @@ def course_source(data: bytes, name: str):
     What the cars see is the game's own road data (docs/ROADMAP.md, M13 step 6): the ground is the road polygons of the
     main route with their heights and surface types, a wall stands at each edge of that ground, the line is the racing
     line of the game from the start and finish line, and the two checkpoints are the two split lines of the game. The
-    pit lanes and the other route of a fork are not a part of the ground: the arcade game has one road. The other branch
-    of a split around an island (SPLIT_SECTIONS) is a fork of the course, as a fork of a custom track. What the player
+    pit lanes are a part of the ground only near the line (`_near_lanes`). The other branch of a split (`split_sections`: an
+    island of Highland, the shortcut of Sand Park) is a fork of the course, as a fork of a custom track. What the player
     sees is the ground models, as before."""
     import numpy as np
     from vrtools import coursekit
@@ -553,12 +574,14 @@ def course_source(data: bytes, name: str):
     main = [k for k in range(len(centres)) if owner[k] == k]
     line, fine = coursekit.round_line(np.array([(x, z) for x, z, _ in racing_line(data, name)]) / LOGIC_UNITS)
     # The ground: the polygons of the main route, and a second route (a flag of the polygon) only where the racing line
-    # goes over it. Highland has such a lane beside its long straight. A pit lane and the other route of a fork stay out.
+    # goes over it. Highland has such a lane beside its long straight. A pit lane joins only near the line (`_near_lanes`),
+    # and the other route of a fork only as a split (`split_sections`).
     all_tris, _, all_sections = triangles(every)
     all_index = _TriIndex(all_tris)
     used = {int(all_sections[i]) for x, z in fine for i, _ in all_index.at(float(x), float(z))}
-    # The other branch of a split (SPLIT_SECTIONS) is a part of the ground, with its road as road: it is a fork.
-    split = {k for first, last in SPLIT_SECTIONS.get(name, ()) for k in range(first, last + 1)}
+    # The other branch of a split (`split_sections`) is a part of the ground, with its road as road: it is a fork.
+    splits = split_sections(data, name)
+    split = {k for first, last in splits for k in range(first, last + 1)}
     polygons = [p for p in every if not p.flags & 6 or p.section in used or p.section in split]
     lane = _near_lanes([p for p in every if p.flags & 6 and p.section not in used and p.section not in split], fine)
     # The road of such a lane is a verge (it slows the car, as grass does), not road: as road it joined the road band of
@@ -570,7 +593,7 @@ def course_source(data: bytes, name: str):
     ground, tarmac, sections = triangles(polygons, lane_road)
     # The road of a fork: the road of the branch that the line does not take, nearer to the line of the fork than to the
     # racing line (the road where the two branches meet stays the road of the course).
-    split_branches = _split_branches(name, centres, owner, used, line, _TriIndex(ground))
+    split_branches = _split_branches(name, splits, centres, owner, used, line, _TriIndex(ground))
     forks = [fork for fork, _ in split_branches]
     fork_ground = np.zeros(len(ground), dtype=bool)
     middle = ground[:, :, [0, 2]].mean(1)
