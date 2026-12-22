@@ -379,7 +379,11 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     T.write_tile_table(out, tile_table)
     cps = gate_checkpoints(conv.gates, len(cl))
     picture = course_picture(None, lap, None, None, faces=PC.picture_faces(course, frame), sea=PC.is_water)
-    ents = T.spawn_list_for(rs, host, cl, cps, conv.height, gantries=False, start_gantry=True, grid_boards=False,
+    # vr-complete (GitHub issue 8, report 3): a PS2 course draws its own gates, so the host's C.P. gantries stay out. A 32X
+    # course (`arcade_frame`) has no gate in its ground models (the 32X game draws its C.P. banners apart), so it gets the
+    # host's gantries at its two checkpoints, the two split lines of the 32X game.
+    deluxe = hasattr(course, "arcade_frame")
+    ents = T.spawn_list_for(rs, host, cl, cps, conv.height, gantries=deluxe, start_gantry=True, grid_boards=False,
                             start_gantry_list=gantry_list)
     T.write_program_blob(out, spawn_list, T.encode_spawn_list(ents, spawn_list))
     if plan.frame_records is None or not plan.tiers:
