@@ -219,7 +219,10 @@ const video_traits VIDEO{ .smooth_frames = true,
 	// rotating GAME OVER lettering (upstream).
 	.foreground_objects = { 0x1031c7, 0x103194, 0x100ede },
 	.right_edge_objects = { 0x1031c7 },
-	.edge_views = { { -232, 134, -1 }, { 149, 12, 1 } },   // position pointer; circuit map and its cars
+	// position pointer; circuit map and its cars; the same map 88 units to the right, where the course kit puts it on a lap
+	// with the interior on the left (extended/vrtools/arcade/tencourse.py, MAP_TX_SHIFTED; GitHub issue 8: the map of
+	// Highland Reverse moved and went away in a replay, and its cross left it in a wide picture)
+	.edge_views = { { -232, 134, -1 }, { 149, 12, 1 }, { 237, 12, 1 } },
 	.edge_viewports = { { 405, 59, 1 } },   // Live Monitor's commentator window
 	// position gauge, beside the large GO! tiles; the 8 x 8 font of the standings, the battle line and the RELODY notes
 	// (reports 7, 7.1 and 3 of docs/ROADMAP.md), so that the EXTEND TIME banner does not pull the standings into the middle,
