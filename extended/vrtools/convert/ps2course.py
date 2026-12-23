@@ -1055,7 +1055,7 @@ def orient(quads: list[WorldQuad], road, keep_one_sided: bool = False) -> tuple[
             flip = n[0] * (cx - pts[k, 0]) + n[2] * (cz - pts[k, 1]) < 0
         if flip:
             a, b, c, d = q.p
-            q = WorldQuad((a, d, c, b), q.rgb, q.one_sided, q.palette)
+            q = replace(q, p=(a, d, c, b))
             turned += 1
         out.append(q)
     return out, turned
@@ -1136,7 +1136,7 @@ def lift_water(quads: list[WorldQuad], road_floor: float) -> tuple[list[WorldQua
     target = road_floor - WATER_BELOW_ROAD
     if level >= target:
         return quads, level
-    return [WorldQuad(tuple((p[0], target, p[2]) for p in q.p), q.rgb, q.one_sided, q.palette) if is_water(q) else q
+    return [replace(q, p=tuple((p[0], target, p[2]) for p in q.p)) if is_water(q) else q
             for q in quads], level
 
 
@@ -1203,7 +1203,7 @@ def place_banners(banners: list[list[WorldQuad]], pts, heights, gates: list[int]
         def move(p):
             dx, dz = p[0] - c[src][0], p[2] - c[src][1]
             return (c[dst][0] + ca * dx - sa * dz, p[1] - h[src] + h[dst], c[dst][1] + sa * dx + ca * dz)
-        out.append([WorldQuad(tuple(move(p) for p in q.p), q.rgb, q.one_sided, q.palette) for q in faces])
+        out.append([replace(q, p=tuple(move(p) for p in q.p)) for q in faces])
         moves.append((src, dst))
     return out, moves
 
@@ -1253,7 +1253,12 @@ def scenery(course: Ps2Course, frame: Frame, keep_near, thin: float = THIN, road
     # drawn and the land was drawn from below). So the corners go the other way here.
     sided = getattr(course, "one_sided_scenery", False)
     if sided:
-        quads = [WorldQuad((q.p[0], q.p[3], q.p[2], q.p[1]), q.rgb, True, q.palette) for q in quads]
+        quads = [replace(q, p=(q.p[0], q.p[3], q.p[2], q.p[1]), one_sided=True) for q in quads]
+    # vr-complete (GitHub issue 8, report 5): a 32X course (`flat_scenery`) is drawn in its palette colours, as the 32X draws
+    # it: the arcade's light made its buildings half as bright. And it keeps its small faces: the thinning measures from the
+    # racing line only, and it dropped the hatched line of Sand Park beside the pit lane and pieces of its far roads.
+    if getattr(course, "flat_scenery", False):
+        quads, thin = [replace(q, unlit=True) for q in quads], 0.0
     if not quads:
         raise ConvertError(f"{course.name}: no scenery meshes")
     kept, dropped = thin_roadside(quads, thin, keep_near, far_cut, upright_keep)
@@ -1344,7 +1349,7 @@ def merge_coplanar(quads: list[WorldQuad], upright_only: bool = True, windows: b
                 p = np.array(q.p, float)
                 area[q.rgb] = area.get(q.rgb, 0.0) + 0.5 * float(np.linalg.norm(np.cross(p[2] - p[0], p[3] - p[1])))
             main = max(area, key=area.get)
-            faces = [WorldQuad(q.p, main, q.one_sided, q.palette) for q in faces]
+            faces = [replace(q, rgb=main) for q in faces]
         polys = [[_clean_poly(list(q.p)), q.rgb] for q in faces]
         alive = [len(p[0]) >= 3 for p in polys]
         changed = True

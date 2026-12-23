@@ -31,6 +31,8 @@ class WorldQuad:
                                  # and its mirrored copy: gates.lettered_quads); every other face is drawn from both sides
     palette: int | None = None   # Phase 29: an arcade prop's own palette index (props.baked), written as it is; None: the palette
                                  # entry nearest `rgb`
+    unlit: bool = False          # vr-complete (GitHub issue 8, report 5): drawn flat in its palette colour, not lit by the light
+                                 # (colour word mode 2, UNLIT): a face of a 32X course, which the 32X draws in its palette colour
 
 
 _PLACEMENT = [1.0, 0.0, 0.0, 0.0]        # cos, sin, tx, tz of the course placement in arcade space (identity by default)
@@ -418,6 +420,11 @@ def _normal(p: tuple[Point, ...]) -> Point:
 _NEAREST: dict = {}        # palette entries -> {colour: nearest index} (assign_colours)
 
 
+UNLIT = 0x800                       # colour word bits 10-11 = 2: a flat face, which the program draws unlit in its palette colour
+                                    # as it is (model1_video.cpp). The arcade's own faces do not use mode 2. Mode 3 is no use here:
+                                    # its full intensity shows two times the palette value, and the palette has few dark colours
+
+
 def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tuple[list[Quad], dict[int, int]]:
     """Sort quads by nearest palette index; one colour-table entry per colour change from tex_start.
 
@@ -425,7 +432,8 @@ def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tupl
     stage 2) becomes a one-sided Quad with its corners reversed under the lighting normal it had: the arcade draws a culled
     record from the side its corners' right-hand normal faces (the originals' culled ground faces up that way: 9 177 of
     9 793 horizontal records on Big Forest), the opposite of the Saturn's winding (the converted road's points down). A quad with a
-    `palette` index (Phase 29: an arcade prop's face) takes that entry instead of the nearest colour."""
+    `palette` index (Phase 29: an arcade prop's face) takes that entry instead of the nearest colour. An `unlit` quad gets a
+    word of its own with UNLIT."""
     # vr-complete (docs/ROADMAP.md, M4): `nearest` scans the whole palette, and a course's faces share a few hundred colours
     # (it was half of a PS2 course's conversion time): each colour's answer is kept, per palette. The answers are the same.
     memo = _NEAREST.setdefault(tuple(pal.entries), {})
@@ -436,7 +444,7 @@ def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tupl
         if index is None:
             index = memo[colour] = nearest(pal, colour)
         return index
-    keyed = sorted(((near(qd.rgb) if qd.palette is None else PALETTE_BASE + qd.palette, i, qd) for i, qd in enumerate(quads)),
+    keyed = sorted((((near(qd.rgb) if qd.palette is None else PALETTE_BASE + qd.palette, qd.unlit), i, qd) for i, qd in enumerate(quads)),
                    key=lambda k: (k[0], k[1]))
     out: list[Quad] = []
     words: dict[int, int] = {}
@@ -445,7 +453,7 @@ def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tupl
     for idx, _, qd in keyed:
         if idx != last:
             tex += 1
-            words[tex] = idx & 0x3FF
+            words[tex] = (idx[0] & 0x3FF) | (UNLIT if idx[1] else 0)
             last = idx
         if qd.one_sided:
             a, b, c, d = qd.p

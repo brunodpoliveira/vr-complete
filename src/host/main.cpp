@@ -938,7 +938,7 @@ inline constexpr const char *UNIFIED = "unified";
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
-inline constexpr int UNIFIED_VERSION = 35;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
+inline constexpr int UNIFIED_VERSION = 36;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
                                             // 8: the lanes of the 32X courses join the ground as verges, report D6. 9: the sign
                                             // of Bay Bridge's pit, report 26. 10: the line and the brackets of that pit. 11: the
                                             // faces of the cars draw from one side and sort at their nearest corner, report 4.
@@ -975,6 +975,8 @@ inline constexpr int UNIFIED_VERSION = 35;  // (6: the start jingle by the level
                                             // and the fork quads along their forks (GitHub issue 8, report 4).
                                             // 35: the Sand Park pit lane as a fork, and the START gantries of the
                                             // 32X courses at the middle of the road (GitHub issue 8, report 5)
+                                            // 36: the faces of the 32X courses unlit and not thinned, and their
+                                            // road lines cut on their road faces (GitHub issue 8, report 5)
 // The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack).
 // 3: Bay Bridge's pit stop, and the pit lane of a track (report 12). 4: the sign of Bay Bridge's pit (report 26). 5: the
 // line and the brackets of that pit. 6: the fork of a track, and the lap credits of its road (report 24). 7: the faces of
@@ -1011,9 +1013,10 @@ inline constexpr const char *CUSTOM = "custom";
 // from one side (GitHub issue 8). 14: the C.P. gantries of the arcade on Highland and Sand Park, and the shortcut of Sand
 // Park as a fork (GitHub issue 8, report 3). 15: the C.P. gantries square to the road and as wide as it, and the
 // quads at the ends of a fork along the fork (GitHub issue 8, report 4). 16: the Sand Park pit lane as a fork, and
-// the START gantries at the middle of the road, square to it (GitHub issue 8, report 5).
+// the START gantries at the middle of the road, square to it (GitHub issue 8, report 5). 17: the faces unlit and not
+// thinned, and the road lines cut on their road faces (GitHub issue 8, report 5, the drawing faults).
 inline constexpr const char *ARCADE32X = "arcade32x";
-inline constexpr int ARCADE32X_VERSION = 16;
+inline constexpr int ARCADE32X_VERSION = 17;
 // The Saturn pack (his word of 2026-12-04: "Give the program's Saturn pack the extra ROM room; i've no intention of it being
 // a valid MAME rom"): the program builds it with the ROM room past the board's sizes (`--pack saturn-room`), so it has 40
 // cars, the time trial, the course vote and the cars of the Saturn disc. MAME does not run it. Its version file: 1, the

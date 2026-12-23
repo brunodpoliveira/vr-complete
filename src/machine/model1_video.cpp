@@ -2451,8 +2451,12 @@ void model1::push_object(uint32_t tex_adr, uint32_t poly_adr, uint32_t size, flo
 			if (unset_pen && m_tgp_ram[tex_adr - 0x40000] == 0xffff)
 				tex_data = surface_of(uint16_t(0xfc00 | unset_pen)).material;
 			// Unlit materials use full intensity; an interpolated face only needs its two endpoint shades.
-			int lumval = 255, lum_from = -1, lum_to = -1;
-			if (!(tex_data & 0x400)) {
+			// vr-complete (GitHub issue 8, report 5): mode 2 (bit 11 alone), which the arcade's own faces do not use, is a
+			// flat face. It is unlit at the intensity that shows its palette entry as it is, (c (l + 1) + 2) >> 2 = 8 c at
+			// l = 31: the faces of a 32X course, which the 32X draws in their palette colours.
+			const bool flat = ((tex_data >> 10) & 3) == 2;
+			int lumval = flat ? 127 : 255, lum_from = -1, lum_to = -1;
+			if (!(tex_data & 0x400) && !flat) {
 				if (early_face_rejection && !colours && !open && !effect.colour) {
 					clip_out = fclip_classify(clip_level, cquad);
 					if (clip_out == 15) goto next;
