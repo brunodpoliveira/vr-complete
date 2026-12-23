@@ -1023,11 +1023,12 @@ Tests of the merge:
 
 `replay_cockpit_parts` in `vr_gameplay_test` failed before the merge too (base 87c0f09). Night replays (9ec4d1a) let the shadow through `replay_camera_model`, because `callbacks.object` hides it. The test now expects that.
 
-### 2026-12-23: model1-recomps a046a75
+### 2026-12-23: model1-recomps b8fb772
 
-The project owner: "Merge them first" (before the next release).
+The project owner: "Merge them first" (before the next release), then "merge b8fb772 too".
 
-- `svera/model1-recomps` 9576c85..a046a75, 4 commits. They are the judder fix with the measured refresh rate, separate Normal and Grand Prix rankings (#114), the Windows packages built on Ubuntu, and the game's own bitmap font in the menus (#116). Extended has no new commit.
+- `svera/model1-recomps` 9576c85..b8fb772, 5 commits in two merges. The first four are the judder fix with the measured refresh rate, separate Normal and Grand Prix rankings (#114), the Windows packages built on Ubuntu, and the game's own bitmap font in the menus (#116). Extended has no new commit.
+- The fifth commit (#117) had no conflict. It keeps the picture rate at the chosen limit on a faster screen. The desktop now skips the arcade pictures that the screen does not show, which only Android did before. The FPS counter stands beside the HUD of the game. Our counter is farther left (0.44 of the picture height), because it covered the list of the cars around the player.
 - Conflicts in 4 files:
   - `release.yml`: the upstream Ubuntu runner, with our archive name.
   - `README.md` keeps our text.
@@ -1044,7 +1045,8 @@ Tests of the merge:
 | `vr_gameplay_test`, `model1_video_test` (also `--barrier-distance` and `--expert-billboard`), `vr_profile_test`, `vr_championship_test` | Pass |
 | `vr_local_host_test` without and with the ROM, `--solo-race-type`, `--rival-wheels`, `--rankings`, `--menu-title-font` | Pass |
 | `vr_local_host_test --pack-rankings` on a 32X set and on a unified set | Pass |
-| `host_graphics_test`, `host_window_size_test` | Pass |
+| `host_graphics_test`, `host_window_size_test`, `host_audio_test` | Pass |
+| `local_host_desktop_test.py --solo-arcade-cadence` and `--split-arcade-cadence` | Pass |
 | `vr_course_pack_test` and the strict lockstep test on a 32X set | Pass |
 | The program with a 32X set and `--split-screen`: a second player joins | Pass |
 
