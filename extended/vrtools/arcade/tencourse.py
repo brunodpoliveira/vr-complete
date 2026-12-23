@@ -929,7 +929,8 @@ START_GATE_NEAR = road_points(8)            # Phase 22o: a course whose Saturn S
 
 
 def spawn_list_for(rs: RomSet, host: int, line: list[tuple[float, float]], checkpoints: tuple[int, ...], height,
-                   gantries: bool = True, start_gantry: bool = True, grid_boards: bool = True, start_gantry_list: int | None = None) -> list:
+                   gantries: bool = True, start_gantry: bool = True, grid_boards: bool = True, start_gantry_list: int | None = None,
+                   road=None) -> list:
     """The host course's race furniture (minimap, start and checkpoint gantries, grid boards) re-placed on `line`. With
     `start_gantry_list` (Phase 26 stage 2, Task 11) the start gantry draws that object list (`gantry.install_start_gantry`)
     instead of the arcade's: the same handler, position and yaw."""
@@ -937,7 +938,8 @@ def spawn_list_for(rs: RomSet, host: int, line: list[tuple[float, float]], check
     from vrtools.arcade.spawn import START_GANTRY
     host_line = road_centreline(road_lines(rs, course_entry_at(rs, COURSE_BANK[host]))[:1])
     ents = replace_entities(decode_spawn_list(rs, ORIGINALS[host].spawn_table), host_line, checkpoints_at(rs, ORIGINALS[host].template),
-                            line, checkpoints, height, gantries=gantries, start_gantry=start_gantry, grid_boards=grid_boards)
+                            line, checkpoints, height, gantries=gantries, start_gantry=start_gantry, grid_boards=grid_boards,
+                            road=road)
     if start_gantry_list is not None:
         ents = [replace(e, objlist=start_gantry_list) if e.handler == START_GANTRY else e for e in ents]
     if len(ents) > MAX_ENTITIES:

@@ -20,6 +20,10 @@ RECORD = 24
 MINIMAP = 0xFFCB59
 START_GANTRY = 0xFFB07F
 CHECKPOINT_GANTRIES = (0xFFB08A, 0xFFB095, 0xFFB0A0, 0xFFB0AB)
+# vr-complete (GitHub issue 8, report 4): the inner faces of the two posts of each checkpoint gantry object list, from its middle
+# (`gantry.CHECKPOINT_OBJECTS`, measured on frame 0 of the boot ROM's lists): 0xfdc133 is 20 units wide, 0xfdc1b3 47
+CHECKPOINT_POSTS = {0xFDC133: 9.75, 0xFDC233: 14.72, 0xFDC0B3: 16.25, 0xFDC1B3: 23.25}
+GATE_CLEAR = 1.0                  # a fitted gantry's posts stand this far outside the road, or farther
 GRID_BOARDS = 0xFFC17E
 KEEP_HANDLERS = {MINIMAP, START_GANTRY, *CHECKPOINT_GANTRIES, GRID_BOARDS}
 ARROW_BOARD = 0xFFAA67            # Phase 33: the one-sided arrow boards before a bend (Big Forest 4, Bay Bridge 10; recon §5.1)
@@ -108,14 +112,17 @@ def _signed(k: int, n: int) -> int:
 
 def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], host_checkpoints: tuple[int, ...],
                      line: list[tuple[float, float]], checkpoints: tuple[int, ...], height, gantries: bool = True,
-                     start_gantry: bool = True, grid_boards: bool = True) -> list[Entity]:
+                     start_gantry: bool = True, grid_boards: bool = True, road=None) -> list[Entity]:
     """The minimap as is; the start gantry and grid boards at the same road-relative spot (signed road point from the
     start line, lateral, yaw relative to the road) on `line`; each checkpoint gantry at the converted checkpoint
     with the same index as the host checkpoint it stood at (none with `gantries` False: Phase 22e, the Saturn's own
     gates mark the checkpoints; no start gantry with `start_gantry` False: Phase 22o, a course that starts at the
     Saturn's own START gate has that gate drawn there; no grid boards with `grid_boards` False: Phase 22q, that entity
     draws the row of country flags along the start straight, which the Saturn's courses do not have). Everything else is
-    dropped."""
+    dropped. vr-complete (GitHub issue 8, report 4): with `road` (a function of a road point k that gives the tarmac's
+    (left, right) across `line` at k), each checkpoint gantry stands at the middle of the road, square to it, and draws the
+    narrowest object list of CHECKPOINT_POSTS whose posts stand outside the road (`fit_gantry`). Before, a 32X course got the
+    host's offset and angle (17 degrees on Highland) and the host's width (posts 10 units inside the road)."""
     out = []
     gantries_wanted, gantries = gantries, []
     for e in host:
@@ -140,6 +147,18 @@ def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], h
                          f"and {len(checkpoints) - 1} converted ones")
     gantries.sort(key=lambda g: g[0][0])
     for ((k, lat, dyaw), e), cp in zip(gantries, checkpoints[1:]):
+        if road is not None:
+            lat, objlist = fit_gantry(*road(cp))
+            e, dyaw = replace(e, objlist=objlist), 0
         x, y, z, yaw = absolute(cp, lat, dyaw, line, height)
         out.append(replace(e, x=x, y=y, z=z, yaw=yaw))
     return out
+
+
+def fit_gantry(left: float, right: float) -> tuple[float, int]:
+    """(lateral, object list) of a checkpoint gantry over the tarmac from `left` to `right` (lateral offsets, left < right):
+    the middle of the road, and the narrowest list of CHECKPOINT_POSTS whose posts stand GATE_CLEAR outside it (the widest
+    when none does)."""
+    half = (right - left) / 2
+    fits = [o for o, post in sorted(CHECKPOINT_POSTS.items(), key=lambda kv: kv[1]) if post >= half + GATE_CLEAR]
+    return (left + right) / 2, fits[0] if fits else max(CHECKPOINT_POSTS, key=CHECKPOINT_POSTS.get)
