@@ -122,7 +122,10 @@ def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], h
     dropped. vr-complete (GitHub issue 8, report 4): with `road` (a function of a road point k that gives the tarmac's
     (left, right) across `line` at k), each checkpoint gantry stands at the middle of the road, square to it, and draws the
     narrowest object list of CHECKPOINT_POSTS whose posts stand outside the road (`fit_gantry`). Before, a 32X course got the
-    host's offset and angle (17 degrees on Highland) and the host's width (posts 10 units inside the road)."""
+    host's offset and angle (17 degrees on Highland) and the host's width (posts 10 units inside the road). GitHub issue 8,
+    report 5: the start gantry too stands at the middle of the road at the start line, square to it, with its one object list
+    (33.5 units wide: on Sand Park the road is 39.5 units wide there, and the posts stand 3 units inside it). Before, its
+    right post stood 10.5 units inside the road and it stood 4.7 degrees off square."""
     out = []
     gantries_wanted, gantries = gantries, []
     for e in host:
@@ -134,6 +137,8 @@ def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], h
             continue
         elif e.handler in (START_GANTRY, GRID_BOARDS):
             k, lat, along, dyaw = _relative(e, host_line)
+            if e.handler == START_GANTRY and road is not None:     # (GitHub issue 8, report 5: at the middle, square)
+                (lat, _), dyaw = fit_gantry(*road(_signed(k, len(host_line)) % len(line))), 0
             x, y, z, yaw = absolute(_signed(k, len(host_line)), lat, dyaw, line, height, along)
             out.append(replace(e, x=x, y=y, z=z, yaw=yaw))
         elif e.handler in CHECKPOINT_GANTRIES:

@@ -97,3 +97,19 @@ def test_a_fitted_checkpoint_gantry_stands_over_the_whole_road():
     for left, right in ((-5.0, 5.0), (-14.0, 14.0), (-20.0, 10.0)):
         lat, objlist = fit_gantry(left, right)
         assert CHECKPOINT_POSTS[objlist] >= (right - left) / 2 + GATE_CLEAR
+
+
+def test_with_a_road_the_start_gantry_stands_at_the_middle_square_to_it(romset_zip):
+    """GitHub issue 8, report 5: on a 32X course (`road` given) the start gantry stands at the middle of the tarmac at the start
+    line, square to the road. Before, it took the host's offset and angle: on Sand Park its right post stood 10.5 units
+    inside the road, 4.7 degrees off square."""
+    from vrtools.arcade.spawn import _relative
+    rs = RomSet.from_zip(romset_zip)
+    line = road_centreline(road_lines(rs, course_entry_at(rs, 1))[:1])         # Bay Bridge: the host of Sand Park
+    ents = decode_spawn_list(rs, ORIGINALS[1].spawn_table)
+    out = replace_entities(ents, line, checkpoints(rs, 1), line, (0, 50, 120, 200), lambda x, z: 7.0, gantries=False,
+                           road=lambda k: (-8.25, 31.25))
+    start = next(e for e in out if e.handler == START_GANTRY)
+    k, lateral, _, dyaw = _relative(start, line)
+    assert abs(lateral - 11.5) < 0.5
+    assert min(dyaw, 0x10000 - dyaw) < 0x40                                  # (square: under 0.4 degrees)
