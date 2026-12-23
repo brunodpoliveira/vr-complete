@@ -457,6 +457,15 @@ def _quad(corners, d) -> Quad16:
     return Quad16(tuple(tuple(float(v) for v in p) for p in c), centre, direction_attr(d[0], d[1]))
 
 
+def _across(w: Quad16) -> bool:
+    """The longest edge of the quad `w` (a wall strip) is more than 45 degrees off the direction of its band (its attr)."""
+    phi = -(w.attr & 0xFFFF) * 2 * math.pi / 65536             # (collision.direction_attr: -atan2(dx, dz))
+    dx, dz = math.sin(phi), math.cos(phi)
+    c = [(p[0], p[2]) for p in w.corners]
+    ex, ez = max(((c[(k + 1) % 4][0] - c[k][0], c[(k + 1) % 4][1] - c[k][1]) for k in range(4)), key=lambda e: math.hypot(*e))
+    return abs(ex * dz - ez * dx) > math.hypot(ex, ez) * math.sqrt(0.5)
+
+
 def _apart(a: Quad16, b: Quad16, margin: float) -> bool:
     """The XZ footprints of two convex quads do not overlap by more than `margin` (separating-axis test)."""
     pa, pb = [(c[0], c[2]) for c in a.corners], [(c[0], c[2]) for c in b.corners]
@@ -556,6 +565,10 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
     if pair is not None:                      # the pit entry quad twice in a row: the game's PIT WORK check reads the entry quad
         extra.insert(pair + 1, extra[pair])   # OR THE NEXT in the list (collision.pit_entry_quad's pair, Phase 22j)
     if fork is not None:
+        # (GitHub issue 8, report 5: a wall strip of the lap across the road, with its middle on the road of a fork, stands
+        # across the mouth of that fork. On Sand Park one ran from the edge of the start straight to the island of the pit lane.)
+        from vrtools.convert.collision import _point_in_xz
+        walls = [w for w in walls if not (_across(w) and any(_point_in_xz(t.corners, w.centre[0], w.centre[2]) for t in fork.tarmac))]
         tarmac, verges, walls = tarmac + fork.tarmac, verges + fork.verges, walls + fork.walls
     tarmac = tarmac + extra                   # after the lap's own tarmac (the segment array credits them to the nearest points)
     quads = tarmac + verges + walls
@@ -830,14 +843,26 @@ def open_to_road(secs: list[Section], near: list | None = None) -> None:
     end at the cap (MAX_GROUND) keeps its wall, as on each course.
     `near` (a 32X course, his report of 2026-12-08): only the sections within FORK_OPEN_NEAR of a point of one of these lines
     (x, z), the lines of the forks. Elsewhere a ground end can be the end of the scan (SCAN_REACH from the racing line, not
-    from the band's middle): at Highland's top U-turn the wall went away there, and a car could leave the collision."""
+    from the band's middle): at Highland's top U-turn the wall went away there, and a car could leave the collision.
+    GitHub issue 8, report 5: there, a ground end at the end of the scan (SCAN_REACH) keeps its wall. The pit lane of Sand
+    Park starts beside the start line, and the start straight with the mouth of the lane is more than 45 units wide: the
+    right side of the road had no wall over 40 units. A side is also near when the end of its ground is within
+    FORK_OPEN_NEAR of such a point (the lane runs 43 units from the racing line)."""
+    pts = None
     if near is not None:
         pts = np.concatenate([np.asarray(f, float) for f in near]) if len(near) else np.zeros((0, 2))
-        secs = [sec for sec in secs if len(pts) and float(np.min(np.hypot(pts[:, 0] - sec.centre[0], pts[:, 1] - sec.centre[1]))) <= FORK_OPEN_NEAR]
+
+    def is_near(x: float, z: float) -> bool:
+        return pts is None or (len(pts) > 0 and float(np.min(np.hypot(pts[:, 0] - x, pts[:, 1] - z))) <= FORK_OPEN_NEAR)
+
+    def opens(ground: float) -> bool:               # (`near` given: not at the end of the scan, and near a fork's line)
+        return pts is None or (abs(ground) < SCAN_REACH - 0.5 and (is_near(sec.centre[0], sec.centre[1]) or is_near(*sec.at(ground)[::2])))
     for sec in secs:
-        if sec.wall_left is not None and sec.wall_left > -sec.ground_left + 1.0 and -sec.ground_left < -sec.left + MAX_GROUND - 0.5:
+        if sec.wall_left is not None and sec.wall_left > -sec.ground_left + 1.0 and -sec.ground_left < -sec.left + MAX_GROUND - 0.5 \
+                and opens(sec.ground_left):
             sec.wall_left = None
-        if sec.wall_right is not None and sec.wall_right > sec.ground_right + 1.0 and sec.ground_right < sec.right + MAX_GROUND - 0.5:
+        if sec.wall_right is not None and sec.wall_right > sec.ground_right + 1.0 and sec.ground_right < sec.right + MAX_GROUND - 0.5 \
+                and opens(sec.ground_right):
             sec.wall_right = None
 
 
@@ -923,10 +948,14 @@ def _fork_bands(kept: list) -> list:
         at = (p[0] - sec.centre[0]) * r[0] + (p[1] - sec.centre[1]) * r[1]
         left, right = max(sec.left, at - half), min(sec.right, at + half)
         h_left, h_right = sec.at(left)[1], sec.at(right)[1]
+        # (report 5: a side that the clip does not cut keeps its kerb, its ground and its wall. At the mouth of the Sand Park
+        # pit lane the outer side of the first bands had no wall, and the floor of the fork ended there with no wall.)
+        cut_left, cut_right = left > sec.left + 1e-6, right < sec.right - 1e-6
         out.append((s, replace(sec, left=left, right=right, h_left=h_left, h_right=h_right,
-                               kerb_left=left, kerb_right=right,
-                               ground_left=left, ground_right=right, wall_left=None, wall_right=None, divider=None,
-                               divider_end=None), p))
+                               kerb_left=left if cut_left else sec.kerb_left, kerb_right=right if cut_right else sec.kerb_right,
+                               ground_left=left if cut_left else sec.ground_left, ground_right=right if cut_right else sec.ground_right,
+                               wall_left=None if cut_left else sec.wall_left, wall_right=None if cut_right else sec.wall_right,
+                               divider=None, divider_end=None), p))
     return out
 
 

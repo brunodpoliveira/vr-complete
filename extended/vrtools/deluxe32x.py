@@ -448,23 +448,35 @@ SPLIT_SECTIONS = {"HIGHLAND": ((211, 216), (217, 225))}
 # main section 172 of the Japan ROM. It is 884 units long, and the main route there is 1,018 (the line takes the main
 # sections). Before, it was not ground, and a wall stood where it leaves the road. The two ROMs number its sections in
 # different ways (Japan: 198 to 235 beside 135 to 172, USA: 191 to 225 beside 131 to 165). In both, the shortcut is the
-# flagged sections whose main sections are the second split line and after it. The pit lane of Sand Park is beside the
-# start (main sections 3 to 6): it is not a split, and it joins the ground as a lane (`_near_lanes`).
+# flagged sections whose main sections are the second split line and after it.
 SHORTCUTS = frozenset({"SAND PARK"})
+# The pit lane of Sand Park (GitHub issue 8, report 5): a road beside the main sections 3 to 6, after the start line, with an
+# island under the building between it and the main road (Japan: sections 236 to 239, USA: 226 to 229). The 32X has no pit
+# stop on it, but a car can drive on it. As a lane (`_near_lanes`) it was ground, but the scans of the builder stop at the
+# island: no collision quad covered it, and a wall stood across each of its ends. Now it is a fork. In both ROMs it is the
+# flagged sections whose main sections come before the second split line.
+PIT_LANE_FORKS = frozenset({"SAND PARK"})
 
 
 def split_sections(data: bytes, name: str) -> tuple:
     """The splits of the course `name`: (first, last) for each one, the flagged sections of its other branch
-    (SPLIT_SECTIONS, and the shortcut of a course of SHORTCUTS)."""
+    (SPLIT_SECTIONS, the pit lane of a course of PIT_LANE_FORKS, and the shortcut of a course of SHORTCUTS)."""
     out = SPLIT_SECTIONS.get(name, ())
-    if name in SHORTCUTS:
+    if name in SHORTCUTS or name in PIT_LANE_FORKS:
         _, owner = course_sections(data, name)
         second = min(p.section for p in road_polygons(data, name) if p.timing == TIMING_SPLIT_TWO and owner[p.section] == p.section)
-        branch = [k for k in range(len(owner)) if owner[k] != k and owner[k] >= second]
-        if not branch or branch != list(range(branch[0], branch[-1] + 1)):
-            raise DeluxeError(f"{name}: the sections of the shortcut ({branch}) are not one run")
-        out += ((branch[0], branch[-1]),)
+        runs = (("pit lane", PIT_LANE_FORKS, lambda m: m < second), ("shortcut", SHORTCUTS, lambda m: m >= second))
+        for what, courses, wanted in runs:            # (in the order of the lap: the pit lane, then the shortcut)
+            if name not in courses:
+                continue
+            branch = [k for k in range(len(owner)) if owner[k] != k and wanted(owner[k])]
+            if not branch or branch != list(range(branch[0], branch[-1] + 1)):
+                raise DeluxeError(f"{name}: the sections of the {what} ({branch}) are not one run")
+            out += ((branch[0], branch[-1]),)
     return out
+
+
+FORK_END_TRIES = 3          # (`_split_branches`: the ends of a fork line go out by up to 2 more main sections)
 
 
 def _split_branches(name: str, splits: tuple, centres: list, owner: list, used: set, line, index) -> list:
@@ -482,13 +494,20 @@ def _split_branches(name: str, splits: tuple, centres: list, owner: list, used: 
         if any(owner[k] == k for k in flagged) or mains != list(range(min(mains), max(mains) + 1)):
             raise DeluxeError(f"{name}: the sections {first} to {last} are not one branch beside the main route")
         branch = flagged if len(used & set(flagged)) < len(used & set(mains)) else mains
-        ends = [np.array(centres[m]) / LOGIC_UNITS for m in (min(mains) - 1, max(mains) + 1)]
-        ends = [line[int(np.argmin(np.hypot(line[:, 0] - e[0], line[:, 1] - e[1])))] for e in ends]
-        pts = [ends[0]] + [np.array(centres[k]) / LOGIC_UNITS for k in branch] + [ends[1]]
-        try:
-            fork = custom.fork_line(np.array(pts), index, line, f"{name}, the split of sections {first} to {last}")
-        except custom.CustomError as e:
-            raise DeluxeError(str(e)) from None
+        # The ends: the line at the main section before the branch and at the one after it. GitHub issue 8, report 5: from
+        # there, the line of the Sand Park pit lane cut the tips of the island beside it (points off the ground). Then the
+        # ends go one main section farther out, up to FORK_END_TRIES times, and the line comes in at a smaller angle.
+        for more in range(FORK_END_TRIES):
+            ends = [np.array(centres[m]) / LOGIC_UNITS for m in (min(mains) - 1 - more, max(mains) + 1 + more)]
+            ends = [line[int(np.argmin(np.hypot(line[:, 0] - e[0], line[:, 1] - e[1])))] for e in ends]
+            pts = [ends[0]] + [np.array(centres[k]) / LOGIC_UNITS for k in branch] + [ends[1]]
+            try:
+                fork = custom.fork_line(np.array(pts), index, line, f"{name}, the split of sections {first} to {last}")
+                break
+            except custom.CustomError as e:
+                error = e
+        else:
+            raise DeluxeError(str(error)) from None
         out.append((fork, frozenset(branch)))
     return out
 
@@ -531,7 +550,7 @@ def course_source(data: bytes, name: str):
     main route with their heights and surface types, a wall stands at each edge of that ground, the line is the racing
     line of the game from the start and finish line, and the two checkpoints are the two split lines of the game. The
     pit lanes are a part of the ground only near the line (`_near_lanes`). The other branch of a split (`split_sections`: an
-    island of Highland, the shortcut of Sand Park) is a fork of the course, as a fork of a custom track. What the player
+    island of Highland, the pit lane and the shortcut of Sand Park) is a fork of the course, as a fork of a custom track. What the player
     sees is the ground models, as before."""
     import numpy as np
     from vrtools import coursekit
