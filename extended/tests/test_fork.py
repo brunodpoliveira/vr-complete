@@ -168,3 +168,32 @@ def test_each_real_circuit_has_a_pit_lane_on_the_side_of_its_real_lane(tmp_path)
         course = custom.course_source(tmp_path / key)
         assert set(course.paths) == {"NORMAL", "PIT01", "PIT00"}, key
         assert course.custom_report["pit_lane_points"] >= 40, key           # 3 metres a point: 120 metres or more
+
+
+def _fork_quads_off_their_line(conv) -> list:
+    """(quad, degrees) of each fork tarmac quad whose stored direction is more than 45 degrees off the line of its fork at its
+    nearest point (GitHub issue 8, report 4: at the mouth of a fork of Highland a quad lay across the road of the course and
+    pointed 148 degrees off it, and the game showed its wrong-way warning in the reverse race)."""
+    from vrtools.convert.collision import direction_attr
+    lines = [np.asarray([(p[0], p[1]) for p in line], dtype=float) for line in conv.fork.lines]
+    off = []
+    for i, q in enumerate(conv.fork.tarmac):
+        cx, cz = q.centre[0], q.centre[2]
+        line = min(lines, key=lambda l: float(np.min(np.hypot(l[:, 0] - cx, l[:, 1] - cz))))
+        k = int(np.argmin(np.hypot(line[:, 0] - cx, line[:, 1] - cz)))
+        a, b = line[max(k - 1, 0)], line[min(k + 1, len(line) - 1)]
+        diff = ((q.attr - direction_attr(b[0] - a[0], b[1] - a[1]) + 0x8000) & 0xFFFF) - 0x8000
+        if abs(diff) > 0x2000:
+            off.append((i, round(diff * 360 / 65536)))
+    return off
+
+
+def test_each_quad_of_a_fork_points_along_its_fork(tmp_path):
+    """GitHub issue 8, report 4: the quads of a fork take the direction of the fork's line, and no band of a fork is wider than
+    FORK_WIDE times the middle width of its fork (`ps2course._fork_bands`)."""
+    subprocess.run([sys.executable, str(SAMPLE), str(tmp_path / "fork"), "FORK LONG", "2.4", "--fork"], check=True, capture_output=True)
+    course = custom.course_source(tmp_path / "fork")
+    conv = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
+    assert _fork_quads_off_their_line(conv) == []
+    widths = [np.hypot(q.corners[0][0] - q.corners[1][0], q.corners[0][2] - q.corners[1][2]) for q in conv.fork.tarmac]
+    assert max(widths) <= PC.FORK_WIDE * float(np.median(widths)) + 2.0

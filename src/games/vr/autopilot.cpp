@@ -105,14 +105,18 @@ bool autopilot::drive(model1 &m, int racing, int &wheel, int &gas, int &brake)
 	const float x = read_float(m, car + 0x1e), z = read_float(m, car + 0x26);
 	// the nearest point: near the last one, or anywhere at the start. After the car goes to the points of `via`, a third of
 	// the line ahead: a fork can end far along the line (GitHub issue 8, report 3: the shortcut of Sand Park joins 106 points
-	// after its split, and the car steered back to the point where it left the line)
+	// after its split, and the car steered back to the point where it left the line). In that third, the first point within
+	// 20 units ends the search: a line that crosses itself has a second near point farther on (GitHub issue 8, report 4: on
+	// Highland, after its second fork, the car steered to the far pass of the bridge crossing and drove 190 units off)
 	int best = at;
 	float best_d = 1e30f;
-	const int search = at < 0 ? n : via_next >= 0 ? std::max(12, n / 3) : 12;
+	const bool wide = at >= 0 && via_next >= 0;
+	const int search = at < 0 ? n : wide ? std::max(12, n / 3) : 12;
 	for (int i = 0; i < search; i++) {
 		const int k = at < 0 ? i : ((at - 3 + i) % n + n) % n;
 		const float dx = line[size_t(k)].first - x, dz = line[size_t(k)].second - z, d = dx * dx + dz * dz;
 		if (d < best_d) { best_d = d; best = k; }
+		else if (wide && best_d < 400.0f) break;     // (past the first near point's minimum)
 	}
 	// The line's end to its start: a lap. The line's start to its end: the car is back over the start line (the game put it
 	// back, or it drove back), and the next crossing ahead is the same lap again, not a new one (report 32: on Monaco the

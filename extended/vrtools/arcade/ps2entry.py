@@ -30,6 +30,40 @@ PS2_MODULES = ("vrtools.arcade.ps2entry",)   # the code of a PS2 course's cached
 FAR_AREAS = (150, 200, 300, 450, 700, 1000, 1500, 2500)     # far silhouettes: the smallest face area whose copies fit the budget
 
 
+ACROSS_REACH, ACROSS_STEP = 45.0, 0.25          # `road_across`: the lateral probes, each side of the line (arcade units)
+
+
+def road_across(line: list[tuple[float, float]], quads) -> callable:
+    """vr-complete (GitHub issue 8, report 4): a function of a road point k that gives (left, right), the run of tarmac `quads`
+    across `line` at k that holds the line or is nearest to it, as lateral offsets (right of travel positive: `spawn.absolute`).
+    ConvertError when no quad is near point k."""
+    from vrtools.arcade.spawn import _frame
+    feet = [[(c[0], c[2]) for c in q.corners] for q in quads]
+
+    def inside(pts, x, z):
+        side = 0
+        for (ax, az), (bx, bz) in zip(pts, pts[1:] + pts[:1]):
+            c = (bx - ax) * (z - az) - (bz - az) * (x - ax)
+            side |= 1 if c > 0 else 2 if c < 0 else 0
+        return side != 3
+
+    def across(k: int) -> tuple[float, float]:
+        px, pz, dx, dz, _ = _frame(line, k % len(line))
+        offs = np.arange(-ACROSS_REACH, ACROSS_REACH + ACROSS_STEP / 2, ACROSS_STEP)
+        near = [f for f in feet if min(math.hypot(x - px, z - pz) for x, z in f) < 2 * ACROSS_REACH]
+        on = np.array([any(inside(f, px + o * dz, pz - o * dx) for f in near) for o in offs])
+        if not on.any():
+            raise ConvertError(f"no tarmac across the line at road point {k}")
+        idx = np.flatnonzero(on)
+        lo = hi = int(idx[np.argmin(np.abs(offs[idx]))])
+        while lo > 0 and on[lo - 1]:
+            lo -= 1
+        while hi < len(offs) - 1 and on[hi + 1]:
+            hi += 1
+        return float(offs[lo]), float(offs[hi])
+    return across
+
+
 def conversion(course, plan, frame) -> PC.Ps2Conversion:
     """The course converted at the plan's detail, its covered stretches (tunnel lamps and faces over the road) in `tunnels`."""
     conv = PC.convert(course, frame, pit=plan.pit, far_cut=plan.far_cut, upright_keep=plan.upright_keep,
@@ -383,8 +417,9 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     # course (`arcade_frame`) has no gate in its ground models (the 32X game draws its C.P. banners apart), so it gets the
     # host's gantries at its two checkpoints, the two split lines of the 32X game.
     deluxe = hasattr(course, "arcade_frame")
+    # (report 4: each gantry at the middle of the lap's tarmac, square to it, with a list as wide as the road)
     ents = T.spawn_list_for(rs, host, cl, cps, conv.height, gantries=deluxe, start_gantry=True, grid_boards=False,
-                            start_gantry_list=gantry_list)
+                            start_gantry_list=gantry_list, road=road_across(cl, tarmac[:first_fork]) if deluxe else None)
     T.write_program_blob(out, spawn_list, T.encode_spawn_list(ents, spawn_list))
     if plan.frame_records is None or not plan.tiers:
         raise PatchError(f"{plan.name}: a PS2 plan grades its cells (`tiers` and `frame_records`)")

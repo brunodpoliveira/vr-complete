@@ -44,6 +44,8 @@ FORK_KIND = 0x40                    # vr-complete (report 24): the road of a for
 FORK_SPACING = 6.0                  # the sections of a fork are this far apart along its line
 FORK_OPEN_NEAR = 30.0               # `open_to_road` on a 32X course: the sections this near a fork's line
 FORK_ON = 1.0                       # a section of a fork is kept when its band reaches this near the line of the fork or nearer
+FORK_WIDE = 1.5                     # vr-complete (GitHub issue 8, report 4): a band of a fork wider than this many times the
+                                    # middle width of its fork is clipped to that width about the line of the fork
 
 
 # ---- frame -------------------------------------------------------------------------------------------------------
@@ -873,7 +875,7 @@ def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, s
         span = (b - a) % n
         arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
         href = float(secs[int(np.argmin(((cs - line[0]) ** 2).sum(1)))].height)
-        kept = []                                       # (its arc along the fork, the section) of each section, None: not kept
+        kept = []                                       # (its arc along the fork, the section, its point) of each section, None: not kept
         for p, d, s in zip(line, tangents_open(line), arc):
             sec = scan(ground, walls, p, d, href)
             if sec is not None:
@@ -882,13 +884,16 @@ def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, s
                 at = (p[0] - sec.centre[0]) * r[0] + (p[1] - sec.centre[1]) * r[1]
                 if not sec.left - FORK_ON <= at <= sec.right + FORK_ON:
                     sec = None
-            kept.append((s, sec) if sec is not None else None)
+            kept.append((s, sec, p) if sec is not None else None)
+        kept = _fork_bands(kept)
         open_to_road([k[1] for k in kept if k is not None])
         for one, two in zip(kept, kept[1:]):
             if one is None or two is None:
                 continue
-            (s0, sa), (s1, sb) = one, two
-            d = (sb.centre[0] - sa.centre[0], sb.centre[1] - sa.centre[1])
+            (s0, sa, pa), (s1, sb, pb) = one, two
+            # (GitHub issue 8, report 4: the direction of the fork's line, not of the band centres. At the mouth of a fork the
+            # band centres moved along the road of the course, and a quad of Highland pointed 148 degrees off the road)
+            d = (pb[0] - pa[0], pb[1] - pa[1])
             out.tarmac.append(_quad([sb.at(sb.kerb_left, sb.h_left), sb.at(sb.kerb_right, sb.h_right), sa.at(sa.kerb_right, sa.h_right),
                                      sa.at(sa.kerb_left, sa.h_left)], d))
             out.verges += [v for v in _sides(sa, sb, d, out.walls) if v is not None]
@@ -896,6 +901,32 @@ def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, s
             out.credits.append((a + min(span, front)) % n)
             out.reverse_credits.append((n - (a + min(span, rear)) % n) % n)
         out.lines.append([tuple(map(float, p)) for p in line])
+    return out
+
+
+def _fork_bands(kept: list) -> list:
+    """vr-complete (GitHub issue 8, report 4): the bands of a fork (`fork_pieces`) with each band wider than FORK_WIDE times the
+    middle width of the fork's bands clipped to that middle width about the line of the fork. Where a fork leaves the road of
+    the course, the scan across the fork's line runs along that road: on Highland a band was 80 units long, and its quad lay
+    across the road of the course (the wrong-way warning of the game in reverse)."""
+    widths = [k[1].right - k[1].left for k in kept if k is not None]
+    if not widths:
+        return kept
+    half = float(np.median(widths)) / 2
+    out = []
+    for k in kept:
+        if k is None or k[1].right - k[1].left <= 2 * half * FORK_WIDE:
+            out.append(k)
+            continue
+        s, sec, p = k
+        r = (sec.dirn[1], -sec.dirn[0])
+        at = (p[0] - sec.centre[0]) * r[0] + (p[1] - sec.centre[1]) * r[1]
+        left, right = max(sec.left, at - half), min(sec.right, at + half)
+        h_left, h_right = sec.at(left)[1], sec.at(right)[1]
+        out.append((s, replace(sec, left=left, right=right, h_left=h_left, h_right=h_right,
+                               kerb_left=left, kerb_right=right,
+                               ground_left=left, ground_right=right, wall_left=None, wall_right=None, divider=None,
+                               divider_end=None), p))
     return out
 
 

@@ -74,3 +74,17 @@ def test_the_usa_rom_gives_a_shortcut_too(roms, sand_park):
     usa = D.course_source(roms["USA"], "SAND PARK").deluxe_report
     assert len(usa["forks"]) == 1 and usa["fork_road_triangles"] > 200
     assert usa["line_points_off_the_ground"] == 0 and usa["line_points_off_the_tarmac"] == 0
+
+
+def test_the_quads_of_the_highland_forks_point_along_their_forks(roms):
+    """GitHub issue 8, report 4 (Highland Reverse: the wrong-way warning beside the bridge): the first quads of the first fork
+    were bands of 80 units along the road of the course, one 148 degrees off it. Each quad of a fork now points along its
+    fork and is no longer than the bands of its fork (`ps2course._fork_bands`)."""
+    from tests.test_fork import _fork_quads_off_their_line
+    from vrtools.convert import ps2course as PC
+    course = D.course_source(roms["JAPAN"], "HIGHLAND")
+    conv = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
+    assert len(conv.fork.lines) == 2 and len(conv.fork.tarmac) > 30
+    assert _fork_quads_off_their_line(conv) == []
+    spans = [max(np.hypot(a[0] - b[0], a[2] - b[2]) for a in q.corners for b in q.corners) for q in conv.fork.tarmac]
+    assert max(spans) < 40.0

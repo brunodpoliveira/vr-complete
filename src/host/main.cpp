@@ -938,7 +938,7 @@ inline constexpr const char *UNIFIED = "unified";
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
-inline constexpr int UNIFIED_VERSION = 33;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
+inline constexpr int UNIFIED_VERSION = 34;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
                                             // 8: the lanes of the 32X courses join the ground as verges, report D6. 9: the sign
                                             // of Bay Bridge's pit, report 26. 10: the line and the brackets of that pit. 11: the
                                             // faces of the cars draw from one side and sort at their nearest corner, report 4.
@@ -970,7 +970,9 @@ inline constexpr int UNIFIED_VERSION = 33;  // (6: the start jingle by the level
                                             // PS2 courses and in the water of Highland), and the 32X faces drawn from
                                             // one side, GitHub issue 8). 33: the C.P. gantries of the arcade on
                                             // Highland and Sand Park, and the shortcut of Sand Park as a fork
-                                            // (GitHub issue 8, report 3)
+                                            // (GitHub issue 8, report 3). 34: the C.P.
+                                            // gantries of the 32X courses square to the road and as wide as it,
+                                            // and the fork quads along their forks (GitHub issue 8, report 4)
 // The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack).
 // 3: Bay Bridge's pit stop, and the pit lane of a track (report 12). 4: the sign of Bay Bridge's pit (report 26). 5: the
 // line and the brackets of that pit. 6: the fork of a track, and the lap credits of its road (report 24). 7: the faces of
@@ -984,7 +986,8 @@ inline constexpr int UNIFIED_VERSION = 33;  // (6: the start jingle by the level
 // 18: each car's shadow outline after its wheel table (GitHub issue 4, item 1). 19: no pass sound in a time trial (morecars.py,
 // step 6, his report of 2026-12-08). 20: the rain under a pits roof stays inside the exit opening (1fd9233).
 // 21: no face on a colour that the game does not load or changes in a race (GitHub issue 8).
-inline constexpr int CUSTOM_VERSION = 21;
+// 22: the quads at the ends of a fork point along the fork (GitHub issue 8, report 4).
+inline constexpr int CUSTOM_VERSION = 22;
 inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // the packs there are, in the order the game tries them
 // The custom pack (docs/ROADMAP.md, M11): the arcade courses and the player's own tracks, built from the folders in
@@ -1003,9 +1006,10 @@ inline constexpr const char *CUSTOM = "custom";
 // Highland turns (docs/STUDY-PROPS.md, section 9). 13: Highland before Sand Park, as in the 32X game (a new battery RAM
 // tag clears the best times of the old order), no face on a colour that the game does not load, and the 32X faces drawn
 // from one side (GitHub issue 8). 14: the C.P. gantries of the arcade on Highland and Sand Park, and the shortcut of Sand
-// Park as a fork (GitHub issue 8, report 3).
+// Park as a fork (GitHub issue 8, report 3). 15: the C.P. gantries square to the road and as wide as it, and the
+// quads at the ends of a fork along the fork (GitHub issue 8, report 4).
 inline constexpr const char *ARCADE32X = "arcade32x";
-inline constexpr int ARCADE32X_VERSION = 14;
+inline constexpr int ARCADE32X_VERSION = 15;
 // The Saturn pack (his word of 2026-12-04: "Give the program's Saturn pack the extra ROM room; i've no intention of it being
 // a valid MAME rom"): the program builds it with the ROM room past the board's sizes (`--pack saturn-room`), so it has 40
 // cars, the time trial, the course vote and the cars of the Saturn disc. MAME does not run it. Its version file: 1, the

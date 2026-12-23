@@ -305,8 +305,21 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		// the frames that pass a prop
 		if (getenv("VR_LOG_PLAYER") && phase == 0x14 && racing > 0 && racing % 20 == 0) {
 			const uint32_t own = m.read32(0x501320);
-			fprintf(stderr, "player: race frame %d x %+9.2f z %+9.2f cell %u\n", racing, std::bit_cast<float>(m.read32(own + 0x1e)),
-				std::bit_cast<float>(m.read32(own + 0x26)), m.read16(own + 0x34));
+			fprintf(stderr, "player: race frame %d x %+9.2f z %+9.2f cell %u yaw %04x quad direction %04x\n", racing,
+				std::bit_cast<float>(m.read32(own + 0x1e)), std::bit_cast<float>(m.read32(own + 0x26)), m.read16(own + 0x34),
+				m.read8(own + 0x36) | m.read8(own + 0x37) << 8, m.read8(own + 0xeb) | m.read8(own + 0xec) << 8);
+		}
+		// VR_LOG_WRONG_WAY=1 (GitHub issue 8, report 4): each race frame where the game's wrong-way test holds for the player. The
+		// test (boot 0xff4c9e) shows its warning when the yaw (+0x36) is within 0x800 of the opposite of the direction of the car's
+		// quad, which the car keeps at +0xeb (turned half a turn in a reverse race)
+		if (getenv("VR_LOG_WRONG_WAY") && phase == 0x14 && racing > 0) {
+			const uint32_t own = m.read32(0x501320);
+			const uint16_t yaw = uint16_t(m.read8(own + 0x36) | m.read8(own + 0x37) << 8);
+			const uint16_t dir = uint16_t(m.read8(own + 0xeb) | m.read8(own + 0xec) << 8);
+			const int off = int(int16_t(uint16_t(yaw - dir - 0x8000)));
+			if (std::abs(off) <= 0x800)
+				fprintf(stderr, "wrong way: race frame %d x %+9.2f z %+9.2f yaw %04x quad direction %04x\n", racing,
+					std::bit_cast<float>(m.read32(own + 0x1e)), std::bit_cast<float>(m.read32(own + 0x26)), yaw, dir);
 		}
 		// VR_LOG_BUDGET=1 (docs/STUDY-PROPS.md, the survey): in the race, the polygon records of each frame (0x5011A0) against
 		// the budget (0x5011B0). Each 600 race frames: the largest count, the 95th percentile and the frames over the budget.
