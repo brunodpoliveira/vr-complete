@@ -112,7 +112,7 @@ def _signed(k: int, n: int) -> int:
 
 def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], host_checkpoints: tuple[int, ...],
                      line: list[tuple[float, float]], checkpoints: tuple[int, ...], height, gantries: bool = True,
-                     start_gantry: bool = True, grid_boards: bool = True, road=None) -> list[Entity]:
+                     start_gantry: bool = True, grid_boards: bool = True, road=None, places=None) -> list[Entity]:
     """The minimap as is; the start gantry and grid boards at the same road-relative spot (signed road point from the
     start line, lateral, yaw relative to the road) on `line`; each checkpoint gantry at the converted checkpoint
     with the same index as the host checkpoint it stood at (none with `gantries` False: Phase 22e, the Saturn's own
@@ -125,7 +125,9 @@ def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], h
     host's offset and angle (17 degrees on Highland) and the host's width (posts 10 units inside the road). GitHub issue 8,
     report 5: the start gantry too stands at the middle of the road at the start line, square to it, with its one object list
     (33.5 units wide: on Sand Park the road is 39.5 units wide there, and the posts stand 3 units inside it). Before, its
-    right post stood 10.5 units inside the road and it stood 4.7 degrees off square."""
+    right post stood 10.5 units inside the road and it stood 4.7 degrees off square. Report 6: with `places`, one ((x, z), (dx,
+    dz), half width) for each checkpoint after the start line, each checkpoint gantry stands at that point, square to that
+    direction of travel, with posts outside that width: on the yellow line of the road, which is not square to `line`."""
     out = []
     gantries_wanted, gantries = gantries, []
     for e in host:
@@ -150,8 +152,14 @@ def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], h
     if len(gantries) != len(host_checkpoints) - 1 or len(checkpoints) != len(host_checkpoints):
         raise PatchError(f"{len(gantries)} checkpoint gantries for {len(host_checkpoints) - 1} host checkpoints "
                          f"and {len(checkpoints) - 1} converted ones")
+    if places is not None and len(places) != len(gantries):
+        raise PatchError(f"{len(places)} places for {len(gantries)} checkpoint gantries")
     gantries.sort(key=lambda g: g[0][0])
-    for ((k, lat, dyaw), e), cp in zip(gantries, checkpoints[1:]):
+    for n, (((k, lat, dyaw), e), cp) in enumerate(zip(gantries, checkpoints[1:])):
+        if places is not None:
+            (x, z), (dx, dz), half = places[n]
+            out.append(replace(e, x=x, y=height(x, z), z=z, yaw=(heading_word(dx, dz) >> 16) * 4, objlist=fit_gantry(-half, half)[1]))
+            continue
         if road is not None:
             lat, objlist = fit_gantry(*road(cp))
             e, dyaw = replace(e, objlist=objlist), 0

@@ -64,6 +64,25 @@ def road_across(line: list[tuple[float, float]], quads) -> callable:
     return across
 
 
+def gantry_places(gate_lines, frame, line: list[tuple[float, float]], checkpoints: tuple[int, ...]) -> list:
+    """vr-complete (GitHub issue 8, report 6): the place of the gantry of each checkpoint after the start line on its split line
+    (`deluxe32x.split_line`, the two ends of each one in the PS2 frame, in lap order): ((x, z), the direction of travel square to
+    the split line, half its length). See `spawn.replace_entities`."""
+    from vrtools.arcade.spawn import _frame
+    if len(gate_lines) != len(checkpoints) - 1:
+        raise ConvertError(f"{len(gate_lines)} split lines for {len(checkpoints) - 1} checkpoints")
+    out = []
+    for ends, cp in zip(gate_lines, checkpoints[1:]):
+        (ax, _, az), (bx, _, bz) = (tuple(float(v) for v in p) for p in frame.pts(ends))
+        length = math.hypot(bx - ax, bz - az)
+        dx, dz = (bz - az) / length, -(bx - ax) / length
+        _, _, tx, tz, _ = _frame(line, cp)
+        if dx * tx + dz * tz < 0:
+            dx, dz = -dx, -dz
+        out.append((((ax + bx) / 2, (az + bz) / 2), (dx, dz), length / 2))
+    return out
+
+
 def conversion(course, plan, frame) -> PC.Ps2Conversion:
     """The course converted at the plan's detail, its covered stretches (tunnel lamps and faces over the road) in `tunnels`."""
     conv = PC.convert(course, frame, pit=plan.pit, far_cut=plan.far_cut, upright_keep=plan.upright_keep,
@@ -417,9 +436,12 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     # course (`arcade_frame`) has no gate in its ground models (the 32X game draws its C.P. banners apart), so it gets the
     # host's gantries at its two checkpoints, the two split lines of the 32X game.
     deluxe = hasattr(course, "arcade_frame")
-    # (report 4: each gantry at the middle of the lap's tarmac, square to it, with a list as wide as the road)
+    # (report 4: the start gantry at the middle of the lap's tarmac, square to it. Report 6: each C.P. gantry on the yellow line of
+    # its split, square to that line, with a list as wide as it)
+    lines = getattr(course, "gate_lines", None)
     ents = T.spawn_list_for(rs, host, cl, cps, conv.height, gantries=deluxe, start_gantry=True, grid_boards=False,
-                            start_gantry_list=gantry_list, road=road_across(cl, tarmac[:first_fork]) if deluxe else None)
+                            start_gantry_list=gantry_list, road=road_across(cl, tarmac[:first_fork]) if deluxe else None,
+                            places=gantry_places(lines, frame, cl, cps) if lines else None)
     T.write_program_blob(out, spawn_list, T.encode_spawn_list(ents, spawn_list))
     if plan.frame_records is None or not plan.tiers:
         raise PatchError(f"{plan.name}: a PS2 plan grades its cells (`tiers` and `frame_records`)")

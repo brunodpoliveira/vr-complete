@@ -23,6 +23,7 @@ places: SHIFTS has the tables that are at other places in it (found 2026-12-01 b
 Another ROM is refused unless each car model reads to its end word."""
 from __future__ import annotations
 
+import math
 import struct
 import zlib
 from dataclasses import dataclass
@@ -556,12 +557,32 @@ def _near_lanes(left_out: list, fine) -> list:
 # buffer at 480 x 270, over 62 views of Sand Park and 58 of Highland: 0.62 and 0.90 percent of wrong pixels then, 0.54 and 0.50
 # now. The pixels of ground lines that their own ground hides: 85 and 81 for each view then, 3 now.)
 SORT_MODES = 0x0E
+# The header bit of a face that the 32X draws only when it faces the camera (GitHub issue 8, report 6). About half of the faces
+# have it. Before, the builder made each face one-sided: the windows of far walls, trees and the high road from below went away.
+ONE_SIDED = 0x10
+SPLIT_JOIN = 0.5      # (arcade units) corners of two road sections this near are one corner (`split_line`)
 
 
 def sort_of(flags: int) -> int:
     """The `WorldQuad.sort` of a face with the header `flags`."""
     mode = (flags & SORT_MODES) >> 1
     return mode + 1 if mode < 6 else 3            # (12 and 14: no face has them. The 32X takes the farthest corner)
+
+
+def split_line(polygons, section: int, timing: int) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The two ends (x, z in arcade units) of the split line `timing` of the game on the main route (GitHub issue 8, report 6):
+    the edge between the road of `section`, the section with this timing number, and the road of the section before it. The game
+    paints its yellow line along this edge, and a car crosses the split there. (Before, a C.P. gantry stood at the centre of
+    the section, 7 to 14 units past the line, and up to 19 degrees off it.)"""
+    road = [p for p in polygons if p.surface in SURFACE_ROAD and p.layer == 0]
+    here = [p for p in road if p.section == section and p.timing == timing]
+    before = [(c[0], c[2]) for p in road if p.section == section - 1 for c in p.corners]
+    shared = sorted({(c[0], c[2]) for p in here for c in p.corners
+                     if any(math.dist((c[0], c[2]), b) < SPLIT_JOIN * LOGIC_UNITS for b in before)})
+    pairs = [(a, b) for k, a in enumerate(shared) for b in shared[k + 1:]]
+    if not pairs:
+        raise DeluxeError(f"the road of section {section} does not meet the road of the section before it")
+    return tuple((x / LOGIC_UNITS, z / LOGIC_UNITS) for x, z in max(pairs, key=lambda ab: math.dist(*ab)))
 
 
 def course_source(data: bytes, name: str):
@@ -588,12 +609,13 @@ def course_source(data: bytes, name: str):
             p = [tuple(c / COURSE_UNITS for c in points[i]) for i in corners]
             p = [v for k, v in enumerate(p) if v != p[k - 1]]               # (a corner given two times)
             if len(p) >= 3:
-                faces.append((p, entry, sort_of(flags)))
+                faces.append((p, entry, sort_of(flags), bool(flags & ONE_SIDED)))
     tris, entries = [], []
-    for p, entry, _ in faces:
-        # A fan. The corners go the other way (GitHub issue 8): with `one_sided` the arcade draws each face from one side
-        # only, as the 32X does. Drawn from both sides, a face seen from its back came in front of nearer faces (the
-        # arcade has no depth buffer): dark bands over the high road of Highland, and pieces of it that went away.
+    for p, entry, _, _ in faces:
+        # A fan. The corners go the other way (GitHub issue 8): with `one_sided` the arcade draws a face from one side only,
+        # as the 32X does for a face with ONE_SIDED. Drawn from both sides, such a face seen from its back came in front of
+        # nearer faces (the arcade has no depth buffer): dark bands over the high road of Highland, and pieces of it that
+        # went away. `whole_faces` below says which faces have two sides.
         for k in range(1, len(p) - 1):
             if len({p[0], p[k], p[k + 1]}) == 3:
                 tris.append((p[0], p[k + 1], p[k]))
@@ -652,18 +674,21 @@ def course_source(data: bytes, name: str):
     if not all(splits):
         raise DeluxeError(f"{name}: a split line of the game is not on the main route")
     gate_sections = [found[0] for found in splits]
+    gate_lines = [split_line(every, s, t) for s, t in zip(gate_sections, (TIMING_SPLIT_ONE, TIMING_SPLIT_TWO))]
     try:
         course = coursekit.make_course(name, tris, entries, palette(data, pal), ground, tarmac, line,
-                                       [np.array(centres[k]) / LOGIC_UNITS for k in gate_sections],
+                                       [np.mean(ends, axis=0) for ends in gate_lines],
                                        start_height=start_grid(data, name)[0][1] / LOGIC_HEIGHTS,
                                        forks=[f for f, _, _ in forks], fork_ground=fork_ground, one_sided=True)
     except coursekit.CourseError as e:
         raise DeluxeError(str(e)) from None
     course.flat_scenery = True           # (convert.ps2course.scenery: unlit, and no faces thinned. GitHub issue 8, report 5)
-    # The faces as the 32X has them, with the corners the other way as above: (corners, colour, sort) (`scenery` takes them, not
-    # the triangles: the sort depth of a face needs all its corners).
+    # The faces as the 32X has them, with the corners the other way as above: (corners, colour, sort, one-sided) (`scenery` takes
+    # them, not the triangles: the sort depth of a face needs all its corners).
     colours = palette(data, pal)
-    course.whole_faces = [(-(np.array([p[0], *p[:0:-1]]) - course.kit_origin), colours[entry], sort) for p, entry, sort in faces]
+    course.whole_faces = [(-(np.array([p[0], *p[:0:-1]]) - course.kit_origin), colours[entry], sort, sided) for p, entry, sort, sided in faces]
+    # The two ends of each split line in the same frame: the C.P. gantries stand on them (`arcade.ps2entry.gantry_places`).
+    course.gate_lines = [-(np.array([(x, course.kit_origin[1], z) for x, z in ends]) - course.kit_origin) for ends in gate_lines]
     course.steady_middle = True          # (convert.ps2course.build_lap: the line of the builder is the racing line of the game)
     course.deluxe_props = turning_props(data, name)     # (arcade.ps2entry: frame objects, or the first frame in the cells)
     from vrtools import deluxe32x_sky

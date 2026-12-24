@@ -1076,12 +1076,12 @@ def _faces(meshes, frame: Frame, atlas, atlases: dict | None = None) -> tuple[li
 
 
 def _whole_faces(faces: list, frame: Frame) -> list[WorldQuad]:
-    """The faces (corners (3 or 4, 3) in the PS2 frame's sense, colour, sort rule) as WorldQuads. A triangle keeps its last
-    corner repeated, as in `pair_triangles`."""
+    """The faces (corners (3 or 4, 3) in the PS2 frame's sense, colour, sort rule, seen from one side only) as WorldQuads. A
+    triangle keeps its last corner repeated, as in `pair_triangles`."""
     out = []
-    for corners, rgb, sort in faces:
+    for corners, rgb, sort, one_sided in faces:
         p = [tuple(float(v) for v in c) for c in frame.pts(corners)]
-        out.append(WorldQuad(tuple(p + p[-1:] * (4 - len(p))), tuple(int(v) for v in rgb), sort=sort))
+        out.append(WorldQuad(tuple(p + p[-1:] * (4 - len(p))), tuple(int(v) for v in rgb), one_sided=one_sided, sort=sort))
     return out
 
 
@@ -1265,9 +1265,10 @@ def scenery(course: Ps2Course, frame: Frame, keep_near, thin: float = THIN, road
     # A custom track (report 26): each face is seen from its front only. The encoder draws a one-sided face from the side its
     # corners go clockwise around (measured on Monaco: with the winding of the model, the road and the tunnel walls were not
     # drawn and the land was drawn from below). So the corners go the other way here.
+    # vr-complete (GitHub issue 8, report 6): a face of a 32X course is seen from one side or from both, as its header says.
     sided = getattr(course, "one_sided_scenery", False)
     if sided:
-        quads = [replace(q, p=(q.p[0], q.p[3], q.p[2], q.p[1]), one_sided=True) for q in quads]
+        quads = [replace(q, p=(q.p[0], q.p[3], q.p[2], q.p[1]), one_sided=whole is None or q.one_sided) for q in quads]
     # vr-complete (GitHub issue 8, report 5): a 32X course (`flat_scenery`) is drawn in its palette colours, as the 32X draws
     # it: the arcade's light made its buildings half as bright. And it keeps its small faces: the thinning measures from the
     # racing line only, and it dropped the hatched line of Sand Park beside the pit lane and pieces of its far roads.
@@ -1337,15 +1338,16 @@ def merge_coplanar(quads: list[WorldQuad], upright_only: bool = True, windows: b
                    colour_tol: int = MERGE_COLOUR_TOL) -> tuple[list[WorldQuad], int]:
     """A building's faces merged: faces in one plane and of one colour (within `colour_tol` a channel) that share a whole edge
     are joined while their union is a convex polygon of at most four corners, repeatedly, so a wall of window bands and
-    strips becomes few quads. With `windows`, every face in a plane takes the plane's main colour (by area) first: the
-    windows and bands drawn over a wall go into the wall. `upright_only`: level faces (the road, its markings, the ground)
+    strips becomes few quads. An unlit face (a 32X course) stays as it is: its sort rule needs it whole. With `windows`,
+    every face in a plane takes the plane's main colour (by area) first: the windows and bands drawn over a wall go into the
+    wall. `upright_only`: level faces (the road, its markings, the ground)
     are left as they are. Returns (faces, merges made)."""
     from vrtools.convert.geometry import _normal
     groups: dict = {}
     keep = []
     for q in quads:
         n = np.array(_normal(q.p))
-        if q.one_sided or q.palette is not None or (upright_only and abs(n[1]) > FLAT_NY):
+        if q.one_sided or q.unlit or q.palette is not None or (upright_only and abs(n[1]) > FLAT_NY):
             keep.append(q)
             continue
         if n[np.argmax(np.abs(n))] < 0:
