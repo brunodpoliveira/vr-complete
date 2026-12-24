@@ -9,7 +9,7 @@ The Stock car is in no other version. The format, read from the ROM on 2026-11-3
   (the point's number times 16). The high byte of the flags is the link: 0 a new face with all its points, 2, 4 or 6 a
   face that starts from an edge of the face before (EDGE). Bit 0 of the flags: a triangle. Bit 5: three more words follow,
   a normal for a light (no face of a course has it). Bit 4: the face is drawn from its front only. Bits 1 to 3: how the
-  32X sorts the face (SORT_RANK). These meanings are from the renderer of VirtuaRacingDeluxeEnhanced (`src/hle.c`,
+  32X sorts the face (`sort_of`). These meanings are from the renderer of VirtuaRacingDeluxeEnhanced (`src/hle.c`,
   `draw_model`, `emit`, `sort_depth`), read for GitHub issue 8, report 5;
 - the high byte of the colour word is an entry of a palette of 256 colour words (bit 15 the priority, then 5 bits of
   blue, of green and of red). The models have their shades in the entries: there is no light at run time.
@@ -547,107 +547,21 @@ def _near_lanes(left_out: list, fine) -> list:
     return [p for k, p in enumerate(left_out) if root(k) not in far_groups]
 
 
-# vr-complete (GitHub issue 8, report 5: lines that flicker, window bands that break up). The 32X sorts each face by a mode of
-# its header (bits 1 to 3): 0 the average depth of its corners, 2 the nearest, 4 the farthest, 6, 8 and 10 the farthest plus
-# 24, 16 and 36. So a face that lies on another face comes after it when its mode gives a nearer depth: on Sand Park 1,150
-# road lines and strips (mode 4) lie on road faces of mode 8. The arcade sorts each face by its farthest corner, with no
-# bias, and a line that crosses the edge of its road face then sorted behind the next road face for some places of the
-# camera. SORT_RANK puts the modes in the order the 32X draws coplanar faces (first the lowest).
-SORT_RANK = {10: 0, 6: 1, 8: 2, 4: 3, 0: 4, 2: 5}
-DECAL_PLANE = 0.05          # (arcade units) a face lies on another face when each of its corners is this near its plane
-DECAL_INSET = 0.01          # each piece of a cut face goes in by this much, so its corners are inside the face under it
-DECAL_COVER = 0.98          # a face is cut only where the faces under it cover this part of its area or more
+# vr-complete (GitHub issue 8, report 5: lines that flicker, and fences that the sand covers). The 32X sorts each face by a mode
+# of its header (bits 1 to 3): 0 the average depth of its corners, 2 the nearest, 4 the farthest, 6, 8 and 10 the farthest
+# plus 24, 16 and 36 arcade units. The road and the sand have the last three modes, so a line, a window or a fence comes after
+# the ground near it. The arcade has no such modes. The builder writes the mode into the colour word of the face
+# (`WorldQuad.sort`, 1 to 6 for these six modes), and the program sorts the face as the 32X does (model1_video.cpp).
+# (Before, 0.10.0 cut each line on its road faces and sorted each face by its farthest corner. A comparison with a depth
+# buffer at 480 x 270, over 62 views of Sand Park and 58 of Highland: 0.62 and 0.90 percent of wrong pixels then, 0.54 and 0.50
+# now. The pixels of ground lines that their own ground hides: 85 and 81 for each view then, 3 now.)
+SORT_MODES = 0x0E
 
 
-def _plane(p):
-    """The unit normal (Newell) and the offset of the plane of the polygon `p` (k, 3)."""
-    import numpy as np
-    n = np.zeros(3)
-    for a, b in zip(p, np.roll(p, -1, axis=0)):
-        n += ((a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1]))
-    length = float(np.linalg.norm(n))
-    return (n / length, float(n @ p.mean(0)) / length) if length > 1e-9 else (None, 0.0)
-
-
-def _area(p, n) -> float:
-    import numpy as np
-    return 0.5 * abs(float(sum(np.cross(a, b) for a, b in zip(p, np.roll(p, -1, axis=0))) @ n))
-
-
-def _clip_convex(subject, clip, n):
-    """The part of the polygon `subject` inside the convex polygon `clip` (both in one plane of normal `n`), in the order of
-    `subject` (Sutherland and Hodgman)."""
-    import numpy as np
-    turn = 1.0 if float(np.cross(clip[1] - clip[0], clip[2] - clip[1]) @ n) >= 0 else -1.0
-    out = list(subject)
-    for a, b in zip(clip, np.roll(clip, -1, axis=0)):
-        if not out:
-            break
-        inside = lambda v: turn * float(np.cross(b - a, v - a) @ n) >= -1e-9
-        pts, out = out, []
-        for k, v in enumerate(pts):
-            w = pts[k - 1]
-            if inside(v):
-                if not inside(w):
-                    out.append(_crossing(w, v, a, b, n))
-                out.append(v)
-            elif inside(w):
-                out.append(_crossing(w, v, a, b, n))
-    return np.array(out) if len(out) >= 3 else None
-
-
-def _crossing(w, v, a, b, n):
-    import numpy as np
-    side = lambda x: float(np.cross(b - a, x - a) @ n)
-    sw, sv = side(w), side(v)
-    return w + (v - w) * (sw / (sw - sv)) if sw != sv else v
-
-
-def _convex(p, n) -> bool:
-    import numpy as np
-    s = [float(np.cross(b - a, c - b) @ n) for a, b, c in zip(p, np.roll(p, -1, axis=0), np.roll(p, -2, axis=0))]
-    return all(v >= -1e-9 for v in s) or all(v <= 1e-9 for v in s)
-
-
-def cut_on_faces(faces: list) -> tuple[list, int]:
-    """Each face (corners (k, 3), palette entry, SORT_RANK of its mode) that lies on faces the 32X draws before it, cut into
-    one piece on each of them and each piece moved in by DECAL_INSET. A piece is then inside one face under it, so its
-    farthest corner is nearer than the farthest corner of that face, and the arcade draws it after that face as the 32X
-    does. A face that the faces under it do not cover (DECAL_COVER) stays whole. Returns (faces as (corners, entry), the
-    count of faces cut)."""
-    import numpy as np
-    planes = [_plane(p) for p, _, _ in faces]
-    cells: dict = {}
-    for i, (p, _, _) in enumerate(faces):
-        lo, hi = p[:, [0, 2]].min(0) // 16, p[:, [0, 2]].max(0) // 16
-        for gx in range(int(lo[0]), int(hi[0]) + 1):
-            for gz in range(int(lo[1]), int(hi[1]) + 1):
-                cells.setdefault((gx, gz), []).append(i)
-    out, cut = [], 0
-    for i, (p, entry, rank) in enumerate(faces):
-        n, _ = planes[i]
-        lo, hi = p[:, [0, 2]].min(0) // 16, p[:, [0, 2]].max(0) // 16
-        near = {j for gx in range(int(lo[0]), int(hi[0]) + 1) for gz in range(int(lo[1]), int(hi[1]) + 1) for j in cells.get((gx, gz), ())}
-        pieces = []
-        if n is not None:
-            for j in sorted(near):
-                q, base, rank_q = faces[j]
-                m, d = planes[j]
-                if j == i or rank_q >= rank or m is None or abs(float(n @ m)) < 0.999 or np.abs(p @ m - d).max() > DECAL_PLANE \
-                        or not _convex(q, m):
-                    continue
-                piece = _clip_convex(list(p), q, m)
-                if piece is not None and _area(piece, n) > 1e-4:
-                    pieces.append(piece)
-        if pieces and sum(_area(s, n) for s in pieces) >= DECAL_COVER * _area(p, n):
-            cut += 1
-            for s in pieces:
-                c = s.mean(0)
-                d = np.linalg.norm(s - c, axis=1)[:, None]
-                out.append((c + (s - c) * np.maximum(0.0, 1.0 - DECAL_INSET / np.maximum(d, 1e-9)), entry))
-        else:
-            out.append((p, entry))
-    return out, cut
+def sort_of(flags: int) -> int:
+    """The `WorldQuad.sort` of a face with the header `flags`."""
+    mode = (flags & SORT_MODES) >> 1
+    return mode + 1 if mode < 6 else 3            # (12 and 14: no face has them. The 32X takes the farthest corner)
 
 
 def course_source(data: bytes, name: str):
@@ -674,11 +588,9 @@ def course_source(data: bytes, name: str):
             p = [tuple(c / COURSE_UNITS for c in points[i]) for i in corners]
             p = [v for k, v in enumerate(p) if v != p[k - 1]]               # (a corner given two times)
             if len(p) >= 3:
-                faces.append((np.array(p, dtype=float), entry, SORT_RANK.get(flags & 0x0E, SORT_RANK[0])))
-    faces, cut = cut_on_faces(faces)            # (GitHub issue 8, report 5: a line on its road face comes after it)
+                faces.append((p, entry, sort_of(flags)))
     tris, entries = [], []
-    for p, entry in faces:
-        p = [tuple(float(v) for v in c) for c in p]
+    for p, entry, _ in faces:
         # A fan. The corners go the other way (GitHub issue 8): with `one_sided` the arcade draws each face from one side
         # only, as the 32X does. Drawn from both sides, a face seen from its back came in front of nearer faces (the
         # arcade has no depth buffer): dark bands over the high road of Highland, and pieces of it that went away.
@@ -748,11 +660,15 @@ def course_source(data: bytes, name: str):
     except coursekit.CourseError as e:
         raise DeluxeError(str(e)) from None
     course.flat_scenery = True           # (convert.ps2course.scenery: unlit, and no faces thinned. GitHub issue 8, report 5)
+    # The faces as the 32X has them, with the corners the other way as above: (corners, colour, sort) (`scenery` takes them, not
+    # the triangles: the sort depth of a face needs all its corners).
+    colours = palette(data, pal)
+    course.whole_faces = [(-(np.array([p[0], *p[:0:-1]]) - course.kit_origin), colours[entry], sort) for p, entry, sort in faces]
     course.steady_middle = True          # (convert.ps2course.build_lap: the line of the builder is the racing line of the game)
     course.deluxe_props = turning_props(data, name)     # (arcade.ps2entry: frame objects, or the first frame in the cells)
     from vrtools import deluxe32x_sky
     course.deluxe_sky = deluxe32x_sky.undither(deluxe32x_sky.plane(data, version(data), name))   # (convert.ps2course.panorama)
     course.deluxe_report = {**course.source_report, "road_polygons": len(polygons), "sections": len(main), "split_sections": gate_sections,
                             "forks": [(len(f), a, b) for f, a, b in forks], "fork_road_triangles": int(fork_ground.sum()),
-                            "faces_cut_on_faces": cut}
+                            "faces": len(faces)}
     return course

@@ -1075,6 +1075,16 @@ def _faces(meshes, frame: Frame, atlas, atlases: dict | None = None) -> tuple[li
     return quads, len(tris), pairs
 
 
+def _whole_faces(faces: list, frame: Frame) -> list[WorldQuad]:
+    """The faces (corners (3 or 4, 3) in the PS2 frame's sense, colour, sort rule) as WorldQuads. A triangle keeps its last
+    corner repeated, as in `pair_triangles`."""
+    out = []
+    for corners, rgb, sort in faces:
+        p = [tuple(float(v) for v in c) for c in frame.pts(corners)]
+        out.append(WorldQuad(tuple(p + p[-1:] * (4 - len(p))), tuple(int(v) for v in rgb), sort=sort))
+    return out
+
+
 def _road_distance(quads: list[WorldQuad], road) -> np.ndarray:
     pts = np.asarray(road, float)
     cen = np.array([[sum(p[0] for p in q.p) / 4, sum(p[2] for p in q.p) / 4] for q in quads]).reshape(-1, 2)
@@ -1229,8 +1239,12 @@ def scenery(course: Ps2Course, frame: Frame, keep_near, thin: float = THIN, road
     the split-screen set's within that distance of the road (§12). The banners and flags are added after the thinning: never
     thinned, never merged (`merge_scenery`'s keep_last), at their gates with `gates` and `heights`."""
     atlas = course.atlases["cous00"]
-    quads, n, pairs = _faces(course.split_sections, frame, atlas, course.atlases)
-    if near_detail is not None:
+    whole = getattr(course, "whole_faces", None)
+    if whole is None:
+        quads, n, pairs = _faces(course.split_sections, frame, atlas, course.atlases)
+    else:                                            # vr-complete (GitHub issue 8): the faces of a 32X course, each with its sort rule
+        quads, n, pairs = _whole_faces(whole, frame), len(whole), 0
+    if near_detail is not None and whole is None:    # (a 32X course has one level of detail: these faces have no sort rule)
         fine, nf, pf = _faces(course.sections, frame, atlas, course.atlases)
         # the join closed on the coarse side: a split-screen face goes only when all its corners lie within the radius, a
         # one-player face comes when any corner does, so the two overlap along the join instead of leaving a ring of sky
