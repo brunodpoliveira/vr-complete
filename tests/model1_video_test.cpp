@@ -3553,6 +3553,51 @@ struct model1_video_test
 		}
 	}
 
+	// vr-complete (GitHub issue 8): a flat face (colour mode 2) sorts by the rule in bits 12-14 of its colour word, as the 32X
+	// sorts the faces of its courses. Any other face, and a flat face with no rule, sorts by the z mode of its record.
+	static void flat_face_sort()
+	{
+		const auto depth_of = [](uint16_t word, bool triangle, float away = 0) {
+			model1::regions regions{};
+			regions.title = game::id{"vr"};
+			model1 m(std::move(regions));
+			m.m_gameplay.object = {};
+			m.m_view->ayyc = 1;
+			m.m_view->translation[0] = m.m_view->translation[4] = m.m_view->translation[8] = 1;
+			m.m_view->set_viewport(248, 192, 0, 495, 0, 383);
+			m.m_view->set_zoom(128, 128);
+			// corners at the depths 8 and 9 (the seed), then 20 and 11: a quad, or a triangle of 8, 9 and 20
+			float *poly = reinterpret_cast<float *>(m.m_poly_ram.get());
+			const float object[] = {
+				-1, -1, 9 + away, 1, -1, 8 + away,
+				0, 0, 0, -1, 1, 1, 20 + away, -1, 1, 11 + away
+			};
+			std::copy(std::begin(object), std::end(object), poly);
+			const uint32_t flags = 0x4900 | (triangle ? 2 : 1);        // both sides, link 1, z mode 2: the farthest corner
+			std::memcpy(poly + 6, &flags, sizeof flags);
+			m.m_tgp_ram[0] = word;
+			float inherited = 0;
+			m.push_object(0x40000, 0x800000, 1, inherited);
+			assert(m.m_quadpt == m.m_quadbase + 1);
+			assert(inherited == 20 + away);                            // (the depth that the next record can take stays the arcade's)
+			return m.m_quadbase->z;
+		};
+		for (uint16_t arcade : {0x0005, 0x0405, 0x0805, 0x1005, 0x5c05}) assert(depth_of(arcade, false) == 20);
+		assert(depth_of(0x1805, false) == 12);                        // (8 + 9 + 20 + 11) / 4
+		assert(std::abs(depth_of(0x1805, true) - 37.0f / 3) < 1e-5f); // (8 + 9 + 20) / 3: a triangle has three corners
+		assert(depth_of(0x2805, false) == 8);
+		assert(depth_of(0x3805, false) == 20);
+		assert(depth_of(0x4805, false) == 44);
+		assert(depth_of(0x5805, false) == 36);
+		assert(depth_of(0x6805, false) == 56);
+		// past 255 units, where the 32X draws nothing: the farthest corner, and half a unit more for a face with a bias
+		assert(depth_of(0x4805, false, 200) == 244);
+		assert(depth_of(0x4805, false, 220) == 255);
+		assert(depth_of(0x4805, false, 300) == 320.5f && depth_of(0x5805, false, 300) == 320.5f);
+		assert(depth_of(0x1805, false, 240) == 252 && depth_of(0x1805, false, 300) == 320);
+		assert(depth_of(0x2805, false, 300) == 308 && depth_of(0x3805, false, 300) == 320);
+	}
+
 	static void road_marking_depth()
 	{
 		model1::regions regions{};
@@ -10042,6 +10087,11 @@ int main(int argc, char **argv)
 	if (argc > 1 && std::string(argv[1]) == "--road-marking-depth") {
 		model1_video_test::road_marking_depth();
 		puts("Road-marking depth tests passed");
+		return 0;
+	}
+	if (argc > 1 && std::string(argv[1]) == "--flat-face-sort") {
+		model1_video_test::flat_face_sort();
+		puts("Flat face sort tests passed");
 		return 0;
 	}
 	if (argc > 2 && std::string(argv[1]) == "--road-shadow-rom") {

@@ -33,6 +33,8 @@ class WorldQuad:
                                  # entry nearest `rgb`
     unlit: bool = False          # vr-complete (GitHub issue 8, report 5): drawn flat in its palette colour, not lit by the light
                                  # (colour word mode 2, UNLIT): a face of a 32X course, which the 32X draws in its palette colour
+    sort: int = 0                # vr-complete (GitHub issue 8): the sort rule of an unlit face (SORT_SHIFT, `deluxe32x.sort_of`): 0
+                                 # by the z mode of its record, 1 to 6 as the 32X sorts it
 
 
 _PLACEMENT = [1.0, 0.0, 0.0, 0.0]        # cos, sin, tx, tz of the course placement in arcade space (identity by default)
@@ -423,6 +425,7 @@ _NEAREST: dict = {}        # palette entries -> {colour: nearest index} (assign_
 UNLIT = 0x800                       # colour word bits 10-11 = 2: a flat face, which the program draws unlit in its palette colour
                                     # as it is (model1_video.cpp). The arcade's own faces do not use mode 2. Mode 3 is no use here:
                                     # its full intensity shows two times the palette value, and the palette has few dark colours
+SORT_SHIFT = 12                     # colour word bits 12-14 of an unlit face: its sort rule (WorldQuad.sort)
 
 
 def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tuple[list[Quad], dict[int, int]]:
@@ -433,7 +436,7 @@ def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tupl
     record from the side its corners' right-hand normal faces (the originals' culled ground faces up that way: 9 177 of
     9 793 horizontal records on Big Forest), the opposite of the Saturn's winding (the converted road's points down). A quad with a
     `palette` index (Phase 29: an arcade prop's face) takes that entry instead of the nearest colour. An `unlit` quad gets a
-    word of its own with UNLIT."""
+    word of its own with UNLIT and its sort rule."""
     # vr-complete (docs/ROADMAP.md, M4): `nearest` scans the whole palette, and a course's faces share a few hundred colours
     # (it was half of a PS2 course's conversion time): each colour's answer is kept, per palette. The answers are the same.
     memo = _NEAREST.setdefault(tuple(pal.entries), {})
@@ -444,7 +447,7 @@ def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tupl
         if index is None:
             index = memo[colour] = nearest(pal, colour)
         return index
-    keyed = sorted((((near(qd.rgb) if qd.palette is None else PALETTE_BASE + qd.palette, qd.unlit), i, qd) for i, qd in enumerate(quads)),
+    keyed = sorted((((near(qd.rgb) if qd.palette is None else PALETTE_BASE + qd.palette, qd.unlit, qd.sort), i, qd) for i, qd in enumerate(quads)),
                    key=lambda k: (k[0], k[1]))
     out: list[Quad] = []
     words: dict[int, int] = {}
@@ -453,7 +456,7 @@ def assign_colours(quads: list[WorldQuad], pal: Palette, tex_start: int) -> tupl
     for idx, _, qd in keyed:
         if idx != last:
             tex += 1
-            words[tex] = (idx[0] & 0x3FF) | (UNLIT if idx[1] else 0)
+            words[tex] = (idx[0] & 0x3FF) | (UNLIT | idx[2] << SORT_SHIFT if idx[1] else 0)
             last = idx
         if qd.one_sided:
             a, b, c, d = qd.p

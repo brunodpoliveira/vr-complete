@@ -1,8 +1,8 @@
 """vr-complete (GitHub issue 8, report 5): how the faces of a 32X course are drawn in the arcade.
 
-- A face that lies on a face that the 32X draws before it (a road line on its road face) is cut into one piece on each
-  face under it (`deluxe32x.cut_on_faces`). Before, a line that crossed the edge of its road face sorted behind the next
-  road face for some places of the camera: lines that flickered.
+- Each face carries the sort rule of the 32X (`deluxe32x.sort_of`) in its colour word, and the program sorts it by that rule
+  (model1_video.cpp, `flat_face_depth`). The arcade sorts each face by its farthest corner. With that rule, the sand covered
+  the fences of Sand Park, and the road covered its lines.
 - The faces of a 32X course are unlit (`geometry.UNLIT`): the 32X draws them in their palette colours, and the arcade's
   light made the buildings of Sand Park half as bright. The program draws a face of colour word mode 2 unlit in its palette
   colour as it is.
@@ -17,46 +17,12 @@ import numpy as np
 import pytest
 
 from vrtools import deluxe32x as D
-from vrtools.convert.geometry import UNLIT, WorldQuad, assign_colours
-
-ROAD, LINE = D.SORT_RANK[8], D.SORT_RANK[4]
+from vrtools.convert.geometry import SORT_SHIFT, UNLIT, WorldQuad, assign_colours
 
 
-def _square(x0, z0, x1, z1, y=0.0):
-    return np.array([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], dtype=float)
-
-
-def _inside(p, q):
-    """Each corner of `p` strictly inside the rectangle `q` (level, axis-aligned)."""
-    (x0, z0), (x1, z1) = q[:, [0, 2]].min(0), q[:, [0, 2]].max(0)
-    return all(x0 < x < x1 and z0 < z < z1 for x, _, z in p)
-
-
-def test_a_line_over_two_road_faces_is_cut_into_one_piece_on_each():
-    roads = [(_square(0, 0, 10, 10), 9, ROAD), (_square(0, 10, 10, 20), 9, ROAD)]
-    line = (_square(4, 6, 6, 14), 27, LINE)                       # from the first road face into the second
-    out, cut = D.cut_on_faces(roads + [line])
-    assert cut == 1
-    pieces = [p for p, entry in out if entry == 27]
-    assert len(pieces) == 2
-    for piece, (road, _, _) in zip(sorted(pieces, key=lambda p: p[:, 2].mean()), roads):
-        assert _inside(piece, road)
-    # so for each place of the camera, the farthest corner of a piece is nearer than the farthest corner of its road face
-    for eye in ((5, 3, -30), (5, 3, 50), (-20, 4, 10), (40, 2, 15)):
-        for piece, (road, _, _) in zip(sorted(pieces, key=lambda p: p[:, 2].mean()), roads):
-            far = lambda p: max(math.dist(eye, c) for c in p)
-            assert far(piece) < far(road)
-    assert sum(len(p) for p, entry in out if entry == 9) == 8      # the road faces stay as they are
-
-
-def test_a_face_that_is_not_on_faces_drawn_before_it_stays_whole():
-    road = (_square(0, 0, 10, 10), 9, ROAD)
-    over_the_edge = (_square(8, 4, 14, 6), 27, LINE)              # a third of it over no road
-    above = (_square(2, 2, 4, 4, y=1.0), 27, LINE)                # not in the plane of the road
-    under = (_square(2, 6, 4, 8), 13, D.SORT_RANK[10])            # drawn before the road on the 32X
-    out, cut = D.cut_on_faces([road, over_the_edge, above, under])
-    assert cut == 0
-    assert [len(p) for p, _ in out] == [4, 4, 4, 4]
+def test_the_sort_rule_comes_from_the_header_of_the_face():
+    assert [D.sort_of(mode) for mode in (0, 2, 4, 6, 8, 10)] == [1, 2, 3, 4, 5, 6]
+    assert D.sort_of(0x10 | 8 | 1) == 5                           # the other bits of the header do not change it
 
 
 def test_an_unlit_face_has_a_colour_word_of_its_own():
@@ -65,9 +31,10 @@ def test_an_unlit_face_has_a_colour_word_of_its_own():
     class Palette:
         entries = [rgb555_word(0, 0, 0)] * 5 + [rgb555_word(200, 200, 200)] + [rgb555_word(0, 0, 0)] * 0x3fa
     q = ((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1))
-    quads, words = assign_colours([WorldQuad(q, (200, 200, 200)), WorldQuad(q, (200, 200, 200), unlit=True)], Palette(), 100)
-    assert sorted(words.values()) == [5, 5 | UNLIT]
-    assert [qd.tex_adr for qd in quads] == [100, 101]
+    faces = [WorldQuad(q, (200, 200, 200)), WorldQuad(q, (200, 200, 200), unlit=True), WorldQuad(q, (200, 200, 200), unlit=True, sort=5)]
+    quads, words = assign_colours(faces, Palette(), 100)
+    assert [words[k] for k in sorted(words)] == [5, 5 | UNLIT, 5 | UNLIT | 5 << SORT_SHIFT]
+    assert [qd.tex_adr for qd in quads] == [100, 101, 102]
     assert UNLIT == 0x800                                         # mode 2: flat in model1_video.cpp (mode 1 blinks, mode 3 is two times as bright)
 
 
@@ -80,8 +47,16 @@ def sand_park():
     return D.course_source(D.load(path), "SAND PARK")
 
 
-def test_the_road_lines_of_sand_park_are_cut_on_their_road_faces(sand_park):
-    assert sand_park.deluxe_report["faces_cut_on_faces"] > 1000
+@pytest.mark.parametrize("near_detail", [None, 120.0])           # (a plan can ask for finer faces near the track: a 32X course has none)
+def test_each_face_of_sand_park_is_whole_and_has_its_sort_rule(sand_park, near_detail):
+    from vrtools.convert import ps2course as PC
+    conv = PC.convert(sand_park, sand_park.arcade_frame(PC.Frame(0.0, 0.0, 0.0)), near_detail=near_detail)
+    assert len(conv.scenery) == sand_park.deluxe_report["faces"] == len(sand_park.whole_faces) > 5000
+    assert {q.sort for q in conv.scenery} <= {1, 2, 3, 4, 5, 6}
+    # the level faces with a bias are the road and the sand: a fence (grey, upright) has none
+    biased = sum(q.sort >= 4 for q in conv.scenery)
+    assert 1000 < biased < 3000
+    assert any(len(set(q.p)) == 3 for q in conv.scenery) and any(len(set(q.p)) == 4 for q in conv.scenery)
 
 
 def test_the_scenery_of_sand_park_is_unlit_and_keeps_the_hatched_line(sand_park):

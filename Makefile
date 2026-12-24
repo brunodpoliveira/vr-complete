@@ -335,6 +335,7 @@ test-model1-video: $(BIN)/model1_video_test
 	$(BIN)/model1_video_test --raytrace-stands
 	$(BIN)/model1_video_test --raytrace-surfaces
 	$(BIN)/model1_video_test --road-marking-depth
+	$(BIN)/model1_video_test --flat-face-sort
 	$(BIN)/model1_video_test --raytrace-vr-car-reflections
 	$(BIN)/model1_video_test --object-part-order
 	M1_RT_SHADOWS=1 $(BIN)/model1_video_test --raytrace-render

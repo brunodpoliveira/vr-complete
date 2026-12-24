@@ -1474,6 +1474,7 @@ private:
 
 	static float    min4f(float a, float b, float c, float d);
 	static float    max4f(float a, float b, float c, float d);
+	static float    flat_face_depth(unsigned rule, const point_t &a, const point_t &b, const point_t &c, const point_t &d);   // vr-complete (GitHub issue 8)
 	float   compute_specular(glm::vec3& normal, glm::vec3& light, float diffuse, int lmode);
 	uint16_t scale_color(uint16_t color, float level) const;
 
