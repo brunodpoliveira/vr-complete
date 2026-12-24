@@ -6,6 +6,9 @@
 - The faces of a 32X course are unlit (`geometry.UNLIT`): the 32X draws them in their palette colours, and the arcade's
   light made the buildings of Sand Park half as bright. The program draws a face of colour word mode 2 unlit in its palette
   colour as it is.
+- Each face is seen from one side or from both, as its header says (`deluxe32x.ONE_SIDED`, report 6). With each face
+  one-sided, the windows of far walls and the high road from below went away.
+- The C.P. gantries stand on the yellow lines of the road (`deluxe32x.split_line`, report 6).
 - The faces of a 32X course are not thinned: the thinning dropped the hatched line beside the pit lane of Sand Park.
 
 The ROM tests need VR_32X_DIR (see test_deluxe32x_forks.py). Without it they skip."""
@@ -38,13 +41,84 @@ def test_an_unlit_face_has_a_colour_word_of_its_own():
     assert UNLIT == 0x800                                         # mode 2: flat in model1_video.cpp (mode 1 blinks, mode 3 is two times as bright)
 
 
+def test_a_two_sided_face_is_encoded_two_sided_and_is_not_merged():
+    from vrtools.convert.ps2course import merge_coplanar
+    left = ((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0))
+    right = ((1, 0, 0), (2, 0, 0), (2, 1, 0), (1, 1, 0))
+    walls = [WorldQuad(p, (200, 200, 200), unlit=True, sort=1) for p in (left, right)]
+    assert merge_coplanar(walls) == (walls, 0)                    # (merged, a wall lost its flat colour and its sort rule)
+    assert merge_coplanar([WorldQuad(q.p, q.rgb) for q in walls])[1] == 1
+
+
+def test_a_split_line_is_the_edge_where_the_road_of_its_section_starts():
+    def road(section, z0, z1, timing=0, surface=1, x0=-240.0, x1=240.0):
+        corners = ((x0, 0.0, z0), (x1, 0.0, z0), (x1, 0.0, z1), (x0, 0.0, z1))
+        return D.RoadPolygon(corners, surface, timing, 0, 0, section, 0)
+    polygons = [road(4, 0, 160), road(5, 160, 320, 2), road(5, 160, 320, 2, 2, 240.0, 400.0), road(6, 320, 480)]
+    assert D.split_line(polygons, 5, 2) == ((-15.0, 10.0), (15.0, 10.0))        # (the verge, surface 2, is not a part of it)
+    with pytest.raises(D.DeluxeError):
+        D.split_line(polygons[1:], 5, 2)
+
+
+def test_a_gantry_stands_on_its_split_line_and_square_to_it():
+    from vrtools.arcade.ps2entry import gantry_places
+
+    class Frame:
+        pts = staticmethod(np.asarray)
+    line = [(0.0, 10.0 * k) for k in range(20)] + [(50.0, 190.0 - 10.0 * k) for k in range(20)]
+    lines = [np.array([(-15.0, 0.0, 47.0), (15.0, 0.0, 53.0)]), np.array([(-15.0, 0.0, 90.0), (15.0, 0.0, 90.0)][::-1])]
+    (mid, (dx, dz), half), (_, back, _) = gantry_places(lines, Frame, line, (0, 5, 9))
+    assert mid == (0.0, 50.0) and half == pytest.approx(math.hypot(30, 6) / 2)
+    assert dz > 0.9 and 30 * dx + 6 * dz == pytest.approx(0)
+    assert back == pytest.approx((0.0, 1.0))                      # the direction of travel, for each order of the two ends
+
+
 @pytest.fixture(scope="module")
 def sand_park():
+    return rom_course("SAND PARK")
+
+
+def rom_course(name):
     d = os.environ.get("VR_32X_DIR")
     path = Path(d) / "Virtua Racing Deluxe (Japan).32x" if d else None
     if path is None or not path.is_file():
         pytest.skip("set VR_32X_DIR to a folder with the Japan ROM of Virtua Racing Deluxe")
-    return D.course_source(D.load(path), "SAND PARK")
+    return D.course_source(D.load(path), name)
+
+
+@pytest.fixture(scope="module")
+def highland():
+    return rom_course("HIGHLAND")
+
+
+def yellow_lines(conv, course, frame):
+    """For each split line of `course`, the yellow faces along it: the distances of their corners from it."""
+    out = []
+    for ends in course.gate_lines:
+        a, b = (np.array(p)[[0, 2]] for p in frame.pts(ends))
+        u = (b - a) / np.linalg.norm(b - a)
+        found = []
+        for q in conv.scenery:
+            p = np.array(q.p)[:, [0, 2]] - a
+            along, off = p @ u, p @ np.array([-u[1], u[0]])
+            if q.rgb[0] > 180 and q.rgb[1] > 130 and q.rgb[2] < 90 and np.ptp(along) > 25 and np.abs(off).max() < 4 and np.abs(along - 15).max() < 45:
+                found.append(np.abs(off))
+        out.append(found)
+    return out
+
+
+@pytest.mark.parametrize("name, both", [("highland", 2428), ("sand_park", 2701)])
+def test_a_course_has_faces_of_one_side_and_of_two_and_its_gates_on_the_yellow_lines(request, name, both):
+    from vrtools.convert import ps2course as PC
+    course = request.getfixturevalue(name)
+    frame = course.arcade_frame(PC.Frame(0.0, 0.0, 0.0))
+    conv = PC.convert(course, frame)
+    assert sum(not q.one_sided for q in conv.scenery) == both     # (the faces with no ONE_SIDED in their headers)
+    assert sum(q.one_sided for q in conv.scenery) == len(course.whole_faces) - both
+    assert len(course.gate_lines) == 2
+    for ends, faces in zip(course.gate_lines, yellow_lines(conv, course, frame)):
+        assert math.dist(ends[0][[0, 2]], ends[1][[0, 2]]) == pytest.approx(30, abs=0.1)
+        assert faces and min(f.min() for f in faces) < 0.2        # a yellow line starts at the split line
 
 
 @pytest.mark.parametrize("near_detail", [None, 120.0])           # (a plan can ask for finer faces near the track: a 32X course has none)
