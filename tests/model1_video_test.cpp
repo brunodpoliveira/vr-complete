@@ -3590,6 +3590,7 @@ struct model1_video_test
 		assert(depth_of(0x4805, false) == 44);
 		assert(depth_of(0x5805, false) == 36);
 		assert(depth_of(0x6805, false) == 56);
+		assert(depth_of(0x7805, false) == 19.875f && depth_of(0x7805, false, 300) == 319.875f);   // (GitHub issue 11: a line on its road)
 		// past 255 units, where the 32X draws nothing: the farthest corner, and half a unit more for a face with a bias
 		assert(depth_of(0x4805, false, 200) == 244);
 		assert(depth_of(0x4805, false, 220) == 255);

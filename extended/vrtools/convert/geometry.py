@@ -34,7 +34,7 @@ class WorldQuad:
     unlit: bool = False          # vr-complete (GitHub issue 8, report 5): drawn flat in its palette colour, not lit by the light
                                  # (colour word mode 2, UNLIT): a face of a 32X course, which the 32X draws in its palette colour
     sort: int = 0                # vr-complete (GitHub issue 8): the sort rule of an unlit face (SORT_SHIFT, `deluxe32x.sort_of`): 0
-                                 # by the z mode of its record, 1 to 6 as the 32X sorts it
+                                 # by the z mode of its record, 1 to 6 as the 32X sorts it, 7 a face on a face (`deluxe32x.SORT_ON_FACE`)
 
 
 _PLACEMENT = [1.0, 0.0, 0.0, 0.0]        # cos, sin, tx, tz of the course placement in arcade space (identity by default)

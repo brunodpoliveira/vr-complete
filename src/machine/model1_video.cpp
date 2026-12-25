@@ -1653,6 +1653,9 @@ float model1::max4f(float a, float b, float c, float d)
 // src/hle.c of VirtuaRacingDeluxeEnhanced. One view unit of the 32X is one arcade unit. The 32X draws nothing past 255 units
 // (FAR_LIMIT), and there its rules put the hills behind a far building in front of its wall. So past that depth a face sorts by
 // its farthest corner, and a face with a bias half a unit farther.
+// Rule 7 (GitHub issue 11) is not a rule of the 32X: the builder gives it to a face that lies on a face of rule 3, as a line on
+// its road. The 32X sorts in steps of 1/8 unit and draws the faces of one step in the order of its data, the road first. With
+// the exact depths used here, the rounding of the corners could put a line behind its road. So it sorts 1/8 unit nearer.
 float model1::flat_face_depth(unsigned rule, const point_t &a, const point_t &b, const point_t &c, const point_t &d)
 {
 	constexpr float far_limit = 255;
@@ -1671,6 +1674,7 @@ float model1::flat_face_depth(unsigned rule, const point_t &a, const point_t &b,
 		const float average = corners ? sum / corners : a.z;
 		return average < far_limit ? average : farthest;
 	}
+	if (rule == 7) return farthest - 0.125f;
 	const float bias = rule == 4 ? 24 : rule == 5 ? 16 : rule == 6 ? 36 : 0;
 	if (bias == 0 || farthest + bias < far_limit) return farthest + bias;
 	return std::max(far_limit, farthest + 0.5f);
@@ -2430,7 +2434,8 @@ void model1::push_object(uint32_t tex_adr, uint32_t poly_adr, uint32_t size, flo
 		}
 		// vr-complete (GitHub issue 8): a flat face (colour mode 2) of a 32X course sorts as the 32X sorts it. Bits 12-14 of its
 		// colour word: 1 the average depth of its corners, 2 the nearest, 3 the farthest, 4, 5 and 6 the farthest plus 24, 16
-		// and 36 units (the road and the sand, so a line or a fence comes after them). 0: the z mode of the record, as above.
+		// and 36 units (the road and the sand, so a line or a fence comes after them), 7 the farthest less 1/8 unit (a line on its
+		// road). 0: the z mode of the record, as above.
 		if (((surface.material >> 10) & 3) == 2 && (surface.material >> 12) & 7)
 			cquad.z = flat_face_depth((surface.material >> 12) & 7, *old_p1, *old_p0, *p0, *p1);
 		if (surface.depth_bias != 0) {

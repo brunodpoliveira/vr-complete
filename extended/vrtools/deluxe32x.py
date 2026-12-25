@@ -569,6 +569,50 @@ def sort_of(flags: int) -> int:
     return mode + 1 if mode < 6 else 3            # (12 and 14: no face has them. The 32X takes the farthest corner)
 
 
+# A face that lies on another face, both with the farthest corner as their sort depth: a line on its road face, a window on its
+# wall (GitHub issue 11). When the view is square to the edge where the two end, the two depths are equal but for the rounding
+# of the corners, and the program, which sorts by the exact depth, drew the road over its line. The 32X puts the faces in steps
+# of 1/8 unit and draws the faces of one step in the order of its data, the road first. So such a face has a rule of its own,
+# and the program sorts it 1/8 unit nearer.
+SORT_FARTHEST = 3
+SORT_ON_FACE = 7
+ON_FACE_PLANE = 0.2   # (arcade units) the corners of the face are this near the plane of the face under it (a road face with a
+                      # twist: two lines of Highland are 0.15 off its plane)
+ON_FACE_EDGE = 0.1    # and not farther than this past its edges (the corners in the ROM are in steps of 1/32)
+
+
+def faces_on_faces(faces: list) -> set[int]:
+    """The numbers of the faces of `faces`, (corners, sort rule, piece of the ground) in the order of the ROM, that lie on a
+    larger face with the same rule SORT_FARTHEST. In one piece, the face under it comes first in the ROM."""
+    import numpy as np
+    known = []
+    for k, (corners, rule, piece) in enumerate(faces):
+        if rule != SORT_FARTHEST:
+            continue
+        p = np.array(corners, dtype=float)
+        normal = sum((np.cross(p[i] - p[0], p[i + 1] - p[0]) for i in range(1, len(p) - 1)), np.zeros(3))
+        size = float(np.linalg.norm(normal))
+        if size > 1e-6:
+            known.append((k, piece, p, normal / size, size))
+    if not known:
+        return set()
+    low, high = np.array([p.min(0) for _, _, p, _, _ in known]), np.array([p.max(0) for _, _, p, _, _ in known])
+    sizes, reach = np.array([size for *_, size in known]), ON_FACE_PLANE + ON_FACE_EDGE
+    out = set()
+    for k, piece, p, _, size in known:
+        under = (low <= p.min(0) + reach).all(1) & (high >= p.max(0) - reach).all(1) & (sizes > size)
+        for j in np.flatnonzero(under):
+            other, home, q, normal, _ = known[j]
+            if (home == piece and other > k) or np.abs((p - q[0]) @ normal).max() > ON_FACE_PLANE:
+                continue
+            edges = np.roll(q, -1, axis=0) - q
+            inward = np.cross(normal, edges) / np.maximum(np.linalg.norm(edges, axis=1), 1e-9)[:, None]
+            if all(((p - corner) @ way).min() >= -ON_FACE_EDGE for corner, way in zip(q, inward)):
+                out.add(k)
+                break
+    return out
+
+
 def split_line(polygons, section: int, timing: int) -> tuple[tuple[float, float], tuple[float, float]]:
     """The two ends (x, z in arcade units) of the split line `timing` of the game on the main route (GitHub issue 8, report 6):
     the edge between the road of `section`, the section with this timing number, and the road of the section before it. The game
@@ -599,7 +643,7 @@ def course_source(data: bytes, name: str):
     from vrtools import coursekit
     from vrtools.convert.ps2course import _TriIndex
     _, grid, pal = next(c for c in COURSES if c[0] == name)
-    faces = []
+    faces, pieces = [], []
     for cell in struct.unpack_from(">1024I", data, grid):
         if cell == EMPTY_CELL:
             continue
@@ -610,6 +654,9 @@ def course_source(data: bytes, name: str):
             p = [v for k, v in enumerate(p) if v != p[k - 1]]               # (a corner given two times)
             if len(p) >= 3:
                 faces.append((p, entry, sort_of(flags), bool(flags & ONE_SIDED)))
+                pieces.append(cell)
+    on_faces = faces_on_faces([(p, sort, piece) for (p, _, sort, _), piece in zip(faces, pieces)])
+    faces = [(p, entry, SORT_ON_FACE if k in on_faces else sort, sided) for k, (p, entry, sort, sided) in enumerate(faces)]
     tris, entries = [], []
     for p, entry, _, _ in faces:
         # A fan. The corners go the other way (GitHub issue 8): with `one_sided` the arcade draws a face from one side only,
@@ -695,5 +742,5 @@ def course_source(data: bytes, name: str):
     course.deluxe_sky = deluxe32x_sky.undither(deluxe32x_sky.plane(data, version(data), name))   # (convert.ps2course.panorama)
     course.deluxe_report = {**course.source_report, "road_polygons": len(polygons), "sections": len(main), "split_sections": gate_sections,
                             "forks": [(len(f), a, b) for f, a, b in forks], "fork_road_triangles": int(fork_ground.sum()),
-                            "faces": len(faces)}
+                            "faces": len(faces), "faces_on_faces": len(on_faces)}
     return course
