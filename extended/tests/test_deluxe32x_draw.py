@@ -6,6 +6,8 @@
 - The faces of a 32X course are unlit (`geometry.UNLIT`): the 32X draws them in their palette colours, and the arcade's
   light made the buildings of Sand Park half as bright. The program draws a face of colour word mode 2 unlit in its palette
   colour as it is.
+- A line on a road face with the same sort rule has a rule of its own, 1/8 unit nearer (`deluxe32x.faces_on_faces`, GitHub
+  issue 11). With the rule of the 32X alone, the rounding of the corners put it behind the road in some directions.
 - Each face is seen from one side or from both, as its header says (`deluxe32x.ONE_SIDED`, report 6). With each face
   one-sided, the windows of far walls and the high road from below went away.
 - The C.P. gantries stand on the yellow lines of the road (`deluxe32x.split_line`, report 6).
@@ -26,6 +28,22 @@ from vrtools.convert.geometry import SORT_SHIFT, UNLIT, WorldQuad, assign_colour
 def test_the_sort_rule_comes_from_the_header_of_the_face():
     assert [D.sort_of(mode) for mode in (0, 2, 4, 6, 8, 10)] == [1, 2, 3, 4, 5, 6]
     assert D.sort_of(0x10 | 8 | 1) == 5                           # the other bits of the header do not change it
+
+
+def test_a_line_on_a_road_face_has_a_rule_of_its_own():
+    def level(x0, z0, x1, z1, y=0.0):
+        return [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
+    road, line = level(0, 0, 18, 14), level(2, 0, 2.3, 14.03)      # (the line ends one rounding step past the edge)
+    on = lambda *faces: D.faces_on_faces(list(faces))
+    assert on((road, 3, 1), (line, 3, 1)) == {1}
+    assert on((road, 3, 1), (line[::-1], 3, 1)) == {1}             # the winding of the two does not matter
+    assert on((line, 3, 1), (road, 3, 1)) == set()                 # the ROM draws the road after it: not a line on the road
+    assert on((line, 3, 2), (road, 3, 1)) == {0}                   # (two pieces have no order between them)
+    assert on((road, 5, 1), (line, 3, 1)) == set()                 # a road with a bias is always behind its lines
+    assert on((road, 3, 1), (line, 1, 1)) == set()
+    assert on((road, 3, 1), (level(2, 0, 2.3, 28), 3, 1)) == set()          # it goes on over the next road face
+    assert on((road, 3, 1), (level(2, 0, 2.3, 14, y=1.0), 3, 1)) == set()   # above the road
+    assert on((road, 3, 1), ([(2, 0, 5), (2.3, 0, 5), (2.3, 3, 5), (2, 3, 5)], 3, 1)) == set()      # a post on the road
 
 
 def test_an_unlit_face_has_a_colour_word_of_its_own():
@@ -119,6 +137,32 @@ def test_a_course_has_faces_of_one_side_and_of_two_and_its_gates_on_the_yellow_l
     for ends, faces in zip(course.gate_lines, yellow_lines(conv, course, frame)):
         assert math.dist(ends[0][[0, 2]], ends[1][[0, 2]]) == pytest.approx(30, abs=0.1)
         assert faces and min(f.min() for f in faces) < 0.2        # a yellow line starts at the split line
+
+
+def in_plan(face, point):
+    """`point` lies in `face` (convex), seen from above."""
+    edges, way = np.roll(face, -1, axis=0) - face, np.asarray(point) - face
+    side = edges[:, 0] * way[:, 2] - edges[:, 2] * way[:, 0]
+    return bool((side >= 0).all() or (side <= 0).all())
+
+
+def test_no_road_face_of_highland_hides_its_lines(highland):
+    """GitHub issue 11: the two white lines of a road segment went away when the car looked square to the end of the segment."""
+    assert highland.deluxe_report["faces_on_faces"] == 62
+    faces = [(np.array(corners), rgb, rule) for corners, rgb, rule, _ in highland.whole_faces]
+    greys = [f for f in faces if f[2] == 3 and np.ptp(f[1]) == 0 and 49 < f[1][0] < 120 and np.ptp(f[0][:, 1]) < 2]
+    marked = [f for f in faces if f[2] == D.SORT_ON_FACE and f[1] in ((213, 213, 213), (246, 205, 0))]
+    assert len(marked) == 22
+    yaw = np.radians(np.arange(0, 360, 0.25))
+    ways = np.stack([np.cos(yaw), np.full(len(yaw), -0.12), np.sin(yaw)])
+    tight = 0
+    for p, _, _ in marked:
+        under = [q for q, _, _ in greys if abs(q[:, 1].mean() - p[:, 1].mean()) < 1.5 and in_plan(q, p.mean(0))]
+        assert under
+        past = max(float(((p @ ways).max(0) - (q @ ways).max(0)).max()) for q in under)
+        tight += past > 0                                         # with the rule of the 32X alone, the road can hide it
+        assert past < 0.125                                       # with 1/8 unit nearer, it cannot
+    assert tight >= 6
 
 
 @pytest.mark.parametrize("near_detail", [None, 120.0])           # (a plan can ask for finer faces near the track: a 32X course has none)
