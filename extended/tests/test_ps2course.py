@@ -84,6 +84,9 @@ def test_collision_tarmac_first_then_verges_then_walls(ring):
     widths = [_m.dist(q.corners[0], q.corners[1]) for q in col.quads[:n_t]]
     assert min(widths) >= 2 * HALF + KERB - 1.5                 # the tarmac band reaches over the outer kerb
     assert sur.count(SURFACE_WALL) == 2 * len(secs)            # both sides walled all round
+    reach = [max(np.hypot(c[0], c[2]) for c in q.corners) - min(np.hypot(c[0], c[2]) for c in q.corners)
+             for q, kind in zip(col.quads, sur) if kind == SURFACE_WALL]
+    assert min(reach) > 11.0                                     # vr-complete: each strip 12 units wide (`widen_walls`)
     assert all(abs(s.kerb_right - (HALF + KERB)) <= 0.75 and s.kerb_left == s.left for s in secs)
     assert set(cells.values()) <= set(col.lists)
 

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from vrtools import coursekit, custom
+from vrtools.arcade.ps2entry import has_split_lines
 from vrtools.arcade.tgp import SURFACE_WALL
 from vrtools.convert import ps2course as PC
 from vrtools.convert.road import segment_credits, with_credits
@@ -109,6 +110,7 @@ def test_the_sample_track_with_a_fork(tmp_path):
     subprocess.run([sys.executable, str(SAMPLE), str(tmp_path / "fork"), "FORK LONG", "2.4", "--fork"], check=True, capture_output=True)
     course = custom.course_source(tmp_path / "fork")
     assert set(course.paths) == {"NORMAL", "FORK1"}
+    assert hasattr(course, "arcade_frame") and not has_split_lines(course)       # no C.P. gantries of the host: they stopped the build
     (length, split, join), = course.custom_report["forks"]
     assert length > 150 and 0 < split < join                     # 3 metres a point: about 570 metres
     assert course.custom_report["fork_road_triangles"] > 100
