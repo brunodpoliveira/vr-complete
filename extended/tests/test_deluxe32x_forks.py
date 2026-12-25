@@ -159,3 +159,65 @@ def test_no_hole_in_the_floor_at_the_ends_of_the_forks(roms, name):
     floor = [q for q, s in zip(col.quads, col.surface) if s != 5]
     walls = [q for q, s in zip(col.quads, col.surface) if s == 5]
     assert PC.fork_floor(floor, walls, conv.fork.lines) == []
+
+
+def _strip(x0, x1, y=0.0, z0=0.0, z1=8.0, d=(0.0, 1.0)):
+    from vrtools.convert.ps2course import _quad
+    return _quad([(x0, y, z1), (x1, y, z1), (x1, y, z0), (x0, y, z0)], d)
+
+
+def _span(q):
+    xs = [c[0] for c in q.corners]
+    return round(min(xs), 3), round(max(xs), 3)
+
+
+def test_a_wall_strip_grows_away_from_the_road_where_there_is_room():
+    """A car crossed the strip of 4 units on Sand Park Reverse: in the 32 frames after a hit the game does not test the walls
+    (docs/ROADMAP.md). A strip becomes 12 units wide, or as wide as the ground behind it permits."""
+    from vrtools.convert.ps2course import widen_walls
+    road, right, left = _strip(-10.0, 10.0), _strip(10.0, 14.0), _strip(-14.0, -10.0)
+    wide = widen_walls([right, left], [road])
+    assert [_span(w) for w in wide] == [(10.0, 22.0), (-22.0, -10.0)]
+    assert [w.attr for w in wide] == [right.attr, left.attr]                               # (the direction of the road)
+    behind = _strip(18.5, 40.0)                                                            # another road at the same level
+    assert _span(widen_walls([right], [road, behind])[0]) == (10.0, 18.0)
+    assert _span(widen_walls([right], [road, _strip(14.0, 40.0)])[0]) == (10.0, 14.0)      # no room: as before
+    assert _span(widen_walls([right], [road, _strip(14.0, 40.0, y=20.0)])[0]) == (10.0, 22.0)   # a bridge above does not count
+    under = _strip(12.0, 40.0)                                                             # the strip is over that road before
+    assert _span(widen_walls([right], [road, under])[0]) == (10.0, 14.0)
+    other = _strip(17.0, 21.0, d=(0.0, -1.0))                                              # the wall of a road the other way
+    assert _span(widen_walls([right, other], [road])[0]) == (10.0, 18.0)
+    divider = _strip(-1.5, 1.5)                                                            # not a strip of the road's edge
+    assert widen_walls([divider], [road]) == [divider]
+
+
+@pytest.mark.parametrize("name, walls_least", [("SAND PARK", 1200), ("HIGHLAND", 800)])
+def test_the_walls_of_the_32x_courses_are_wide_and_cover_no_more_road(roms, name, walls_least):
+    """Each strip keeps its inner side, and no point of a road is in a wall that was not in one before."""
+    from vrtools.convert import ps2course as PC
+    from vrtools.convert.collision import _point_in_xz
+    course = D.course_source(roms["JAPAN"], name)
+    seen = []
+    keep = PC.widen_walls
+
+    def watch(walls, floor):
+        seen.append((list(walls), list(floor), keep(walls, floor)))
+        return seen[-1][2]
+    PC.widen_walls = watch
+    try:
+        PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
+    finally:
+        PC.widen_walls = keep
+    (before, floor, after), = seen
+    grown = [max(np.hypot(a[0] - b[0], a[2] - b[2]) for a, b in zip(p.corners, q.corners)) for p, q in zip(before, after)]
+    assert sum(g > 7.9 for g in grown) > walls_least
+    assert all(sum(a == b for a, b in zip(p.corners, q.corners)) >= 2 for p, q in zip(before, after))
+    lo = np.array([np.min(q.corners, axis=0) for q in after])
+    hi = np.array([np.max(q.corners, axis=0) for q in after])
+    for f in floor:
+        c = np.array(f.corners)
+        for u, v in [(u, v) for u in (0.1, 0.5, 0.9) for v in (0.1, 0.5, 0.9)]:
+            x, y, z = (c[0] * (1 - u) + c[1] * u) * (1 - v) + (c[3] * (1 - u) + c[2] * u) * v
+            near = np.flatnonzero((lo[:, 0] <= x) & (hi[:, 0] >= x) & (lo[:, 2] <= z) & (hi[:, 2] >= z) & (abs(lo[:, 1] - y) < PC.WIDE_LEVEL))
+            now = [k for k in near if _point_in_xz(after[k].corners, x, z)]
+            assert not now or any(_point_in_xz(before[k].corners, x, z) for k in near), (f, now)

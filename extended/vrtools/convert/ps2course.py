@@ -32,6 +32,9 @@ SCAN_STEP = 0.5
 MAX_GROUND = 40.0                   # a verge reaches at most this far past the tarmac (collision.MARGIN)
 SECTION_SPACING = 8.0               # cross-sections every 8 units (the Saturn slices' ~8.6)
 WALL_STRIP = 4.0                    # the run-off's edge strip (surface 5) where a wall stands
+WIDE_STRIPS = (12.0, 8.0, 6.0)      # `widen_walls`: the widths to try, the widest first (12: collision.WALL_WIDTH)
+WIDE_MARGIN = 1.0                   # ... the added part may cover this much of other ground
+WIDE_LEVEL = 12.0                   # ... ground farther than this above or below the strip does not count
 MIN_VERGE = 1.0
 INNER_MARGIN = 4.0                  # a wall crossing the scan line this far or more inside the tarmac edge, with tarmac beyond it,
                                     # stands IN the road (Beltway's divider of pylons at road points 54-64): not the road's edge
@@ -507,8 +510,69 @@ def _sides(a: Section, b: Section, d, walls: list) -> tuple:
     return tuple(vs)
 
 
+def _strip_ends(w: Quad16, floor_c: np.ndarray) -> list[tuple[int, int]] | None:
+    """The two short sides of the wall strip `w` as (inner corner, outer corner): the sides of WALL_STRIP length. The inner
+    corners are the ones nearer the ground that the strip borders (`floor_c`, the nearest points of it). None when `w` is not
+    a strip of that width."""
+    c = np.array(w.corners)[:, [0, 2]]
+    long = [float(np.hypot(*(c[(k + 1) % 4] - c[k]))) for k in range(4)]
+    k = 0 if abs(long[0] - WALL_STRIP) + abs(long[2] - WALL_STRIP) < abs(long[1] - WALL_STRIP) + abs(long[3] - WALL_STRIP) else 1
+    if max(abs(long[k] - WALL_STRIP), abs(long[k + 2] - WALL_STRIP)) > 0.05:
+        return None
+    one, two = (k, (k + 3) % 4), ((k + 1) % 4, (k + 2) % 4)         # the two long sides
+    def away(side):
+        return float(np.hypot(*(floor_c - c[list(side)].mean(0)).T).min())
+    (a, b), (e, f) = (one, two) if away(one) <= away(two) else (two, one)
+    return [(a, e), (b, f)]
+
+
+def widen_walls(walls: list[Quad16], floor: list[Quad16]) -> list[Quad16]:
+    """vr-complete: each wall strip of `walls` as wide as WIDE_STRIPS allows, outward from the road, where the wider strip covers
+    no more of the `floor` (roads and verges at its level) and no wall of another direction. A hit starts a response of the game
+    of 32 frames, and in that time the game does not test the walls (`0xfebdbe`). On Sand Park Reverse a car crossed a strip of
+    WALL_STRIP units in that time and was outside the tunnel (docs/ROADMAP.md)."""
+    if not walls or not floor:
+        return list(walls)
+    def boxes(quads):
+        p = np.array([[(c[0], c[2]) for c in q.corners] for q in quads])
+        return p.min(1), p.max(1), np.array([q.centre[1] for q in quads]), p
+    flo, fhi, fy, fp = boxes(floor)
+    wlo, whi, wy, _ = boxes(walls)
+    turn = np.array([w.attr & 0xFFFF for w in walls])
+    out = []
+    for i, w in enumerate(walls):
+        reach = max(WIDE_STRIPS) + WIDE_MARGIN
+        near = np.flatnonzero((flo < whi[i] + reach).all(1) & (fhi > wlo[i] - reach).all(1) & (abs(fy - w.centre[1]) < WIDE_LEVEL))
+        off = abs((turn - turn[i] + 0x8000) % 0x10000 - 0x8000)
+        others = np.flatnonzero((wlo < whi[i] + reach).all(1) & (whi > wlo[i] - reach).all(1) & (abs(wy - w.centre[1]) < WIDE_LEVEL)
+                                & (off > 0x2000))                    # (more than 45 degrees: the wall of another road, or its far side)
+        edge = fp[near]
+        ends = _strip_ends(w, np.concatenate([edge.reshape(-1, 2), ((edge + np.roll(edge, 1, 1)) / 2).reshape(-1, 2)])) if len(near) else None
+        wide = w
+        if ends is not None:
+            solid = [floor[j] for j in near] + [walls[j] for j in others]
+            (a, b), (e, f) = ends
+            old = {b: w.corners[b], f: w.corners[f]}                 # (the outer side of the strip as it was)
+            for width in WIDE_STRIPS:
+                c = [np.array(p) for p in w.corners]
+                for one, two in ends:
+                    d = c[two][[0, 2]] - c[one][[0, 2]]
+                    c[two][[0, 2]] = c[one][[0, 2]] + d * width / math.hypot(*d)
+                inner, outer = (c[e] - c[a])[[0, 2]], (c[f] - c[b])[[0, 2]]
+                if float(inner @ outer) <= 0.0:                      # (inside a bend the outer corners pass each other)
+                    continue
+                centre = tuple(float(sum(p[k] for p in c) / 4) for k in range(3))
+                q = Quad16(tuple(tuple(float(v) for v in p) for p in c), centre, w.attr)
+                added = replace(q, corners=tuple(old[{a: b, e: f}[k]] if k in (a, e) else q.corners[k] for k in range(4)))
+                if all(_apart(added, s, WIDE_MARGIN) for s in solid):
+                    wide = q
+                    break
+        out.append(wide)
+    return out
+
+
 def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | None = None,
-              clear_lane: bool = False, fork: "ForkPieces | None" = None) -> tuple[Collision, dict[int, int]]:
+              clear_lane: bool = False, fork: "ForkPieces | None" = None, wide_walls: bool = False) -> tuple[Collision, dict[int, int]]:
     """The course's collision: per section pair a tarmac quad (the band out to the PS2's kerb strips: a kerb is driven as the
     road, and separate kerb quads made Mountain's collision 41 % larger than its slot holds), a verge each side out to the
     drawn ground or the wall
@@ -523,7 +587,8 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
     track). Where the pit wall starts, the road's verge and wall run from the outer edge of the mouth to the pit wall, across
     the lane: measured on the sample, the car hit that wall and the pit stop did not start.
     vr-complete (report 24): `fork` adds the road of the forks of a custom track (`fork_pieces`): its tarmac after the lap's
-    own tarmac and before the pit lane, its verges and its walls after the lap's."""
+    own tarmac and before the pit lane, its verges and its walls after the lap's.
+    vr-complete: `wide_walls` makes the wall strips wider where there is room (`widen_walls`)."""
     slices, walls = [], []
     seconds: dict[int, list[Quad16]] = {}           # slice -> its other tarmac pieces, in lap order
 
@@ -574,6 +639,8 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
         tarmac, verges, walls = tarmac + fork.tarmac, verges + fork.verges, walls + fork.walls
         verges = verges + fork_floor(tarmac + verges + extra, walls, fork.lines)
     tarmac = tarmac + extra                   # after the lap's own tarmac (the segment array credits them to the nearest points)
+    if wide_walls:
+        walls = widen_walls(walls, tarmac + verges)
     quads = tarmac + verges + walls
     surface = bytes([SURFACE_TARMAC] * len(tarmac) + [SURFACE_GRASS] * len(verges) + [SURFACE_WALL] * len(walls))
     lists, cells = cell_lists(quads, last=set(range(len(tarmac))))
@@ -1784,7 +1851,7 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
     lane = pit_lane(course, frame, ground, secs, pts) if pit else None
     fork = fork_pieces(course, frame, ground.view(ROAD_KINDS + (FORK_KIND,), GROUND_KINDS), walls, secs, pts) if has_fork else None
     col, cells = collision(secs, lane.quads if lane else (), lane.entry if lane else None,
-                           clear_lane=getattr(course, "plain_pit", False), fork=fork)
+                           clear_lane=getattr(course, "plain_pit", False), fork=fork, wide_walls=getattr(course, "wide_walls", False))
     pit_quad = col.n_tarmac - (len(lane.quads) + 1) + lane.entry if lane else None
     cs, hs = np.array([s.centre for s in secs]), np.array([s.height for s in secs])
     heights = [hs[int(np.argmin(((cs - p) ** 2).sum(1)))] for p in pts]
