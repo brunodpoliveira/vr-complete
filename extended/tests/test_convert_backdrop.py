@@ -34,12 +34,11 @@ def test_limits_hold_on_noise():
 
 def test_the_reserved_tiles():
     """Layer 3 fills above and below the band with tile 0x3000 and the host's fill code (Review Focus 1)."""
-    from vrtools.convert.backdrop import TOP_CODE, convert_panorama
+    from vrtools.convert.backdrop import TOP_CODE, convert_panorama, tile_pixels
     p, _ = convert_panorama(_noise(2), top_row=40.0, column_offset=0, fill_code=FILL)
     assert p.map[0, 0] == TOP_CODE and p.map[-1, 0] == FILL               # the game fills layer 3 from these two entries
     for code in (TOP_CODE, FILL):
-        px = np.frombuffer(p.tiles[code], np.uint8)
-        idx = np.stack([px >> 4, px & 15], -1).ravel()
+        idx = tile_pixels(p.tiles[code])
         assert len(set(idx.tolist())) == 1 and idx[0] != 0, hex(code)
 
 
@@ -58,12 +57,12 @@ def test_real_panoramas_convert_within_budget(saturn_cue):
 
 def _drawn(p):
     """The band as the arcade draws it: (rows * 8, 2048, 3), 0..31."""
+    from vrtools.convert.backdrop import tile_pixels
     out = np.zeros((p.map.shape[0] * 8, p.map.shape[1] * 8, 3))
     for r in range(p.map.shape[0]):
         for c in range(p.map.shape[1]):
             code = int(p.map[r, c])
-            px = np.frombuffer(p.tiles[code], np.uint8)
-            idx = np.stack([px >> 4, px & 15], -1).reshape(8, 8)
+            idx = tile_pixels(p.tiles[code]).reshape(8, 8)
             pal = np.array([[w & 31, (w >> 5) & 31, (w >> 10) & 31] for w in p.palettes[code >> 7]], float)
             out[r * 8:r * 8 + 8, c * 8:c * 8 + 8] = pal[idx]
     return out
@@ -158,3 +157,14 @@ def test_the_ps2_sky_resize():
     flat = SimpleNamespace(rgb=lambda: np.full((256, 256, 3), 80, np.uint8))
     rgb = panorama_rgb(SimpleNamespace(skies={"sky0a": flat, "sky0b": flat}))
     assert rgb.shape == (512, 2560, 3) and np.allclose(rgb, 10.0)
+
+
+def test_a_tile_has_the_byte_order_of_the_tile_chip():
+    """vr-complete (GitHub issue 9): the tile chip draws the high byte of each halfword first, and the ROM holds the low byte
+    first, as the panels of the game do (`panel.char_bytes`). Without the swap, each background had vertical spikes."""
+    from vrtools.arcade.panel import char_bytes
+    from vrtools.convert.backdrop import tile_bytes, tile_pixels
+    ix = np.arange(64) % 16
+    assert tile_bytes(ix)[:4] == bytes([0x23, 0x01, 0x67, 0x45])
+    assert tile_bytes(ix) == bytes(char_bytes(ix.reshape(8, 8).tolist()))
+    assert (tile_pixels(tile_bytes(ix)) == ix).all()

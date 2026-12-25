@@ -43,6 +43,8 @@ FORK_KIND = 0x40                    # vr-complete (report 24): the road of a for
                                     # kind of the PS2 disc. The road of the course is scanned without it, and each fork with it
 FORK_SPACING = 6.0                  # the sections of a fork are this far apart along its line
 FORK_OPEN_NEAR = 30.0               # `open_to_road` on a 32X course: the sections this near a fork's line
+HOLE_CELL, HOLE_REACH, HOLE_MIN = 0.25, 45.0, 0.25   # vr-complete (GitHub issue 10, `fork_floor`): the grid step and its reach about
+                                    # the end of a fork (units), and the smallest hole that gets a quad (square units)
 FORK_ON = 1.0                       # a section of a fork is kept when its band reaches this near the line of the fork or nearer
 FORK_WIDE = 1.5                     # vr-complete (GitHub issue 8, report 4): a band of a fork wider than this many times the
                                     # middle width of its fork is clipped to that width about the line of the fork
@@ -570,6 +572,7 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
         from vrtools.convert.collision import _point_in_xz
         walls = [w for w in walls if not (_across(w) and any(_point_in_xz(t.corners, w.centre[0], w.centre[2]) for t in fork.tarmac))]
         tarmac, verges, walls = tarmac + fork.tarmac, verges + fork.verges, walls + fork.walls
+        verges = verges + fork_floor(tarmac + verges + extra, walls, fork.lines)
     tarmac = tarmac + extra                   # after the lap's own tarmac (the segment array credits them to the nearest points)
     quads = tarmac + verges + walls
     surface = bytes([SURFACE_TARMAC] * len(tarmac) + [SURFACE_GRASS] * len(verges) + [SURFACE_WALL] * len(walls))
@@ -956,6 +959,72 @@ def _fork_bands(kept: list) -> list:
                                ground_left=left if cut_left else sec.ground_left, ground_right=right if cut_right else sec.ground_right,
                                wall_left=None if cut_left else sec.wall_left, wall_right=None if cut_right else sec.wall_right,
                                divider=None, divider_end=None), p))
+    return out
+
+
+def fork_floor(quads: list[Quad16], walls: list[Quad16], lines: list) -> list[Quad16]:
+    """vr-complete (GitHub issue 10): a grass quad over each hole in the floor at the two ends of a fork. Where a fork joins the
+    road of the course, the band of the course becomes wider in one step, and its oblique edge, the last band of the fork and
+    their verges can leave a part of the ground with no quad. On Sand Park a hole of 5 by 3 units was at the tip of the island
+    where the shortcut joins: a car on it had no floor, and the game turned it around and put it on the other road.
+    `quads`: the floor (tarmac and verges), `walls`: the wall strips, `lines`: the lines of the forks. A grid of HOLE_CELL
+    units within HOLE_REACH of each end shows the cells with no quad. A hole is a closed group of them with no wall beside it
+    (a crack along a wall is no hole: a car hits the wall there). Its quad is the smallest rectangle over it, along the
+    fork, on the plane through the heights around it."""
+    out: list[Quad16] = []
+    n = int(2 * HOLE_REACH / HOLE_CELL)
+    for line in lines:
+        for end, before in ((line[0], line[1]), (line[-1], line[-2])):
+            ox, oz = end[0] - HOLE_REACH, end[1] - HOLE_REACH
+            gx, gz = np.meshgrid(ox + (np.arange(n) + 0.5) * HOLE_CELL, oz + (np.arange(n) + 0.5) * HOLE_CELL)
+
+            def covered(some) -> np.ndarray:
+                grid = np.full((n, n), -1, dtype=int)
+                for i, q in enumerate(some):
+                    c = q.corners
+                    xs, zs = [p[0] for p in c], [p[2] for p in c]
+                    i0, i1 = max(0, int((min(xs) - ox) / HOLE_CELL) - 1), min(n, int((max(xs) - ox) / HOLE_CELL) + 2)
+                    k0, k1 = max(0, int((min(zs) - oz) / HOLE_CELL) - 1), min(n, int((max(zs) - oz) / HOLE_CELL) + 2)
+                    if i0 >= i1 or k0 >= k1:
+                        continue
+                    x, z = gx[k0:k1, i0:i1], gz[k0:k1, i0:i1]
+                    side = [(c[(j + 1) % 4][0] - c[j][0]) * (z - c[j][2]) - (c[(j + 1) % 4][2] - c[j][2]) * (x - c[j][0]) for j in range(4)]
+                    inside = np.logical_or(np.all([s <= 1e-9 for s in side], axis=0), np.all([s >= -1e-9 for s in side], axis=0))
+                    grid[k0:k1, i0:i1][inside] = i
+                return grid
+            floor, wall = covered(quads + out), covered(walls) >= 0
+            empty = (floor < 0) & ~wall
+            seen = np.zeros((n, n), dtype=bool)
+            for k, i in zip(*np.nonzero(empty)):
+                if seen[k, i]:
+                    continue
+                seen[k, i] = True
+                cells, rim, is_open = [(k, i)], set(), False
+                for a, b in cells:                             # (the list grows while it is read)
+                    for u, v in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+                        if not (0 <= u < n and 0 <= v < n) or wall[u, v]:
+                            is_open = True                     # not closed, or a crack along a wall
+                        elif not empty[u, v]:
+                            rim.add((u, v))
+                        elif not seen[u, v]:
+                            seen[u, v] = True
+                            cells.append((u, v))
+                if is_open or len(cells) * HOLE_CELL ** 2 < HOLE_MIN:
+                    continue
+                d = np.array([end[0] - before[0], end[1] - before[1]], float)
+                d = d / np.hypot(*d) * (1.0 if end is line[-1] else -1.0)
+                r = np.array([d[1], -d[0]])
+                p = np.array([(gx[c], gz[c]) for c in cells])
+                along, across = p @ d, p @ r
+                a0, a1, b0, b1 = along.min() - 2 * HOLE_CELL, along.max() + 2 * HOLE_CELL, across.min() - 2 * HOLE_CELL, across.max() + 2 * HOLE_CELL
+                edge = [(gx[c], gz[c], tgp_height((quads + out)[floor[c]].corners, gx[c], gz[c])) for c in sorted(rim)]
+                m = np.array([(x - p[0][0], z - p[0][1], 1.0) for x, z, _ in edge])
+                plane = np.linalg.lstsq(m, np.array([h for _, _, h in edge]), rcond=None)[0]
+
+                def corner(a: float, b: float) -> tuple[float, float, float]:
+                    x, z = d * a + r * b
+                    return (float(x), float((x - p[0][0]) * plane[0] + (z - p[0][1]) * plane[1] + plane[2]), float(z))
+                out.append(_quad([corner(a1, b0), corner(a1, b1), corner(a0, b1), corner(a0, b0)], d))
     return out
 
 
