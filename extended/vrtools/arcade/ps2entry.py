@@ -64,6 +64,12 @@ def road_across(line: list[tuple[float, float]], quads) -> callable:
     return across
 
 
+def has_split_lines(course) -> bool:
+    """vr-complete: true for a 32X course, which gets the C.P. gantries of its host. A custom track has no split lines. Its number
+    of checkpoints can differ from the host's, and then `spawn.replace_entities` stops the build (from release 0.9.1 to 0.10.2)."""
+    return getattr(course, "gate_lines", None) is not None
+
+
 def gantry_places(gate_lines, frame, line: list[tuple[float, float]], checkpoints: tuple[int, ...]) -> list:
     """vr-complete (GitHub issue 8, report 6): the place of the gantry of each checkpoint after the start line on its split line
     (`deluxe32x.split_line`, the two ends of each one in the PS2 frame, in lap order): ((x, z), the direction of travel square to
@@ -433,9 +439,10 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     cps = gate_checkpoints(conv.gates, len(cl))
     picture = course_picture(None, lap, None, None, faces=PC.picture_faces(course, frame), sea=PC.is_water)
     # vr-complete (GitHub issue 8, report 3): a PS2 course draws its own gates, so the host's C.P. gantries stay out. A 32X
-    # course (`arcade_frame`) has no gate in its ground models (the 32X game draws its C.P. banners apart), so it gets the
+    # course (`gate_lines`) has no gate in its ground models (the 32X game draws its C.P. banners apart), so it gets the
     # host's gantries at its two checkpoints, the two split lines of the 32X game.
-    deluxe = hasattr(course, "arcade_frame")
+    # A custom track has an `arcade_frame` too, but no split lines, and 1 to 4 checkpoints: it gets no gantries (`has_split_lines`).
+    deluxe = has_split_lines(course)
     # (report 4: the start gantry at the middle of the lap's tarmac, square to it. Report 6: each C.P. gantry on the yellow line of
     # its split, square to that line, with a list as wide as it)
     lines = getattr(course, "gate_lines", None)

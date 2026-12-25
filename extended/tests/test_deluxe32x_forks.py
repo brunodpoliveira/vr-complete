@@ -194,9 +194,11 @@ def test_a_wall_strip_grows_away_from_the_road_where_there_is_room():
 @pytest.mark.parametrize("name, walls_least", [("SAND PARK", 1200), ("HIGHLAND", 800)])
 def test_the_walls_of_the_32x_courses_are_wide_and_cover_no_more_road(roms, name, walls_least):
     """Each strip keeps its inner side, and no point of a road is in a wall that was not in one before."""
+    from vrtools.arcade.ps2entry import has_split_lines
     from vrtools.convert import ps2course as PC
     from vrtools.convert.collision import _point_in_xz
     course = D.course_source(roms["JAPAN"], name)
+    assert has_split_lines(course)                               # a 32X course gets the C.P. gantries, a custom track does not
     seen = []
     keep = PC.widen_walls
 

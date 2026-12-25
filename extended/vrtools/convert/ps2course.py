@@ -572,7 +572,7 @@ def widen_walls(walls: list[Quad16], floor: list[Quad16]) -> list[Quad16]:
 
 
 def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | None = None,
-              clear_lane: bool = False, fork: "ForkPieces | None" = None, wide_walls: bool = False) -> tuple[Collision, dict[int, int]]:
+              clear_lane: bool = False, fork: "ForkPieces | None" = None) -> tuple[Collision, dict[int, int]]:
     """The course's collision: per section pair a tarmac quad (the band out to the PS2's kerb strips: a kerb is driven as the
     road, and separate kerb quads made Mountain's collision 41 % larger than its slot holds), a verge each side out to the
     drawn ground or the wall
@@ -588,7 +588,7 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
     the lane: measured on the sample, the car hit that wall and the pit stop did not start.
     vr-complete (report 24): `fork` adds the road of the forks of a custom track (`fork_pieces`): its tarmac after the lap's
     own tarmac and before the pit lane, its verges and its walls after the lap's.
-    vr-complete: `wide_walls` makes the wall strips wider where there is room (`widen_walls`)."""
+    vr-complete: the wall strips are wider where there is room (`widen_walls`)."""
     slices, walls = [], []
     seconds: dict[int, list[Quad16]] = {}           # slice -> its other tarmac pieces, in lap order
 
@@ -639,8 +639,7 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
         tarmac, verges, walls = tarmac + fork.tarmac, verges + fork.verges, walls + fork.walls
         verges = verges + fork_floor(tarmac + verges + extra, walls, fork.lines)
     tarmac = tarmac + extra                   # after the lap's own tarmac (the segment array credits them to the nearest points)
-    if wide_walls:
-        walls = widen_walls(walls, tarmac + verges)
+    walls = widen_walls(walls, tarmac + verges)
     quads = tarmac + verges + walls
     surface = bytes([SURFACE_TARMAC] * len(tarmac) + [SURFACE_GRASS] * len(verges) + [SURFACE_WALL] * len(walls))
     lists, cells = cell_lists(quads, last=set(range(len(tarmac))))
@@ -1851,7 +1850,7 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
     lane = pit_lane(course, frame, ground, secs, pts) if pit else None
     fork = fork_pieces(course, frame, ground.view(ROAD_KINDS + (FORK_KIND,), GROUND_KINDS), walls, secs, pts) if has_fork else None
     col, cells = collision(secs, lane.quads if lane else (), lane.entry if lane else None,
-                           clear_lane=getattr(course, "plain_pit", False), fork=fork, wide_walls=getattr(course, "wide_walls", False))
+                           clear_lane=getattr(course, "plain_pit", False), fork=fork)
     pit_quad = col.n_tarmac - (len(lane.quads) + 1) + lane.entry if lane else None
     cs, hs = np.array([s.centre for s in secs]), np.array([s.height for s in secs])
     heights = [hs[int(np.argmin(((cs - p) ** 2).sum(1)))] for p in pts]
