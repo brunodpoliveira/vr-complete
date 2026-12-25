@@ -126,6 +126,19 @@ def _word(c: np.ndarray) -> int:
     return 0x8000 | b << 10 | g << 5 | r
 
 
+def tile_bytes(ix: np.ndarray) -> bytes:
+    """The 32 bytes of a tile of 64 pixel numbers, as character RAM holds them: two pixels a byte (the left one in the high half),
+    the two bytes of each halfword swapped (`panel.char_bytes`). vr-complete (GitHub issue 9): before, the bytes were not swapped,
+    so the tile chip drew pixels 2 and 3 before pixels 0 and 1, and the backgrounds had vertical spikes at a render scale of 1x."""
+    return (ix[0::2] << 4 | ix[1::2]).astype(np.uint8).reshape(-1, 2)[:, ::-1].tobytes()
+
+
+def tile_pixels(data: bytes) -> np.ndarray:
+    """The 64 pixel numbers of the 32 bytes of a tile, as the tile chip reads them (the reverse of `tile_bytes`)."""
+    b = np.frombuffer(data, np.uint8).reshape(-1, 2)[:, ::-1].reshape(-1)
+    return np.stack([b >> 4, b & 15], -1).ravel()
+
+
 def convert_panorama(sat: SaturnPanorama, top_row: float, column_offset: int, fill_code: int, rows: int = BAND_ROWS,
                      code_limit: int = CODE_LIMIT, v_scale: float = SCALE, top_fade: int = TOP_FADE) -> tuple[ArcadePanorama, dict]:
     target = _resample(saturn_rgb(sat), top_row, column_offset, rows, v_scale)                      # (H, 2048, 3), 0..31
@@ -173,7 +186,7 @@ def convert_panorama(sat: SaturnPanorama, top_row: float, column_offset: int, fi
     out_tiles: dict[int, bytes] = {}
 
     def pack(ix: np.ndarray) -> bytes:
-        return bytes((ix[0::2] << 4 | ix[1::2]).astype(np.uint8))
+        return tile_bytes(ix)
 
     for g, (pats, inv) in uniq.items():
         inv = inv.ravel()
@@ -213,8 +226,7 @@ def convert_panorama(sat: SaturnPanorama, top_row: float, column_offset: int, fi
     pal_rgb = {k: np.array([[w & 31, (w >> 5) & 31, (w >> 10) & 31] for w in v], float) for k, v in palettes.items()}
     drawn = np.empty_like(tiles)
     for i, code in enumerate(code_of_tile):
-        px = np.frombuffer(out_tiles[int(code)], np.uint8)
-        drawn[i] = pal_rgb[int(code) >> 7][np.stack([px >> 4, px & 15], -1).ravel()]
+        drawn[i] = pal_rgb[int(code) >> 7][tile_pixels(out_tiles[int(code)])]
     report = {"palettes": n_pal, "tiles": len(out_tiles), "mean_error": float(np.abs(drawn - tiles).mean() * 255 / 31)}
     assert tile_map.shape == (rows, BLOCK_COLUMNS * 8)
     return p, report

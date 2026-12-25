@@ -124,3 +124,38 @@ def test_a_car_on_the_line_of_the_sand_park_pit_lane_meets_no_wall(roms, sand_pa
     d /= np.hypot(*d)
     right = [(line[5][0] + lat * d[1], line[5][1] - lat * d[0]) for lat in np.arange(40.0, 60.0, 0.5)]
     assert any(any(inside(w, x, z) for w in walls) for x, z in right)
+
+
+def _floor_with_a_hole(gap: float):
+    """A road floor of 60 by 60 units about (0, 0), in four quads that leave a square of `gap` units open in the middle."""
+    from vrtools.convert.ps2course import _quad
+    g = gap / 2
+
+    def flat(x0, z0, x1, z1):
+        return _quad([(x, 2.0 + 0.1 * z, z) for x, z in ((x0, z1), (x1, z1), (x1, z0), (x0, z0))], (0.0, 1.0))
+    return [flat(-60, -60, -g, 60), flat(g, -60, 60, 60), flat(-g, -60, g, -g), flat(-g, g, g, 60)]
+
+
+def test_a_closed_hole_at_the_end_of_a_fork_gets_a_quad():
+    """GitHub issue 10: a hole in the floor at the end of a fork gets one quad, on the plane of the ground around it."""
+    from vrtools.convert.ps2course import fork_floor
+    line = np.array([(0.0, -200.0), (0.0, -100.0), (0.0, 0.0)])
+    quads = fork_floor(_floor_with_a_hole(4.0), [], [line])
+    assert len(quads) == 1
+    xs, zs = [p[0] for p in quads[0].corners], [p[2] for p in quads[0].corners]
+    assert min(xs) < -2 and max(xs) > 2 and min(zs) < -2 and max(zs) > 2 and max(xs) - min(xs) < 6 and max(zs) - min(zs) < 6
+    assert all(abs(y - (2.0 + 0.1 * z)) < 0.02 for _, y, z in quads[0].corners)
+    assert fork_floor(_floor_with_a_hole(0.0), [], [line]) == []                          # no hole, no quad
+    assert fork_floor(_floor_with_a_hole(4.0), quads, [line]) == []                       # a wall there: not a hole
+
+
+@pytest.mark.parametrize("name", ["SAND PARK", "HIGHLAND"])
+def test_no_hole_in_the_floor_at_the_ends_of_the_forks(roms, name):
+    """GitHub issue 10: the hole at the tip of the island of Sand Park turned the car around."""
+    from vrtools.convert import ps2course as PC
+    course = D.course_source(roms["JAPAN"], name)
+    conv = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
+    col = conv.collision
+    floor = [q for q, s in zip(col.quads, col.surface) if s != 5]
+    walls = [q for q, s in zip(col.quads, col.surface) if s == 5]
+    assert PC.fork_floor(floor, walls, conv.fork.lines) == []
