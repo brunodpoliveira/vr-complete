@@ -737,6 +737,7 @@ def course_source(data: bytes, name: str):
     # The two ends of each split line in the same frame: the C.P. gantries stand on them (`arcade.ps2entry.gantry_places`).
     course.gate_lines = [-(np.array([(x, course.kit_origin[1], z) for x, z in ends]) - course.kit_origin) for ends in gate_lines]
     course.steady_middle = True          # (convert.ps2course.build_lap: the line of the builder is the racing line of the game)
+    course.wide_walls = True             # (convert.ps2course.widen_walls: a car crossed a strip of 4 units)
     course.deluxe_props = turning_props(data, name)     # (arcade.ps2entry: frame objects, or the first frame in the cells)
     from vrtools import deluxe32x_sky
     course.deluxe_sky = deluxe32x_sky.undither(deluxe32x_sky.plane(data, version(data), name))   # (convert.ps2course.panorama)
