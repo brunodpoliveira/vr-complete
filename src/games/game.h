@@ -166,6 +166,7 @@ struct render_object
 	// key in the older list's paired slot, its transform blended with that one's
 	uint64_t key = 0;
 	std::optional<std::array<float, 3>> light;      // optional display-list light vector for polygon shading
+	bool wide_only = false;                         // drawn only on a wide picture, in a replay or with the free camera
 };
 
 struct record_visibility

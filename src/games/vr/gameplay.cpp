@@ -772,12 +772,17 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	if (!state.scenery_pending || machine.cpu().pc() != 0xff8500) return {};
 	v60_bus &bus = machine;
 	if (bus.read32(machine.cpu().reg(31)) != 0xff846f) return {};
-	const bool supplement = state.extended_draw_distance || machine.rear_view();
+	// The arcade's range draws only the cells in front of the race camera, for a 4:3 picture. The wide picture and the
+	// replay's cameras also see the cells beside it (GitHub issue 11), so the nearby ones are added for them (wide_only). A
+	// replay shows the scenes that the race recorded, so the race adds them for each picture shape, and its 4:3 picture
+	// stays the arcade's. What the arcade selected and left out for its polygon budget stays out, except with the full
+	// distance or when the player looks back.
+	const bool whole = state.extended_draw_distance || machine.rear_view();
+	auto left_out = [&](int cell) { return !whole && state.scenery_selected[cell]; };
 	const uint32_t course_table = bus.read32(0x501948);
 	const std::vector<prop_frame_table::prop> *moving = nullptr;
 	for (const auto &[tile_table, props] : prop_frames(machine, state).courses)
 		if (tile_table == course_table) moving = &props;
-	if (!supplement && !moving) return {};
 	state.scenery_pending = false;
 	std::vector<render_object> objects;
 	const uint32_t table = bus.read32(0x501948);
@@ -819,12 +824,13 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	if (moving) {
 		const uint64_t now = machine.frame_number();
 		for (const auto &prop : *moving) {
-			if (!submitted[prop.cell] && !(supplement && supplement_cell(state, prop.cell))) continue;
+			if (!submitted[prop.cell] && (left_out(prop.cell) || !supplement_cell(state, prop.cell))) continue;
 			const auto &[polygon, texture] = prop.frames[(prop.start + now / prop.ticks) % prop.frames.size()];
 			objects.push_back({ texture, polygon, 0 });
+			objects.back().wide_only = !whole && !submitted[prop.cell];
 		}
 	}
-	if (!supplement) return objects;
+	const size_t added = objects.size();
 	std::array<std::pair<int, uint8_t>, 256> cells;
 	const int center = int(machine.cpu().reg(22));
 	if (center < 0 || center > 255) {
@@ -837,7 +843,7 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 	}
 	std::sort(cells.begin(), cells.end());
 	for (const auto &[distance, cell] : cells) {
-		if (submitted[cell] || !supplement_cell(state, cell)) continue;
+		if (submitted[cell] || left_out(cell) || !supplement_cell(state, cell)) continue;
 		visit_cell(cell, [&](uint32_t record, uint32_t polygon) {
 			objects.push_back({ bus.read32(record + 4), polygon, 0 });
 		});
@@ -855,6 +861,7 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 				std::abort();
 			}
 			if (!supplement_cell(state, cell)) continue;
+			if (left_out(int(cell))) continue;
 			// (the cars this list already has, not the mask: FF7C40 rebuilt it after the car pass,
 			// and a car crossing a cell edge was drawn by both, or for a list by neither)
 			if (state.listed_cars[size_t(car_record_index(car))]) continue;
@@ -993,6 +1000,8 @@ std::vector<render_object> scenery_objects(model1 &machine, gameplay_state &stat
 		for (auto &object : animated_prop_objects(machine, record)) objects.push_back(std::move(object));
 	}
 	state.gated_props.clear();
+	if (!whole)
+		for (size_t n = added; n < objects.size(); n++) objects[n].wide_only = true;
 	return objects;
 }
 }
