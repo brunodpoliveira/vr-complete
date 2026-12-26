@@ -794,15 +794,39 @@ static void scenery_lists()
 		for (const auto &object : objects) {
 			const int cell = int(object.polygon) - 1;
 			assert(cell >= 0 && cell < 256 && !seen[cell]);
+			assert(object.wide_only == !(full || rear));   // (the arcade's 4:3 picture stays the arcade's)
 			seen[cell] = true;
 		}
 		for (int cell = 0; cell < 256; cell++) {
 			const bool nearby = std::abs((cell & 15) - (center & 15)) <= 2 &&
 				std::abs((cell >> 4) - (center >> 4)) <= 2;
 			assert(bool(state->nearby_scenery[cell / 32] & (1u << (cell % 32))) == nearby);
-			assert(seen[cell] == (cell != center && (full || (rear && nearby))));
+			// (the arcade's range adds the nearby cells too: the wide picture and the replays see them, GitHub issue 11)
+			assert(seen[cell] == (cell != center && (full || nearby)));
 		}
 		assert(ram == before && machine.program_rom() == original_rom);
+	}
+	// The cells that the arcade selected and left out for its polygon budget: they stay out with the arcade's range in front,
+	// and the full distance and the rear view draw them.
+	for (bool full : { false, true })
+	for (bool rear : { false, true }) {
+		state->lod = true;
+		state->extended_draw_distance = full;
+		machine.set_rear_view(rear);
+		const int center = 0x77;
+		ram[0x1cc0] = 3;
+		for (int i = 0; i < 3; i++) ram[0x1cc1 + i] = uint8_t(center - i * 16);
+		bus.write32(0x5011a0, 0);
+		bus.write32(0x5011b0, 0);   // (room for the first cell only)
+		machine.cpu().set_reg(21, uint32_t(center));
+		machine.cpu().set_reg(22, uint32_t(center));
+		machine.cpu().pc_ref() = 0xff7dc5;
+		callbacks.work_ram_written(0xff);
+		machine.cpu().pc_ref() = 0xff8500;
+		std::array<bool, 256> seen{};
+		for (const auto &object : callbacks.matrix_objects(word)) seen[size_t(object.polygon - 1)] = true;
+		assert(!seen[center] && seen[center + 1] && seen[center + 16]);
+		assert(seen[center - 16] == (full || rear) && seen[center - 32] == (full || rear));
 	}
 	for (bool full : { false, true })
 	for (bool rear : { false, true })
@@ -836,7 +860,7 @@ static void scenery_lists()
 				assert(pose[0] == 1 && pose[4] == 1 && pose[8] == 1);
 				assert(pose[9] == 10 && pose[10] == 21.5f && pose[11] == 30);
 			}
-		assert(boards == int(full || (rear && nearby && !visible)));
+		assert(boards == int(full || (nearby && !visible)));
 		assert(callbacks.object(0x407900, 0x40123, 500, 1, nullptr).hidden == full);
 		assert(!callbacks.object(0x407900, 0x40123, 500, 0, nullptr).hidden);
 		assert(ram == before);
@@ -1199,7 +1223,7 @@ static void car_distance()
 		uint32_t word = 0;
 		const auto objects = callbacks.matrix_objects(word);
 		const size_t parts = lod ? 1 : 3;
-		assert(objects.size() == ((full || (rear && nearby)) && phase != 0x10 ? 13 * parts : 0));
+		assert(objects.size() == ((full || nearby) && phase != 0x10 ? 13 * parts : 0));
 		const float c45 = std::sqrt(0.5f);
 		auto length = [](const std::array<float, 12> &p, int column) {
 			return std::sqrt(p[column * 3] * p[column * 3] + p[column * 3 + 1] * p[column * 3 + 1] +

@@ -3709,6 +3709,7 @@ void model1::tgp_render(bitmap_rgb32 &bitmap, const rectangle &cliprect, render_
 					if (extra)
 						for (size_t n = 0; n < extra->size(); n++) {
 							const auto &object = (*extra)[n];
+							if (object.wide_only && !wide_ext() && !m_free_cam && !m_regions.replay_presentation) continue;
 							float blended[12];
 							float shade_from[12], shade_to[12];
 							const auto saved_light = m_view->light;

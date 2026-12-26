@@ -98,7 +98,7 @@ struct scene_writer {
 	}
 	void value(const game::render_object &v)
 	{
-		(*this)(v.texture, v.polygon, v.size, v.owner, v.transform, v.fade, v.bounds, v.key, v.light);
+		(*this)(v.texture, v.polygon, v.size, v.owner, v.transform, v.fade, v.bounds, v.key, v.light, v.wide_only);
 	}
 	void value(const game::record_visibility &v) { (*this)(v.owner, v.position, v.culled); }
 	template <typename K, typename V> void value(const std::map<K, V> &v)
@@ -161,7 +161,7 @@ struct scene_reader {
 	}
 	void value(game::render_object &v)
 	{
-		(*this)(v.texture, v.polygon, v.size, v.owner, v.transform, v.fade, v.bounds, v.key, v.light);
+		(*this)(v.texture, v.polygon, v.size, v.owner, v.transform, v.fade, v.bounds, v.key, v.light, v.wide_only);
 	}
 	void value(game::record_visibility &v) { (*this)(v.owner, v.position, v.culled); }
 	template <typename K, typename V> void value(std::map<K, V> &v)
