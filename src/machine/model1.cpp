@@ -1769,7 +1769,9 @@ void model1::draw_tiles(bitmap_rgb32 &bitmap, const rectangle &cliprect, int lay
 	// (At night the sky layer takes the path below at 1x in 4:3 too: the stars and the moon of the night skybox are in
 	// the panorama only, docs/STUDY-NIGHT.md section 11.)
 	const bool night_panorama = layer == 4 && (flags & segas24_tile::DRAW_OPAQUE) && night_sky();
-	if (m_scale == 1 && m_ext == 0 && !smooth_slide && !slide_motion && !night_panorama &&
+	// (The same for a picture that is higher than its tiles: the tiles show lower land, GitHub issue 9.)
+	const bool tall_sky = layer == 4 && (flags & segas24_tile::DRAW_OPAQUE) && has_tall_sky();
+	if (m_scale == 1 && m_ext == 0 && !smooth_slide && !slide_motion && !night_panorama && !tall_sky &&
 		!((m_free_cam || m_replay_camera_active) && layer == 4)) {
 		m_tiles.m_ox = 0;
 		m_tiles.draw(bitmap, cliprect, layer, 0, flags);

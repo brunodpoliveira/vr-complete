@@ -306,6 +306,8 @@ public:
 	// the picture takes the colour change that maps the one onto the other. Before the first frame only. False: not used.
 	bool add_sky(const std::string &name, std::vector<uint16_t> entries, int rows, int ref_line, std::vector<uint32_t> ref,
 				 std::vector<uint32_t> xrgb, int w, int h);
+	// The add_sky pictures of another machine, for the viewer of a replay (it has its own machine). Before its first frame only.
+	void take_pack_skies(const model1 &source);
 	// The stages' own skies above 1x: softened and smoothly enlarged, or the original pixels.
 	void set_sky_filter(bool smooth);
 	struct free_cam_pose
@@ -794,6 +796,7 @@ private:
 		std::vector<uint32_t> ref, base_px;
 	};
 	std::vector<sky_art> m_skies;
+	bool has_tall_sky() const { return std::any_of(m_skies.begin(), m_skies.end(), [](const sky_art &a) { return a.above > 0; }); }
 	struct screen_art { std::string name; std::vector<uint32_t> px; int w = 0, h = 0; };
 	std::vector<screen_art> m_screens;
 	const screen_art *m_screen_now = nullptr;
