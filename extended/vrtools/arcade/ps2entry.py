@@ -432,7 +432,7 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     out, image = T.place_blob(out, plan.bank, lambda b: T.encode_panorama(pano, b)[0])
     blob, gfx_dir = T.encode_panorama(pano, image)
     brep["bytes"] = len(blob)
-    backdrop_pic = T.backdrop_picture(PC.panorama_rgb(course), brep["column_offset"], top_fade=fade)  # vr-complete (report 20)
+    backdrop_pic = PC.band_picture(course, brep["column_offset"])  # vr-complete (report 20)
     out, base = T.place_blob(out, plan.bank, lambda b: T.build_course_blob(out, host, tables, cell_map, col.surface, b, gfx_dir),
                              avoid=avoid)
     T.write_tile_table(out, tile_table)

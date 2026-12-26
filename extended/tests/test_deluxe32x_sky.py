@@ -159,3 +159,30 @@ def test_the_rom_data_ends_before_the_next_job(roms, name):
         assert len(tiles) % 32 == 0 and 400 <= len(tiles) // 32 <= 600
         source, _, base = struct.unpack_from(">IIH", data, t["NAME_TABLE"] + 10 * ((jobs[6 + course] & 0xFF) - 1))
         assert len(S.enigma(data, S.BANK_ONE + source - S.BANK_WINDOW, base)) == 128 * 36
+
+
+def test_the_tall_picture_keeps_the_shape_and_the_place():
+    """The picture beside the set (GitHub issue 9): the horizon at band row 124, the columns of the band picture, and one 32X
+    pixel 2 columns wide and SHAPE_SCALE rows high."""
+    sky = np.zeros((S.ROWS, S.WIDTH, 3), np.uint8)
+    sky[:, :, 2] = 255
+    sky[40:S.HORIZON, 300:340] = 255                       # a white tower, 40 wide and 48 high, on the horizon
+    sky[S.HORIZON:] = (0, 255, 0)
+    tall = S.tall_picture(sky, 77).astype(int)
+    assert tall.shape == (S.ROWS_ABOVE + 192, 2048, 3)
+    green = int(np.argmax((tall[:, 5, 1] > 127) & (tall[:, 5, 2] < 128)))
+    assert abs(green - S.ROWS_ABOVE - 124) <= 1
+    from vrtools.arcade.tencourse import backdrop_picture
+    band = backdrop_picture(S.saturn_shaped(sky, 2), 77, top_fade=0).astype(int)
+    white = lambda row: np.flatnonzero(row[:, 0] > 127)
+    a, b = white(tall[S.ROWS_ABOVE + 110]), white(band[110])
+    assert len(a) == 80 and abs(int(a[0]) - int(b[0])) <= 1 and abs(int(a[-1]) - int(b[-1])) <= 1
+    column = tall[:S.ROWS_ABOVE + 124, int(a[40]), 0]
+    assert abs(int((column > 127).sum()) - 48 * S.SHAPE_SCALE) <= 2
+
+
+def test_the_tall_picture_has_a_flat_top_row_and_all_the_sky():
+    sky = np.random.default_rng(3).integers(0, 255, (S.ROWS, S.WIDTH, 3)).astype(np.uint8)
+    tall = S.tall_picture(sky, 0)
+    assert (tall[0] == tall[0, 0]).all()
+    assert (S.ROWS_ABOVE + 124) / S.SHAPE_SCALE >= S.HORIZON       # plane row 0 is in the picture

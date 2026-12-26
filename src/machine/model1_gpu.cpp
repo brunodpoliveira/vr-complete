@@ -368,10 +368,14 @@ void model1::parts_sky(const sky_art &a, int x_off, int y_base, int oy, bool str
 {
 	gpu_parts &p = *m_parts;
 	const int s = m_scale, tw = m_tile_tmp.width(), out_w = tw * s;
-	const int W = 2048 * s, H = a.rows * 8 * s;
+	const int W = 2048 * s, H = (a.rows * 8 + a.above) * s;
 	const int src_w = stretch ? SCREEN_W * s : out_w;     // panorama columns across the output
 	const float k = float(out_w) / float(src_w);         // output columns per panorama column
-	p.img[TEX_SKY] = { m_sky_scaled.data(), W, H, size_t(W), m_sky_gen };
+	const bool small = sky_small(a);
+	const int tex = small ? TEX_SKY_SMALL : TEX_SKY;
+	if (small) p.img[tex] = { a.px.data(), a.w, a.h, size_t(a.w), a.px_gen };
+	else p.img[tex] = { m_sky_scaled.data(), W, H, size_t(W), m_sky_gen };
+	const float tx = small ? float(a.w) / W : 1.0f, ty = small ? float(a.h) / H : 1.0f;   // texels for one picture pixel
 	auto flush = [&](int kind, int y0, int y1) {
 		if (kind == 0 || y1 <= y0) return;
 		if (kind != 1) {
@@ -384,8 +388,8 @@ void model1::parts_sky(const sky_art &a, int x_off, int y_base, int oy, bool str
 		for (int c = 0, x = x_off; c < src_w;) {
 			const int n = std::min(src_w - c, W - x);
 			gpu_op o;
-			o.tex = TEX_SKY;
-			o.sx = float(x); o.sy = float(y_base + y0); o.sw = float(n); o.sh = float(y1 - y0);
+			o.tex = tex;
+			o.sx = x * tx; o.sy = (y_base + y0) * ty; o.sw = n * tx; o.sh = (y1 - y0) * ty;
 			o.dx = c * k; o.dy = float(y0); o.dw = n * k; o.dh = float(y1 - y0);
 			p.ops.push_back(o);
 			c += n;

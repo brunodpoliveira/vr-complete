@@ -182,3 +182,18 @@ The project owner chose to fit all the land (section 5). The implementation is t
 | The race | Against unified 28: the laps of the test driver are equal frame for frame on both courses (Highland 3316, 2890, 2692; Sand Park 4826, 4094). The strict lockstep test passes on both. The car hashes differ on Highland, Sand Park and Mountain reverse in rain (bank 5 and 7) in one word only: +0xDC of each car record, an address in the course data, 0x11F40 bytes higher on each car. The course data after the larger sky moved. The speeds, the road cells and the top speeds are equal |
 | Pictures | `/home/pc/vr-sets/logs/sky32x/ingame/impl-highland-s3w/` and `impl-sandpark-s3w/`, scale 3, 16:9 |
 | Drive folder | `/home/pc/vr-sets/m6/data-sky32x` (a copy of the play folder with the unified pack 29) |
+
+## 10. The shape of the 32X screen (2026-12-25, GitHub issue 9)
+
+A player showed that the two backgrounds are too wide and too low. The project owner then chose the shape of the 32X screen in place of "fit all the land" (section 5). The picture beside the set does not need to fit the band, because the program draws it and not the tiles.
+
+| Item | Result |
+| --- | --- |
+| Size of one 32X pixel before (16:9) | 1.72 times as wide and 0.78 times as high as on the 32X screen |
+| Size now | 1.29 times as wide and 1.28 times as high, in 16:9 and in 4:3 |
+| The picture | `deluxe32x_sky.tall_picture`: 2048 by 264, 2.2 rows for one 32X row (`SHAPE_SCALE`), 72 rows above the band (`ROWS_ABOVE`), the horizon at band row 124 |
+| The program | `model1::add_sky` counts the rows above the band (`sky_art::above`). Such a picture is not stretched in 16:9. All other pictures are drawn as before |
+| The start of a scene | The program needs about 13 frames to enlarge a picture. Before, it drew the tiles in that time, and they have the old height. Now it draws the small picture itself (`sky_small`) |
+| The tiles | Not changed (`V_SCALE` 1.33). The program draws them only when the set has no pictures |
+| The set | The game program of the 32X set is identical to that of version 22. Only the two pictures differ |
+| Set versions | unified 43, arcade32x 23 |
