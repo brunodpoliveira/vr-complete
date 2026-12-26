@@ -4378,7 +4378,7 @@ static void replay_map_with_pack(const char *pack, const char *pictures, int cou
 	replay.set_drawing(true);
 	replay.set_aspect(1.7778f);
 	replay.set_render_scale(2);
-	pack_backdrops::load(replay, std::string(pack) + "/backdrops");
+	replay.take_pack_skies(live);   // (as the replay session does)
 	replay.sync_replay_render_settings(live);
 	race_replay::race_player scenes(replay, recorder->share(), [] {
 		assert(false && "scene playback must not reconstruct simulation");

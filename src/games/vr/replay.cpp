@@ -32,6 +32,7 @@ public:
 			next_viewer->set_aspect(live.aspect());
 			next_viewer->set_smooth(live.smooth());
 			next_viewer->set_sky_filter(smooth_bg);
+			next_viewer->take_pack_skies(live);
 			next_viewer->set_edge_aa(edge_aa);
 			next_viewer->sync_replay_render_settings(live);
 			next_viewer->set_drawing(true);

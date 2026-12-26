@@ -195,5 +195,7 @@ A player showed that the two backgrounds are too wide and too low. The project o
 | The program | `model1::add_sky` counts the rows above the band (`sky_art::above`). Such a picture is not stretched in 16:9. All other pictures are drawn as before |
 | The start of a scene | The program needs about 13 frames to enlarge a picture. Before, it drew the tiles in that time, and they have the old height. Now it draws the small picture itself (`sky_small`) |
 | The tiles | Not changed (`V_SCALE` 1.33). The program draws them only when the set has no pictures |
+| The replay | The viewer of a replay is a second machine, and it had no pictures: a replay showed the tiles at each render scale. Now it takes the pictures of the race (`model1::take_pack_skies`), for all converted courses |
+| 1x in 4:3 | The program copied the tiles directly in this mode. Now a picture with rows above the band is drawn there too (`has_tall_sky`) |
 | The set | The game program of the 32X set is identical to that of version 22. Only the two pictures differ |
 | Set versions | unified 43, arcade32x 23 |

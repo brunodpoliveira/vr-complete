@@ -139,6 +139,12 @@ bool model1::add_sky(const std::string &name, std::vector<uint16_t> entries, int
 	return true;
 }
 
+void model1::take_pack_skies(const model1 &source)
+{
+	for (const sky_art &a : source.m_skies)
+		if (!a.identity) add_sky(a.name, a.entries, a.rows, a.ref_line, a.ref, a.base_px, a.w, a.h);
+}
+
 // add_sky's picture in the game's colours of now. With the palette it goes with, the picture as it
 // is. With another (the rain's grey, a fade), once that palette has held still for a few frames
 // (the tiles are drawn meanwhile), the picture through the one colour change (3 x 3 and an offset)
