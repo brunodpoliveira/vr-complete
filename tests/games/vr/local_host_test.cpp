@@ -13,6 +13,7 @@
 #include "../../../src/rt/native.h"
 #include "../../../src/host/cabinet_display.h"
 #include "../../../src/host/png.h"
+#include "../../../src/host/backgrounds.h"
 #include "../../../src/machine/linked_pair.h"
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -4319,6 +4320,7 @@ static void replay_map_with_pack(const char *pack, const char *pictures, int cou
 	live.set_drawing(true);
 	live.set_aspect(1.7778f);
 	live.set_render_scale(2);
+	pack_backdrops::load(live, std::string(pack) + "/backdrops");   // (as the program does)
 	auto host = make_game_host();
 	host->load_settings({});
 	bool pc_mode = true;
@@ -4376,6 +4378,7 @@ static void replay_map_with_pack(const char *pack, const char *pictures, int cou
 	replay.set_drawing(true);
 	replay.set_aspect(1.7778f);
 	replay.set_render_scale(2);
+	pack_backdrops::load(replay, std::string(pack) + "/backdrops");
 	replay.sync_replay_render_settings(live);
 	race_replay::race_player scenes(replay, recorder->share(), [] {
 		assert(false && "scene playback must not reconstruct simulation");

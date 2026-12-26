@@ -1768,6 +1768,16 @@ def panorama_rgb(course: Ps2Course, k: int = 2) -> np.ndarray:
     return np.concatenate([fit(sky, 104 * k, 1280 * k), fit(below, 152 * k, 1280 * k)], axis=0) / 8.0
 
 
+def band_picture(course: Ps2Course, column_offset: int) -> np.ndarray:
+    """vr-complete (report 20): the picture that the program draws in place of the background tiles. A 32X course has a picture
+    that is higher than the band, in the shape of the 32X screen (`deluxe32x_sky.tall_picture`, GitHub issue 9)."""
+    if getattr(course, "deluxe_sky", None) is not None:
+        from vrtools import deluxe32x_sky
+        return deluxe32x_sky.tall_picture(course.deluxe_sky, column_offset)
+    from vrtools.arcade.tencourse import backdrop_picture
+    return backdrop_picture(panorama_rgb(course), column_offset, top_fade=top_fade(course))
+
+
 def panorama(course: Ps2Course):
     """The sky's two halves side by side as a Saturn-shaped panorama (1280 × 256, 256 RGB555 colours) for `convert_panorama`:
     the sky in rows 0..103 (the Saturn's horizon near row 100), below it the sea picture where the course has one, else the

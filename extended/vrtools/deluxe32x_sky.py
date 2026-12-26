@@ -38,6 +38,12 @@ HORIZON = 88
 LAND_TOP = 1
 BAND_HORIZON, BAND_TOP_ROWS = 124, 8
 V_SCALE = (BAND_HORIZON - BAND_TOP_ROWS) / (HORIZON - LAND_TOP)
+# The picture beside the set (`tall_picture`) need not fit the band: the program draws it in place of the tiles, with the rows
+# that it has above the band (`model1::sky_art::above`). It keeps the shape of the 32X pixel, 2.2 band rows for one 32X row
+# (the project owner's choice of 2026-12-25, GitHub issue 9). Then plane row 0 is 194 rows above the horizon. The tiles stay at
+# V_SCALE.
+SHAPE_SCALE = 2.2
+ROWS_ABOVE = 72                     # 9 tile rows above the band: 196 rows above the horizon
 CENTRE = 160                        # the plane B column at the middle of the 32X screen when the camera faces the start
                                     # (the scroll is 0 on the grid of both courses)
 
@@ -219,6 +225,26 @@ def saturn_shaped(sky: np.ndarray, k: int = 2) -> np.ndarray:
     top = f[y0][:, x0 % w] * (1 - fx) + f[y0][:, (x0 + 1) % w] * fx
     bottom = f[y1][:, x0 % w] * (1 - fx) + f[y1][:, (x0 + 1) % w] * fx
     return top * (1 - fy) + bottom * fy
+
+
+def tall_picture(sky: np.ndarray, column_offset: int) -> np.ndarray:
+    """The sky as the picture that the program draws in place of the tiles: uint8 (ROWS_ABOVE + 192, 2048, 3), its horizon at
+    band row 124 (picture row ROWS_ABOVE + 124), SHAPE_SCALE rows for one 32X row. The columns are those of the band
+    (`tencourse.backdrop_picture` of `saturn_shaped`), so the picture and the tiles turn together. The top row has one flat
+    colour, rounded to five bits as the fill above the band, and the picture fades in under it over 8 rows."""
+    from vrtools.convert.backdrop import ARCADE_WIDTH, BAND_ROWS, SCALE
+    h, w, _ = sky.shape
+    xs = CENTRE + ((np.arange(ARCADE_WIDTH) - column_offset + 0.5) / SCALE - 160) * (SCALE / 2.0) - 0.5
+    rows = np.arange(ROWS_ABOVE + BAND_ROWS * 8)
+    ys = np.clip(HORIZON + (rows + 0.5 - ROWS_ABOVE - BAND_HORIZON) / SHAPE_SCALE - 0.5, 0, h - 1)
+    y0, x0 = np.floor(ys).astype(int), np.floor(xs).astype(int)
+    y1, fy, fx = np.minimum(y0 + 1, h - 1), (ys - y0)[:, None, None], (xs - x0)[None, :, None]
+    f = sky.astype(float)
+    across = f[:, x0 % w] * (1 - fx) + f[:, (x0 + 1) % w] * fx
+    out = across[y0] * (1 - fy) + across[y1] * fy
+    top = np.round(f[0].mean(0) * 31 / 255) * 255 / 31
+    t = np.clip(rows / 8.0, 0.0, 1.0)[:, None, None]
+    return np.clip(np.round(top + (out - top) * t), 0, 255).astype(np.uint8)
 
 
 def saturn_panorama(rgb: np.ndarray):

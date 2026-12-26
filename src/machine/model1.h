@@ -388,7 +388,7 @@ public:
 	// the CPU blends it with what's drawn (parts_below), if no polygon has covered it by then
 	static constexpr uint32_t SHADOW_KEY = 0xfd000000;
 	static constexpr int PAD = 32;                  // arcade pixels round a moved backdrop's image
-	enum { TEX_L6, TEX_L4, TEX_L6M, TEX_L4M, TEX_MID, TEX_TOP, TEX_SKY, TEX_3D, TEX_SIDES, TEX_OVERLAY, TEX_COUNT };
+	enum { TEX_L6, TEX_L4, TEX_L6M, TEX_L4M, TEX_MID, TEX_TOP, TEX_SKY, TEX_SKY_SMALL, TEX_3D, TEX_SIDES, TEX_OVERLAY, TEX_COUNT };
 	struct gpu_image { const uint32_t *px = nullptr; int w = 0, h = 0; size_t stride = 0; uint64_t gen = 0; };
 	struct gpu_op { int tex = -1; float sx = 0, sy = 0, sw = 0, sh = 0, dx = 0, dy = 0, dw = 0, dh = 0; int clip_x0 = 0, clip_x1 = 1 << 30; uint32_t colour = 0; };
 	struct gpu_parts {
@@ -776,6 +776,7 @@ private:
 	struct sky_art {
 		std::string name;
 		int rows = 0;                                // tile rows (8 pixels each)
+		int above = 0;                               // add_sky: rows (arcade pixels) that the picture has above the tile rows
 		std::vector<uint16_t> entries;               // 256 x rows map entries, as the ROM has them
 		std::unordered_map<uint64_t, int> unique;    // column hash -> column, for columns seen once
 		std::vector<uint32_t> px;                    // the picture: a replacement, or built from the record
@@ -787,6 +788,8 @@ private:
 		uint64_t pen_sig = 0, pending_sig = 0;       // the palette it was built with; a new one, settling
 		int pending_count = 0;
 		bool identity = true;                        // sky_identity knows it (add_sky's: no, so a scene cut is told as before)
+		int still = 6;                               // (above: pictures drawn since its colours changed, up to 6)
+		uint64_t px_gen = 0;                         // (above: a new number for each new px, for TEX_SKY_SMALL)
 		int ref_line = 0;                            // add_sky: the palette of the picture's colours, and the picture in them
 		std::vector<uint32_t> ref, base_px;
 	};
@@ -845,6 +848,9 @@ private:
 	void find_sky();
 	bool sky_agrees(const sky_art &a, int tx0, int base) const;
 	void scale_sky(const sky_art &a);
+	// A sky with `above` does not look like its tiles, so the tiles cannot stand in for it while it is scaled or its colours
+	// change: its picture is then drawn as it is, enlarged by the nearest pixel (or the scaled one with the colours before).
+	bool sky_small(const sky_art &a) const { return a.above && (m_sky_scaled_for != &a || m_sky_scaled_s != m_scale); }
 	void draw_sky(bitmap_rgb32 &bitmap, float dx, float dy);   // dx, dy: smooth motion's shift
 	bool m_draw = true;
 	bool m_attract_menu_open = false;

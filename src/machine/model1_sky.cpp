@@ -118,6 +118,11 @@ bool model1::add_sky(const std::string &name, std::vector<uint16_t> entries, int
 	a.px = std::move(px);
 	a.w = w;
 	a.h = h;
+	// A picture that is higher than the tile rows (2048 columns for the full turn): its bottom row is the bottom row of the
+	// tiles, and the rest goes above them. Such a picture keeps its shape, so draw_sky does not stretch it (the skies of the
+	// 32X courses, GitHub issue 9).
+	a.above = std::clamp(int(std::lround(double(h) * 2048 / w)) - rows * 8, 0, 512);
+	a.px_gen = ++m_sky_gen_next;
 	a.original = false;
 	a.identity = false;
 	a.ref_line = ref_line;
@@ -144,10 +149,17 @@ bool model1::tint_sky(sky_art &a)
 	uint64_t sig = 1469598103934665603ull ^ m_grade_gen;   // (a new colour grade builds the picture again)
 	for (int line : a.lines)
 		for (int i = 0; i < 16; i++) sig = (sig ^ m_pens[(line * 16 + i) & 0x1fff]) * 1099511628211ull;
-	if (sig == a.pen_sig && !a.px.empty()) return true;
+	if (sig == a.pen_sig && !a.px.empty()) {
+		if (a.still < 6 && !m_redrawing) a.still++;
+		return a.still >= 6;
+	}
 	if (m_redrawing) return false;                   // drawing a shown picture again: as it was
 	if (sig != a.pending_sig) { a.pending_sig = sig; a.pending_count = 0; }
-	if (++a.pending_count < 6) return false;
+	// (a sky with `above` is drawn while it waits, sky_small: the first change gives it the new colours at once, and it is
+	// scaled when they held still)
+	const bool at_once = a.above && a.still >= 6;
+	if (++a.pending_count < 6 && !at_once) return false;
+	a.still = at_once ? 0 : 6;
 	double ata[3][4][4] = {}, atb[3][4] = {};
 	bool same = true;
 	int n = 0;
@@ -208,8 +220,10 @@ bool model1::tint_sky(sky_art &a)
 	}
 	grade_sky_rows(a);
 	a.pen_sig = sig;
+	a.px_gen = ++m_sky_gen_next;
 	if (m_sky_scaled_for == &a) m_sky_scaled_for = nullptr;
-	return true;
+	if (m_sky_edges_art == &a) m_sky_edges_art = nullptr;
+	return !at_once;
 }
 
 bool model1::load_sky(const std::string &name, std::vector<uint32_t> px, int w, int h)
@@ -291,7 +305,7 @@ void model1::find_sky()
 	if (best_votes >= 2) {
 		m_sky_now = m_sky_last = best;
 		m_sky_base = best_base;
-		if (!prepare_sky(*m_sky_now) || !sky_ready(*m_sky_now)) m_sky_now = nullptr;
+		if ((!prepare_sky(*m_sky_now) || !sky_ready(*m_sky_now)) && !m_sky_now->above) m_sky_now = nullptr;   // (above: sky_small)
 		m_sky_last_tx0 = tx0;
 		return;
 	}
@@ -302,7 +316,7 @@ void model1::find_sky()
 		const int d = ((tx0 - m_sky_last_tx0 + 256) & 511) - 256;
 		const int base = (m_sky_base + d) & 2047;
 		if (!sky_agrees(*m_sky_last, tx0, base)) { m_sky_last = nullptr; return; }
-		m_sky_now = prepare_sky(*m_sky_last) && sky_ready(*m_sky_last) ? m_sky_last : nullptr;
+		m_sky_now = (prepare_sky(*m_sky_last) && sky_ready(*m_sky_last)) || m_sky_last->above ? m_sky_last : nullptr;
 		m_sky_base = base;
 		m_sky_last_tx0 = tx0;
 	}
@@ -424,7 +438,7 @@ std::vector<uint32_t> model1::soften(const std::vector<uint32_t> &px, int w, int
 // game goes on (sky_ready).
 void model1::scale_sky_px(const sky_art &a, int s, bool smooth, std::vector<uint32_t> &out, const rows_fn &rows)
 {
-	const int W = 2048 * s, H = a.rows * 8 * s;
+	const int W = 2048 * s, H = (a.rows * 8 + a.above) * s;
 	out.assign(size_t(W) * H, 0);
 	// the stages' own skies: the pixels as they are (filter off), or softened a touch (the
 	// dithering and stair steps blur away) and enlarged with Catmull-Rom; pictures: area / blend
@@ -499,7 +513,7 @@ bool model1::sky_ready(const sky_art &a)
 		m_sky_job_gen = ++m_sky_gen_next;
 		if (getenv("M1_DBG_SKY")) fprintf(stderr, "DBG sky job frame %llu art %p s %d smooth %d version %llx\n", (unsigned long long)m_frame, (const void *)&a, m_scale, int(m_sky_smooth), (unsigned long long)version);
 		auto art = std::make_shared<sky_art>();
-		art->px = a.px; art->w = a.w; art->h = a.h; art->rows = a.rows; art->original = a.original;
+		art->px = a.px; art->w = a.w; art->h = a.h; art->rows = a.rows; art->above = a.above; art->original = a.original;
 		const int s = m_scale;
 		const bool smooth = sky_filter();
 		std::vector<uint32_t> *out = &m_sky_job_px;
@@ -545,13 +559,14 @@ void model1::draw_sky(bitmap_rgb32 &bitmap, float sdx, float sdy)
 {
 	const sky_art &a = *m_sky_now;
 	const int s = m_scale, out_w = bitmap.width(), tw = m_tile_tmp.width();
-	if (m_sky_scaled_for != &a || m_sky_scaled_s != s) {   // (not ready: sky_ready said so first)
+	const bool small = sky_small(a);
+	if (!small && (m_sky_scaled_for != &a || m_sky_scaled_s != s)) {   // (not ready: sky_ready said so first)
 		const uint64_t t0 = trace_ns();
 		scale_sky(a);
 		m_work.sky_scale_sync++;
 		m_work.sky_scale_ns += trace_ns() - t0;
 	}
-	const int W = 2048 * s, H = a.rows * 8 * s;
+	const int W = 2048 * s, H = (a.rows * 8 + a.above) * s;
 	// the rows: the panorama's row for one line drawn from it, and the rest by the vertical scroll,
 	// so the picture's top and bottom carry on over the plain sky and ground around it
 	int ref_y = -1, ref_ty = 0;
@@ -565,7 +580,7 @@ void model1::draw_sky(bitmap_rgb32 &bitmap, float sdx, float sdy)
 	// the picture column at output x 0, and the picture row at output y 0 (smooth motion's shift
 	// in arcade pixels, drawn at full resolution)
 	const int ox = sky_shift_x(sdx, s), oy = sky_shift_y(sdy, s);
-	const bool stretch = sky_stretched();
+	const bool stretch = sky_stretched() && !a.above;
 	const int x_off = (((m_sky_base - (stretch ? 0 : m_ext)) * s + ox) % W + W) % W;
 	static const bool log = getenv("M1_LOG_SKY") != nullptr;
 	if (log && !m_redrawing) {
@@ -573,25 +588,30 @@ void model1::draw_sky(bitmap_rgb32 &bitmap, float sdx, float sdy)
 		fprintf(stderr, "K %.3f base %d dx %.3f x %.3f dy %.3f h %d v %d read %d%d hx %.3f vy %.3f next %d f %llu\n", m_draw_time, m_sky_base, sdx, m_sky_base + sdx, sdy,
 				m_tiles.tile_r(0x5002) & 0x1ff, m_tiles.tile_r(0x5006) & 0x3ff, int(m_sky_read_h), int(m_sky_read_v), cs.hx, cs.vy, int(cs.next_h && cs.next_v), (unsigned long long)m_frame);
 	}
-	const int y_base = (ref_ty - ref_y) * s + oy;
+	const int y_base = (a.above + ref_ty - ref_y) * s + oy;
 	// Above and below the panorama (the camera looking up or down past it): its plain top and
 	// bottom colours, the commonest along its first and last rows. Repeating those rows instead
 	// drew a vertical streak wherever a cloud touched the edge.
-	if (m_sky_edges_for != &m_sky_scaled || m_sky_edges_s != s || m_sky_edges_art != &a) {
+	const std::vector<uint32_t> &picture = small ? a.px : m_sky_scaled;
+	const int pw = small ? a.w : W, ph = small ? a.h : H;
+	if (m_sky_edges_for != &picture || m_sky_edges_s != s || m_sky_edges_art != &a) {
 		auto commonest = [&](int row) {
 			std::unordered_map<uint32_t, int> n;
-			const uint32_t *r = &m_sky_scaled[size_t(row) * W];
-			for (int x = 0; x < W; x += 4) n[r[x]]++;
+			const uint32_t *r = &picture[size_t(row) * pw];
+			for (int x = 0; x < pw; x += 4) n[r[x]]++;
 			uint32_t best = r[0]; int bn = 0;
 			for (auto &[c, k] : n) if (k > bn) { bn = k; best = c; }
 			return best;
 		};
 		m_sky_top_colour = commonest(0);
-		m_sky_bottom_colour = commonest(H - 1);
-		m_sky_edges_for = &m_sky_scaled; m_sky_edges_s = s; m_sky_edges_art = &a;
+		m_sky_bottom_colour = commonest(ph - 1);
+		m_sky_edges_for = &picture; m_sky_edges_s = s; m_sky_edges_art = &a;
 	}
 	if (m_parts) { parts_sky(a, x_off, y_base, oy, stretch); return; }   // the GPU copies the rows
-	if (stretch) {
+	if (small) {
+		m_col_src.resize(out_w);
+		for (int X = 0; X < out_w; X++) m_col_src[X] = int(((x_off + X) % W + 0.5) * pw / W);
+	} else if (stretch) {
 		// the 4:3 picture's columns across the width, as the tile layer is stretched in play
 		m_col_src.resize(out_w);
 		for (int X = 0; X < out_w; X++)
@@ -607,8 +627,8 @@ void model1::draw_sky(bitmap_rgb32 &bitmap, float sdx, float sdy)
 				std::fill(d, d + out_w, Y < 0 ? m_sky_top_colour : m_sky_bottom_colour);
 				continue;
 			}
-			const uint32_t *src = &m_sky_scaled[size_t(Y) * W];
-			if (stretch) {
+			const uint32_t *src = &picture[(small ? size_t((Y + 0.5) * ph / H) : size_t(Y)) * pw];
+			if (small || stretch) {
 				for (int X = 0; X < out_w; X++) d[X] = src[m_col_src[X]];
 				continue;
 			}
