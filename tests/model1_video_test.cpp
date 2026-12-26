@@ -3599,6 +3599,43 @@ struct model1_video_test
 		assert(depth_of(0x2805, false, 300) == 308 && depth_of(0x3805, false, 300) == 320);
 	}
 
+	// vr-complete (GitHub issue 11): a one-sided face with a twist can show one half to the camera and hide the other. A flat face
+	// with a sort rule (a 32X course) draws when one half shows. Any other face goes by its first three corners, as on the board.
+	static void flat_face_sides()
+	{
+		// The corners 0 and 2 are in the plane x = 0 of the camera. Corner 1 on the left shows the first half, and corner 3 on
+		// the right shows the second half.
+		const auto drawn = [](uint16_t word, float first, float last, bool triangle = false) {
+			model1::regions regions{};
+			regions.title = game::id{"vr"};
+			model1 m(std::move(regions));
+			m.m_gameplay.object = {};
+			m.m_view->ayyc = 1;
+			m.m_view->translation[0] = m.m_view->translation[4] = m.m_view->translation[8] = 1;
+			m.m_view->set_viewport(248, 192, 0, 495, 0, 383);
+			m.m_view->set_zoom(128, 128);
+			float *poly = reinterpret_cast<float *>(m.m_poly_ram.get());
+			const float object[] = {
+				first, 0, 12, 0, -1, 10,
+				0, 0, 0, -1, 0, 1, 14, last, 0, 12
+			};
+			std::copy(std::begin(object), std::end(object), poly);
+			const uint32_t flags = 0x900 | (triangle ? 2 : 1);         // one side, link 1, z mode 2
+			std::memcpy(poly + 6, &flags, sizeof flags);
+			m.m_tgp_ram[0] = word;
+			float inherited = 0;
+			m.push_object(0x40000, 0x800000, 1, inherited);
+			return m.m_quadpt != m.m_quadbase;
+		};
+		for (uint16_t word : {0x0005, 0x0805, 0x1005, 0x1805, 0x3805, 0x7805}) {
+			const bool rule = (word & 0x0c00) == 0x0800 && word >> 12;
+			assert(drawn(word, -1, 1) && drawn(word, -1, -1));         // the first half shows
+			assert(!drawn(word, 1, -1));                               // the two halves face away
+			assert(drawn(word, 1, 1) == rule);                         // only the second half shows
+			assert(drawn(word, -1, 1, true) && !drawn(word, 1, 1, true));      // a triangle has no second half
+		}
+	}
+
 	static void road_marking_depth()
 	{
 		model1::regions regions{};
@@ -10092,6 +10129,7 @@ int main(int argc, char **argv)
 	}
 	if (argc > 1 && std::string(argv[1]) == "--flat-face-sort") {
 		model1_video_test::flat_face_sort();
+		model1_video_test::flat_face_sides();
 		puts("Flat face sort tests passed");
 		return 0;
 	}

@@ -2413,7 +2413,12 @@ void model1::push_object(uint32_t tex_adr, uint32_t poly_adr, uint32_t size, flo
 			}
 		}
 
-		if (!(flags & 0x00004000) && view_determinant(old_p1, old_p0, p0) > 0)
+		// The side of the first three corners, as the board has it. A flat face of a 32X course with a sort rule (below) can have
+		// a twist (Highland: 227 of 2,156 by more than 5 degrees), and then one half can face the camera and the other not. Such
+		// a face draws when one of its halves does: with the first half alone, the sky showed through the mountain beside the
+		// first tunnel of Highland (vr-complete, GitHub issue 11).
+		if (!(flags & 0x00004000) && view_determinant(old_p1, old_p0, p0) > 0
+				&& !(((surface.material >> 10) & 3) == 2 && (surface.material >> 12) & 7 && view_determinant(old_p1, p0, p1) < 0))
 			goto next;
 
 		switch ((flags >> 10) & 3)

@@ -8,6 +8,8 @@
   colour as it is.
 - A line on a road face with the same sort rule has a rule of its own, 1/8 unit nearer (`deluxe32x.faces_on_faces`, GitHub
   issue 11). With the rule of the 32X alone, the rounding of the corners put it behind the road in some directions.
+- A long road face with the average depth as its rule takes the rule of the road next to it (`deluxe32x.long_road_faces`, GitHub
+  issue 11). In reverse, it covered the arrow signs in front of it.
 - Each face is seen from one side or from both, as its header says (`deluxe32x.ONE_SIDED`, report 6). With each face
   one-sided, the windows of far walls and the high road from below went away.
 - The C.P. gantries stand on the yellow lines of the road (`deluxe32x.split_line`, report 6).
@@ -44,6 +46,21 @@ def test_a_line_on_a_road_face_has_a_rule_of_its_own():
     assert on((road, 3, 1), (level(2, 0, 2.3, 28), 3, 1)) == set()          # it goes on over the next road face
     assert on((road, 3, 1), (level(2, 0, 2.3, 14, y=1.0), 3, 1)) == set()   # above the road
     assert on((road, 3, 1), ([(2, 0, 5), (2.3, 0, 5), (2.3, 3, 5), (2, 3, 5)], 3, 1)) == set()      # a post on the road
+
+
+def test_a_long_road_face_takes_the_rule_of_the_road_next_to_it():
+    def level(x0, z0, x1, z1, y=0.0):
+        return [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
+    road, long = level(0, 0, 10, 20), level(10, 0, 90, 20)
+    assert D.long_road_faces([(road, 5), (long, 1)]) == {1}
+    assert D.long_road_faces([(road, 5), (long[::-1], 1)]) == {1}               # the winding does not matter
+    assert D.long_road_faces([(road, 5), (long, 1), (level(90, 0, 170, 20), 1)]) == {1, 2}      # the next one, by the first
+    assert D.long_road_faces([(road, 5), (long, 3)]) == set()                   # another rule stays
+    assert D.long_road_faces([(road, 3), (long, 1)]) == set()                   # no road next to it: a roof stays
+    assert D.long_road_faces([(road, 5), (level(10, 0, 50, 20), 1)]) == set()   # a short face stays
+    assert D.long_road_faces([(road, 5), (level(10, 0, 90, 20, y=2.0), 1)]) == set()            # above the road
+    assert D.long_road_faces([(road, 5), ([(10, 0, 0), (90, 0, 0), (90, 9, 0), (10, 9, 0)], 1)]) == set()       # a wall
+    assert D.long_road_faces([(road, 5), (level(10, 20, 90, 40), 1)]) == set()  # only a corner on the road
 
 
 def test_an_unlit_face_has_a_colour_word_of_its_own():
@@ -163,6 +180,11 @@ def test_no_road_face_of_highland_hides_its_lines(highland):
         tight += past > 0                                         # with the rule of the 32X alone, the road can hide it
         assert past < 0.125                                       # with 1/8 unit nearer, it cannot
     assert tight >= 6
+
+
+def test_only_highland_has_long_road_faces_with_the_average_rule(highland, sand_park):
+    assert highland.deluxe_report["long_road_faces"] == 9
+    assert sand_park.deluxe_report["long_road_faces"] == 0
 
 
 @pytest.mark.parametrize("near_detail", [None, 120.0])           # (a plan can ask for finer faces near the track: a 32X course has none)

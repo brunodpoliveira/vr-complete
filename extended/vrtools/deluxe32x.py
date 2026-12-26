@@ -613,6 +613,57 @@ def faces_on_faces(faces: list) -> set[int]:
     return out
 
 
+# A long face of a road with the average depth of its corners as its sort depth (GitHub issue 11, numbers 15 and 19): the road
+# on the far side of the arrow signs of Highland (58 to 153 units long). Nearly all other road faces have the farthest corner
+# plus 16 units. From the driving direction of the 32X the average is far enough. In reverse, or from the high camera of a
+# replay, it was nearer than an arrow sign in front of the road, and the road covered the sign. So such a face takes the rule
+# of the road next to it.
+SORT_AVERAGE = 1
+SORT_ROAD = 5
+LONG_FACE = 50.0      # (arcade units) the longest edge of such a face is longer
+LEVEL_FACE = 0.85     # the vertical part of its normal is larger
+SHARED_EDGE = 0.3     # (arcade units) two edges this near each other, for more than one unit of their length, are one edge
+
+
+def _share_an_edge(p, q) -> bool:
+    import numpy as np
+    for a, b in zip(np.roll(p, 1, axis=0), p):
+        length = float(np.linalg.norm(b - a))
+        if length < 1:
+            continue
+        way = (b - a) / length
+        for c, d in zip(np.roll(q, 1, axis=0) - a, q - a):
+            s, t = float(c @ way), float(d @ way)
+            if (np.linalg.norm(c - s * way) < SHARED_EDGE and np.linalg.norm(d - t * way) < SHARED_EDGE
+                    and min(max(s, t), length) - max(min(s, t), 0) > 1):
+                return True
+    return False
+
+
+def long_road_faces(faces: list) -> set[int]:
+    """The numbers of the faces of `faces`, (corners, sort rule), that are a long part of a road with the rule SORT_AVERAGE: long
+    and level, with an edge on a level face of the rule SORT_ROAD, or on another long face of this kind."""
+    import numpy as np
+    points = [np.array(corners, dtype=float) for corners, _ in faces]
+
+    def level(p):
+        normal = sum((np.cross(p[i] - p[0], p[i + 1] - p[0]) for i in range(1, len(p) - 1)), np.zeros(3))
+        return abs(normal[1]) > LEVEL_FACE * max(float(np.linalg.norm(normal)), 1e-9)
+    left = {k for k, p in enumerate(points) if faces[k][1] == SORT_AVERAGE
+            and np.linalg.norm(p - np.roll(p, 1, axis=0), axis=1).max() > LONG_FACE and level(p)}
+    known, out = [k for k, p in enumerate(points) if faces[k][1] == SORT_ROAD and level(p)] if left else [], set()
+    while known:
+        low, high = np.array([points[k].min(0) for k in known]), np.array([points[k].max(0) for k in known])
+        found = set()
+        for k in left:
+            p = points[k]
+            near = (low <= p.max(0) + SHARED_EDGE).all(1) & (high >= p.min(0) - SHARED_EDGE).all(1)
+            if any(_share_an_edge(p, points[known[j]]) for j in np.flatnonzero(near)):
+                found.add(k)
+        out, left, known = out | found, left - found, sorted(found)
+    return out
+
+
 def split_line(polygons, section: int, timing: int) -> tuple[tuple[float, float], tuple[float, float]]:
     """The two ends (x, z in arcade units) of the split line `timing` of the game on the main route (GitHub issue 8, report 6):
     the edge between the road of `section`, the section with this timing number, and the road of the section before it. The game
@@ -656,7 +707,9 @@ def course_source(data: bytes, name: str):
                 faces.append((p, entry, sort_of(flags), bool(flags & ONE_SIDED)))
                 pieces.append(cell)
     on_faces = faces_on_faces([(p, sort, piece) for (p, _, sort, _), piece in zip(faces, pieces)])
-    faces = [(p, entry, SORT_ON_FACE if k in on_faces else sort, sided) for k, (p, entry, sort, sided) in enumerate(faces)]
+    long_road = long_road_faces([(p, sort) for p, _, sort, _ in faces])
+    faces = [(p, entry, SORT_ON_FACE if k in on_faces else SORT_ROAD if k in long_road else sort, sided)
+             for k, (p, entry, sort, sided) in enumerate(faces)]
     tris, entries = [], []
     for p, entry, _, _ in faces:
         # A fan. The corners go the other way (GitHub issue 8): with `one_sided` the arcade draws a face from one side only,
@@ -742,5 +795,5 @@ def course_source(data: bytes, name: str):
     course.deluxe_sky = deluxe32x_sky.undither(deluxe32x_sky.plane(data, version(data), name))   # (convert.ps2course.panorama)
     course.deluxe_report = {**course.source_report, "road_polygons": len(polygons), "sections": len(main), "split_sections": gate_sections,
                             "forks": [(len(f), a, b) for f, a, b in forks], "fork_road_triangles": int(fork_ground.sum()),
-                            "faces": len(faces), "faces_on_faces": len(on_faces)}
+                            "faces": len(faces), "faces_on_faces": len(on_faces), "long_road_faces": len(long_road)}
     return course
