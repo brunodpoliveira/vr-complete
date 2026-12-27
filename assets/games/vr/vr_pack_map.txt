@@ -60,3 +60,7 @@ entry fc20ef
 entry fee900
 entry fee92f
 entry ff49ac
+# The handlers of the wide START gates of the two 32X courses (extended/vrtools/arcade/gantry.py, install_wide_start_gantry).
+# The game reaches them through the spawn list of the course. In a pack with no 32X course these places are empty.
+entry 32fa80
+entry 32fd10

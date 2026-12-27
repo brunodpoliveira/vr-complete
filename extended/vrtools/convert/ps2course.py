@@ -29,6 +29,15 @@ GROUND_KINDS = (1, 2, 3, 0x0D)      # kerb and verge
 KERB_KINDS = (1,)                   # the kerb strips beside the tarmac (recon §3.3): in the collision's tarmac band
 SCAN_REACH = 45.0                   # lateral scan, each side (units)
 SCAN_STEP = 0.5
+# vr-complete (GitHub issue 12, `island_buildings`): the game stops the centre of a car at the edge of a wall, so the walls of such
+# a building stand BODY_ROOM units outside its drawn faces (a wheel is 0.9 from the centre). A building is a closed outline of
+# upright faces on the ground, one of them BUILDING_HEIGHT high or higher, within BUILDING_NEAR of the lap and of a fork
+BODY_ROOM, BUILDING_HEIGHT, BUILDING_NEAR = 1.2, 10.0, 40.0
+BLOCK_LEAST = 0.2                   # ... square units of a road quad on the block that count
+PAVE_MARGIN = 0.5                   # ... units into the drawn road (`pave_verges`): the edges of the bands are up to 0.4 off it
+QUAD_LEAST = 1e-3                     # vr-complete (`_verge_quads`): square units of the smallest quad of a part
+CUT_MARGIN, CUT_LEAST = 1.0, 0.05    # vr-complete (`cut_verges`): units into the road, and square units of the smallest part kept
+FOLLOW_DY = 1.5                      # vr-complete (`Ground.follow`): the ground rises or falls less than this in one SCAN_STEP
 MAX_GROUND = 40.0                   # a verge reaches at most this far past the tarmac (collision.MARGIN)
 SECTION_SPACING = 8.0               # cross-sections every 8 units (the Saturn slices' ~8.6)
 WALL_STRIP = 4.0                    # the run-off's edge strip (surface 5) where a wall stands
@@ -124,6 +133,7 @@ class Ground:
 
     road_kinds = ROAD_KINDS             # the kinds of the road band (`scan`)
     drawn_kinds = None                  # the kinds of the drawn ground beyond the band; None: ground kinds and road kinds
+    follows = False                     # vr-complete (GitHub issue 12): `scan` follows the slope of the ground across the road
 
     def __init__(self, road: list[vcp.CollisionSet], frame: Frame):
         s = vcp.merged(road)
@@ -149,6 +159,21 @@ class Ground:
             if abs(y - h_ref) > max_dy:
                 return None, None
         return int(self.kinds[i]), y
+
+    def follow(self, p, r, offs, start: int, h: float) -> tuple[list, list]:
+        """vr-complete (GitHub issue 12): (kinds, heights) at the offsets `offs` from `p` along `r`, from the index `start` (height
+        `h`) outward: each place is probed at the height of the place before it, not at the height of the road's middle. On a
+        banked bend of Sand Park the outer part of the road is 4 to 7 units higher than the middle, and the scan did not see
+        it. On its hill the ground beside the road falls 5 to 10 units. A side stops at the first place with no ground."""
+        kinds, hs = [None] * len(offs), [None] * len(offs)
+        for steps in (range(start, len(offs)), range(start - 1, -1, -1)):
+            ref = h
+            for i in steps:
+                kinds[i], hs[i] = self.probe(p[0] + offs[i] * r[0], p[1] + offs[i] * r[1], ref, FOLLOW_DY)
+                if kinds[i] is None:
+                    break
+                ref = hs[i]
+        return kinds, hs
 
 
 class Walls:
@@ -193,15 +218,17 @@ class Walls:
         w = np.clip(((p[0] - a[:, 0]) * e[:, 0] + (p[1] - a[:, 1]) * e[:, 1]) / ((e ** 2).sum(1) + 1e-12), 0, 1)
         return bool((np.hypot(a[:, 0] + w * e[:, 0] - p[0], a[:, 1] + w * e[:, 1] - p[1]) < dist).any())
 
-    def crossings(self, p, r, reach: float, h: float) -> list[float]:
-        """Every crossing of the ray (from `p`, direction `r`, within `reach`) with a wall standing at height `h`, nearest first."""
+    def crossings(self, p, r, reach: float, h) -> list[float]:
+        """Every crossing of the ray (from `p`, direction `r`, within `reach`) with a wall standing at height `h`, nearest first.
+        vr-complete (GitHub issue 12): `h` can be a function of the distance along the ray (the height of the ground there)."""
         ids = set()
         for s in np.linspace(0, reach, int(reach // 4.0) + 2):          # every 4 units: no bucket the ray crosses is skipped
             ids.update(self.bk.get((int(math.floor((p[0] + r[0] * s) / self.cell)), int(math.floor((p[1] + r[1] * s) / self.cell))), ()))
         if not ids:
             return []
         ids = np.array(sorted(ids))
-        ids = ids[(self.ylo[ids] <= h + 2.0) & (self.yhi[ids] >= h + 0.3)]
+        if not callable(h):
+            ids = ids[(self.ylo[ids] <= h + 2.0) & (self.yhi[ids] >= h + 0.3)]
         if not len(ids):
             return []
         a, e = self.a[ids], self.b[ids] - self.a[ids]
@@ -212,6 +239,9 @@ class Walls:
         t = np.where(ok, (ax * e[:, 1] - az * e[:, 0]) / safe, np.inf)
         u = np.where(ok, (ax * r[1] - az * r[0]) / safe, -1.0)
         good = ok & (t > 0.5) & (t <= reach) & (u >= -1e-6) & (u <= 1 + 1e-6)
+        if callable(h):
+            there = np.array([h(float(v)) if g else 0.0 for v, g in zip(t, good)])
+            good &= (self.ylo[ids] <= there + 2.0) & (self.yhi[ids] >= there + 0.3)
         return sorted(float(v) for v in t[good])
 
 
@@ -255,6 +285,8 @@ class Section:
     kerb_right: float = 0.0
     divider: tuple[float, float] | None = None   # a wall standing in the road (lateral offsets of its two faces), tarmac each side
     divider_end: float | None = None             # where that divider stops (or starts) toward the next section (`divider_ends`)
+    h_ground_left: float | None = None           # vr-complete (GitHub issue 12, `Ground.follows`): the heights of the outer ends of
+    h_ground_right: float | None = None          # the drawn ground; None: the height of the tarmac's edge
 
     def at(self, off: float, y: float | None = None) -> tuple[float, float, float]:
         r = (self.dirn[1], -self.dirn[0])
@@ -278,6 +310,9 @@ def scan(ground: Ground, walls: Walls | None, p, d, h_ref) -> Section | None:
     mid = len(offs) // 2
     idx = np.flatnonzero(road)
     lo = hi = int(idx[np.argmin(np.abs(idx - mid))])
+    if ground.follows:
+        kinds, hs = ground.follow(p, r, offs, lo, hs[lo])
+        road = np.array([k in ground.road_kinds for k in kinds])
     while lo > 0 and road[lo - 1]:
         lo -= 1
     while hi < len(offs) - 1 and road[hi + 1]:
@@ -303,23 +338,35 @@ def scan(ground: Ground, walls: Walls | None, p, d, h_ref) -> Section | None:
     h = h_ref if h is None else h
     wl = wr = divider = None
     if walls is not None:
-        wl, wr, divider = _walls_across(walls, cen, r, (right - left) / 2, h)
+        level = h
+        if ground.follows:                             # (the height of the ground at a place, or of the last ground before it)
+            known = [i for i, y in enumerate(hs) if y is not None]
+            level = lambda off: float(np.interp(off + c, offs[known], [hs[i] for i in known]))
+        wl, wr, divider = _walls_across(walls, cen, r, (right - left) / 2, level)
+        if ground.follows:       # the ground ends (or the scan does) and no wall is in reach: a wall at that end. (Not where the
+            wl = c - offs[gl] if wl is None and (gl == 0 or kinds[gl - 1] is None) else wl        # ground meets another road)
+            wr = offs[gr] - c if wr is None and (gr == len(offs) - 1 or kinds[gr + 1] is None) else wr
     third = max(1, (hi - lo + 1) // 3)                 # the edge heights: medians of the band's outer thirds (a kerb cell or a
     hl = float(np.median([y for y in hs[lo:lo + third] if y is not None] or [h]))      # neighbouring level at the very edge
     hr = float(np.median([y for y in hs[hi + 1 - third:hi + 1] if y is not None] or [h]))   # would tilt the whole band)
+    if ground.follows and hi - lo >= 4:                # the best line through the heights of the band: the medians made a banked
+        slope, base = np.polyfit(offs[lo:hi + 1], np.array(hs[lo:hi + 1], float), 1)       # road up to 2.5 units too flat
+        hl, hr = float(base + slope * left), float(base + slope * right)
     return Section(cen, (float(d[0]), float(d[1])), float(h), float(left - c), float(right - c), hl, hr,
                    float(max(offs[gl] - c, left - c - MAX_GROUND)), float(min(offs[gr] - c, right - c + MAX_GROUND)), wl, wr,
                    float(offs[kl] - SCAN_STEP / 2 - c) if kl < lo else float(left - c),
-                   float(offs[kr] + SCAN_STEP / 2 - c) if kr > hi else float(right - c), divider)
+                   float(offs[kr] + SCAN_STEP / 2 - c) if kr > hi else float(right - c), divider,
+                   h_ground_left=float(hs[gl]) if ground.follows else None, h_ground_right=float(hs[gr]) if ground.follows else None)
 
 
-def _walls_across(walls: Walls, cen, r, half: float, h: float):
+def _walls_across(walls: Walls, cen, r, half: float, h):
     """(left wall, right wall, divider) across a band of half-width `half` centred on `cen` (right-hand lateral `r`). The road's
     edge walls are the first crossings each side that are not INSIDE the band: a wall crossing farther than INNER_MARGIN inside
     the tarmac edge has tarmac beyond it and stands in the road (a divider: (lateral offsets of its faces), at least DIVIDER_MIN
-    wide); taken as the edge, it made verges and wall strips over both carriageways (Beltway's pylons after the start)."""
+    wide); taken as the edge, it made verges and wall strips over both carriageways (Beltway's pylons after the start).
+    `h`: the height, or a function of the lateral offset that gives it (`Ground.follows`)."""
     rc = walls.crossings(cen, r, SCAN_REACH, h)
-    lc = walls.crossings(cen, (-r[0], -r[1]), SCAN_REACH, h)
+    lc = walls.crossings(cen, (-r[0], -r[1]), SCAN_REACH, (lambda t: h(-t)) if callable(h) else h)
     inner = [-t for t in lc if t < half - INNER_MARGIN] + [t for t in rc if t < half - INNER_MARGIN]
     wr = next((t for t in rc if t >= half - INNER_MARGIN), None)
     wl = next((t for t in lc if t >= half - INNER_MARGIN), None)
@@ -341,7 +388,9 @@ def _between(a: Section, b: Section, f: float, divider) -> Section:
     return Section((lerp(a.centre[0], b.centre[0]), lerp(a.centre[1], b.centre[1])), (d[0] / dn, d[1] / dn), lerp(a.height, b.height),
                    lerp(a.left, b.left), lerp(a.right, b.right), lerp(a.h_left, b.h_left), lerp(a.h_right, b.h_right),
                    lerp(a.ground_left, b.ground_left), lerp(a.ground_right, b.ground_right), a.wall_left, a.wall_right,
-                   lerp(a.kerb_left, b.kerb_left), lerp(a.kerb_right, b.kerb_right), divider)
+                   lerp(a.kerb_left, b.kerb_left), lerp(a.kerb_right, b.kerb_right), divider,
+                   h_ground_left=None if a.h_ground_left is None or b.h_ground_left is None else lerp(a.h_ground_left, b.h_ground_left),
+                   h_ground_right=None if a.h_ground_right is None or b.h_ground_right is None else lerp(a.h_ground_right, b.h_ground_right))
 
 
 def divider_ends(walls: Walls, secs: list[Section], step: float = 0.5) -> None:
@@ -501,12 +550,15 @@ def _sides(a: Section, b: Section, d, walls: list) -> tuple:
         wa, wb = (a.wall_left, b.wall_left) if side == 0 else (a.wall_right, b.wall_right)
         oa = sg * min(abs(ga), wa) if wa is not None else ga
         ob = sg * min(abs(gb), wb) if wb is not None else gb
+        # (GitHub issue 12: the verge goes down or up to the drawn ground at its outer end. Before, it was level)
+        za, zb = (a.h_ground_left, b.h_ground_left) if side == 0 else (a.h_ground_right, b.h_ground_right)
+        za, zb = ya if za is None else za, yb if zb is None else zb
         if abs(oa - ea) < MIN_VERGE and abs(ob - eb) < MIN_VERGE:
             vs.append(None)
         else:
-            vs.append(_quad([b.at(eb, yb), b.at(ob, yb), a.at(oa, ya), a.at(ea, ya)], d))
+            vs.append(_quad([b.at(eb, yb), b.at(ob, zb), a.at(oa, za), a.at(ea, ya)], d))
         if wa is not None and wb is not None:
-            walls.append(_quad([b.at(ob, yb), b.at(ob + sg * WALL_STRIP, yb), a.at(oa + sg * WALL_STRIP, ya), a.at(oa, ya)], d))
+            walls.append(_quad([b.at(ob, zb), b.at(ob + sg * WALL_STRIP, zb), a.at(oa + sg * WALL_STRIP, za), a.at(oa, za)], d))
     return tuple(vs)
 
 
@@ -569,6 +621,320 @@ def widen_walls(walls: list[Quad16], floor: list[Quad16]) -> list[Quad16]:
                     break
         out.append(wide)
     return out
+
+
+def _clip_xz(poly: list, a, b, keep: float) -> list:
+    """The part of the convex polygon `poly` ((x, z) points) on the side `keep` (1.0 or -1.0) of the line from `a` to `b`."""
+    out = []
+    side = [keep * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) for p in poly]
+    for k, p in enumerate(poly):
+        q, u, v = poly[(k + 1) % len(poly)], side[k], side[(k + 1) % len(poly)]
+        if u >= 0:
+            out.append(p)
+        if (u > 0 > v) or (u < 0 < v):
+            t = u / (u - v)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def _area_xz(poly: list) -> float:
+    return sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(poly, poly[1:] + poly[:1])) / 2
+
+
+def _footprint(q: Quad16) -> tuple[list, float]:
+    """(the part of the ground on which the game finds the quad `q`: inside each of its edges, the sign of its winding)."""
+    c = [(p[0], p[2]) for p in q.corners]
+    sign = 1.0 if _area_xz(c) >= 0 else -1.0
+    out = c
+    for a, b in zip(c, c[1:] + c[:1]):
+        out = _clip_xz(out, a, b, sign)
+    return out, sign
+
+
+def _split_verge(v: Quad16, road: list[Quad16]) -> tuple[list, list]:
+    """(the parts of the verge `v` that lie on no quad of `road`, its parts on one), as polygons of (x, z) points."""
+    beside, on = [_footprint(v)[0]], []
+    for t in road:
+        foot, sign = _footprint(t)
+        rest = []
+        for part in beside:
+            for a, b in zip(foot, foot[1:] + foot[:1]):         # (what is outside this edge stays, the rest goes on to the next)
+                if math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-9:
+                    continue
+                beyond = _clip_xz(part, a, b, -sign)
+                if len(beyond) >= 3 and abs(_area_xz(beyond)) > CUT_LEAST:
+                    rest.append(beyond)
+                part = _clip_xz(part, a, b, sign)
+                if len(part) < 3:
+                    break
+            if len(foot) >= 3 and len(part) >= 3 and abs(_area_xz(part)) > CUT_LEAST:
+                on.append(part)
+        beside = rest
+    return beside, on
+
+
+def _turned(q: Quad16, attr: int) -> Quad16:
+    """The quad `q` with the direction of the attribute `attr` (as `_across`), its corners in the game's order for it."""
+    phi = -(attr & 0xFFFF) * 2 * math.pi / 65536
+    return replace(_quad(list(q.corners), (math.sin(phi), math.cos(phi))), attr=attr)
+
+
+def _verge_quads(v: Quad16, parts: list) -> list[Quad16]:
+    """The polygons `parts` of the verge `v` as quads, with its heights and its direction. A quad with no area stays out (corners
+    of a part in one line): the game cannot test it, and `tgp.encode_quad` refuses it."""
+    out = []
+    phi = -(v.attr & 0xFFFF) * 2 * math.pi / 65536              # (the direction of the verge, as `_across`)
+    for part in parts:
+        at = [(x, tgp_height(v.corners, x, z), z) for x, z in part]
+        for k in range(1, len(at) - 1, 2):                      # quads as a fan (a triangle: its last corner two times)
+            c = [at[0], at[k], at[k + 1], at[min(k + 2, len(at) - 1)]]
+            if abs(_area_xz([(x, z) for x, _, z in c])) > QUAD_LEAST:
+                out.append(replace(_quad(c, (math.sin(phi), math.cos(phi))), attr=v.attr))
+    return out
+
+
+def _road_under(v: Quad16, road: list[Quad16], boxes: np.ndarray, margin: float = CUT_MARGIN) -> list[Quad16]:
+    """The quads of `road` under the verge `v`; none when it reaches `margin` or less into each of them."""
+    xs, zs = [p[0] for p in v.corners], [p[2] for p in v.corners]
+    near = [road[i] for i in np.flatnonzero((boxes[:, 0] < max(xs)) & (boxes[:, 1] > min(xs)) & (boxes[:, 2] < max(zs)) & (boxes[:, 3] > min(zs)))
+            if abs(road[i].centre[1] - v.centre[1]) < WIDE_LEVEL]
+    return [] if all(_apart(v, t, margin) for t in near) else near
+
+
+def _boxes(quads: list[Quad16]) -> np.ndarray:
+    return np.array([(min(p[0] for p in q.corners), max(p[0] for p in q.corners), min(p[2] for p in q.corners),
+                      max(p[2] for p in q.corners)) for q in quads]).reshape(-1, 4)
+
+
+def cut_verges(verges: list[Quad16], road: list[Quad16]) -> list[Quad16]:
+    """vr-complete (GitHub issue 12): the `verges` without their parts on the `road` quads. Where a fork leaves the road of the
+    course, the verge of the course becomes narrower in one step, from the far side of the fork to the tip of the island. Its
+    quad lay across the full width of the Sand Park shortcut at the height of the road, and a car there was on grass. Only a
+    verge that reaches more than CUT_MARGIN into a road quad is cut (a verge beside its road can overlap it by less). Each
+    part that stays keeps the heights and the direction of its verge."""
+    boxes, out = _boxes(road), []
+    for v in verges:
+        near = _road_under(v, road, boxes)
+        out += _verge_quads(v, _split_verge(v, near)[0]) if near else [v]
+    return out
+
+
+def pave_verges(verges: list[Quad16], fork: "ForkPieces") -> list[Quad16]:
+    """vr-complete (GitHub issue 12): the `verges` without their parts on the drawn road near the ends of the forks
+    (`ForkPieces.painted`). Those parts become tarmac of the fork, each with the road points and the direction of the
+    nearest quad of the fork (the game gives its wrong-way warning by the direction of the quad under the car).
+    Beside the tip of the Sand Park island the drawn road had a patch, up to 2 units wide, that no tarmac quad reached."""
+    boxes, out, paved = _boxes(fork.painted), [], []
+    for v in verges:
+        near = _road_under(v, fork.painted, boxes, PAVE_MARGIN)
+        if not near:
+            out.append(v)
+            continue
+        beside, on = _split_verge(v, near)
+        out += _verge_quads(v, beside)
+        for q in _verge_quads(v, on):                           # (two verges can lie on the same patch: it gets one floor)
+            under = [t for t in paved if not _apart(q, t, 0.0)]
+            paved += _verge_quads(q, _split_verge(q, under)[0]) if under else [q]
+    centres = np.array([t.centre for t in fork.tarmac])
+    k = [int(np.argmin(((centres - np.array(q.centre)) ** 2).sum(1))) for q in paved]
+    fork.tarmac = fork.tarmac + [_turned(q, fork.tarmac[i].attr) for q, i in zip(paved, k)]
+    fork.credits = fork.credits + [fork.credits[i] for i in k]
+    fork.reverse_credits = fork.reverse_credits + [fork.reverse_credits[i] for i in k]
+    return out
+
+
+def island_buildings(faces, frame: Frame, lap: np.ndarray, forks: list) -> list[Quad16]:
+    """vr-complete (GitHub issue 12): the buildings on the islands between the lap and a fork, each as a block: its outline on the
+    ground, BODY_ROOM units outside its drawn faces (a convex polygon in a `Quad16`, with more than 4 corners). `faces`: the
+    faces of a 32X course (`whole_faces`), `lap`, `forks`: the points (x, z) of the lines.
+
+    On Sand Park a building 13 units wide and 128 long stands between the road and the pit lane. The wall strips had their edge
+    on its drawn faces, and half of a car was inside it. At its ends the strips pointed along the road: a car went 22 units in."""
+    corners: list[tuple[float, float]] = []
+
+    def corner(x: float, z: float) -> int:                      # (corners nearer than 0.3 are one corner)
+        for k, (a, b) in enumerate(corners):
+            if abs(a - x) < 0.3 and abs(b - z) < 0.3:
+                return k
+        corners.append((x, z))
+        return len(corners) - 1
+    edges: dict[frozenset, tuple[float, float]] = {}            # the foot of each upright face -> (its height, its level)
+    ways = [np.asarray(lap)] + [np.asarray(f) for f in forks]
+    for face in faces:
+        q = np.asarray(frame.pts(np.asarray(face[0])), float)
+        lo, high = q[:, 1].min(), float(np.ptp(q[:, 1]))
+        if high < 3.0 or np.hypot(*(ways[0] - q[:, [0, 2]].mean(0)).T).min() > 3 * BUILDING_NEAR:
+            continue
+        foot = q[q[:, 1] < lo + 0.2][:, [0, 2]]
+        if len(foot) != 2 or np.hypot(*(foot[1] - foot[0])) < 0.5:
+            continue
+        e = (foot[1] - foot[0]) / np.hypot(*(foot[1] - foot[0]))
+        if max(abs((x - foot[0][0]) * e[1] - (z - foot[0][1]) * e[0]) for x, _, z in q) < 0.2:
+            key = frozenset(corner(float(x), float(z)) for x, z in foot)
+            if len(key) == 2:
+                edges[key] = (max(edges.get(key, (0.0, 0.0))[0], high), float(lo))
+    near: dict[int, set[int]] = defaultdict(set)
+    for a, b in map(tuple, edges):
+        near[a].add(b)
+        near[b].add(a)
+    loose = [k for k in near if len(near[k]) == 1]              # (a face that hangs on the outline is no part of it)
+    while loose:
+        k = loose.pop()
+        for j in near.pop(k, ()):
+            near[j].discard(k)
+            if len(near[j]) == 1:
+                loose.append(j)
+    out, seen = [], set()
+    for first in list(near):
+        if first in seen:
+            continue
+        group = [first]
+        seen.add(first)
+        for k in group:                                         # (the list grows while it is read)
+            for j in near[k] - seen:
+                seen.add(j)
+                group.append(j)
+        mine = [v for e, v in edges.items() if e <= set(group)]
+        middle = np.mean([corners[k] for k in group], axis=0)
+        if len(group) < 4 or any(len(near[k]) != 2 for k in group) or max(h for h, _ in mine) < BUILDING_HEIGHT:
+            continue
+        away = [float(np.hypot(*(w - middle).T).min()) for w in ways]
+        if away[0] > BUILDING_NEAR or min(away[1:], default=math.inf) > BUILDING_NEAR:
+            continue
+        y = min(level for _, level in mine)
+        out.append(Quad16(tuple((x, y, z) for x, z in _grown(_hull([corners[k] for k in group]), BODY_ROOM)),
+                          (float(middle[0]), y, float(middle[1])), 0))
+    return out
+
+
+def _hull(points: list) -> list:
+    """The convex hull of (x, z) points, counterclockwise (a positive `_area_xz`)."""
+    pts, out = sorted(set(points)), []
+    for row in (pts, pts[::-1]):
+        part: list = []
+        for p in row:
+            while len(part) > 1 and (part[-1][0] - part[-2][0]) * (p[1] - part[-2][1]) - (part[-1][1] - part[-2][1]) * (p[0] - part[-2][0]) <= 0:
+                part.pop()
+            part.append(p)
+        out += part[:-1]
+    return out
+
+
+def _grown(poly: list, room: float) -> list:
+    """The convex polygon `poly` (counterclockwise) with each side moved outward by `room`."""
+    lines = []
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        n = math.hypot(b[0] - a[0], b[1] - a[1])
+        nx, nz = (b[1] - a[1]) / n, -(b[0] - a[0]) / n
+        lines.append((nx, nz, nx * a[0] + nz * a[1] + room))
+    out = []
+    for (a, b, c), (d, e, f) in zip(lines[-1:] + lines[:-1], lines):
+        det = a * e - b * d
+        out.append(((c * e - b * f) / det, (a * f - c * d) / det))
+    return out
+
+
+def _in_block(w: Quad16, block: Quad16) -> bool:
+    """More than half of the quad `w` lies on the block."""
+    foot = _footprint(w)[0]
+    if len(foot) < 3 or _apart(w, block, 0.0):
+        return False
+    return sum(abs(_area_xz(p)) for p in _split_verge(w, [block])[1]) > abs(_area_xz(foot)) / 2
+
+
+def _off_block(q: Quad16, block: Quad16) -> list[Quad16]:
+    """The quad `q` without its part on the block, the largest piece first; `q` itself when less than BLOCK_LEAST of it is there."""
+    if _apart(q, block, 0.0) or sum(abs(_area_xz(p)) for p in _split_verge(q, [block])[1]) < BLOCK_LEAST:
+        return [q]
+    foot, sign = _footprint(block)
+    part, pieces = _footprint(q)[0], []
+    while len(part) >= 3:                                       # (the side with the most of the quad beyond it cuts first)
+        beyond = [(_clip_xz(part, a, b, -sign), a, b) for a, b in zip(foot, foot[1:] + foot[:1])]
+        most, a, b = max(beyond, key=lambda c: abs(_area_xz(c[0])) if len(c[0]) >= 3 else 0.0)
+        if len(most) < 3 or abs(_area_xz(most)) <= CUT_LEAST:
+            break
+        pieces.append(most)
+        part = _clip_xz(part, a, b, sign)
+    return sorted(_verge_quads(q, pieces), key=lambda p: -abs(_area_xz(_footprint(p)[0])))
+
+
+def _clear_block(tarmac: list[Quad16], fork: "ForkPieces", block: Quad16) -> list[Quad16]:
+    """The `tarmac` of the lap without its parts on the block, and the same for the tarmac of the forks (in place). The road points
+    of the lap follow the order of its quads, so the largest piece of a quad of the lap stays in its place. Its other pieces go
+    to the tarmac of the forks, with the road points of the nearest quad there."""
+    lap, loose = [], []
+    for q in tarmac:
+        first, *rest = _off_block(q, block) or [q]
+        lap.append(first)
+        loose += rest
+    centres = np.array([t.centre for t in fork.tarmac])
+    pieces = [(p, one, two) for q, one, two in zip(fork.tarmac, fork.credits, fork.reverse_credits) for p in _off_block(q, block)]
+    for p in loose:
+        k = int(np.argmin(((centres - np.array(p.centre)) ** 2).sum(1)))
+        pieces.append((p, fork.credits[k], fork.reverse_credits[k]))
+    fork.tarmac, fork.credits, fork.reverse_credits = ([p[k] for p in pieces] for k in range(3))
+    return lap
+
+
+def block_walls(block: Quad16) -> list[Quad16]:
+    """The walls that fill a block: for each side, the part of the block that is nearest to that side, with the direction of the
+    side. A car that meets a side at a small angle slides along it. At a larger angle it crashes (0xfec152), as at an end."""
+    poly, y = [(p[0], p[2]) for p in block.corners], block.corners[0][1]
+    sides = []
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        n = math.hypot(b[0] - a[0], b[1] - a[1])
+        sides.append((-(b[1] - a[1]) / n, (b[0] - a[0]) / n, a, b))
+    out = []
+    for i, (nx, nz, a, b) in enumerate(sides):
+        part = list(poly[i:] + poly[:i])                        # (it starts with the side itself)
+        for j, (mx, mz, c, _) in enumerate(sides):
+            if j == i:
+                continue
+            # nearer to side i than to side j: (n - m) . p <= n . a - m . c
+            ux, uz, w = nx - mx, nz - mz, nx * a[0] + nz * a[1] - mx * c[0] - mz * c[1]
+            nearer = []
+            for p, q in zip(part, part[1:] + part[:1]):
+                u, v = w - ux * p[0] - uz * p[1], w - ux * q[0] - uz * q[1]
+                if u >= -1e-9:
+                    nearer.append(p)
+                if (u > 1e-9 and v < -1e-9) or (u < -1e-9 and v > 1e-9):
+                    t = u / (u - v)
+                    nearer.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+            part = nearer
+        k = min(range(len(part)), key=lambda k: math.hypot(part[k][0] - a[0], part[k][1] - a[1]))
+        part = part[k:] + part[:k]
+        for k in range(1, len(part) - 1, 2):                    # (a fan: the first quad has the whole side)
+            c = [part[0], part[k], part[k + 1], part[min(k + 2, len(part) - 1)]]
+            if abs(_area_xz(c)) > CUT_LEAST:
+                out.append(_quad([(x, y, z) for x, z in c], (b[0] - a[0], b[1] - a[1])))
+    return out
+
+
+def keep_off(secs: list[Section], blocks: list[Quad16]) -> None:
+    """Each section whose road or ground reaches onto a block ends at the block, with a wall there."""
+    for sec in secs:
+        rx, rz = sec.dirn[1], -sec.dirn[0]
+        for block in blocks:
+            if math.hypot(block.centre[0] - sec.centre[0], block.centre[2] - sec.centre[1]) > 200.0 or abs(block.centre[1] - sec.height) > WIDE_LEVEL:
+                continue
+            at = []
+            c = [((p[0] - sec.centre[0]) * rx + (p[2] - sec.centre[1]) * rz,
+                  (p[0] - sec.centre[0]) * sec.dirn[0] + (p[2] - sec.centre[1]) * sec.dirn[1]) for p in block.corners]
+            for (u, v), (w, z) in zip(c, c[1:] + c[:1]):
+                if (v > 0) != (z > 0):
+                    at.append(u + v / (v - z) * (w - u))
+            if len(at) < 2:
+                continue
+            if 0 < min(at) < sec.ground_right:
+                t = min(at)
+                y = sec.at(min(t, sec.right))[1]
+                sec.right, sec.h_right, sec.kerb_right = min(sec.right, t), y, min(sec.kerb_right, t)
+                sec.ground_right, sec.h_ground_right, sec.wall_right = t, y, t
+            elif sec.ground_left < max(at) < 0:
+                t = max(at)
+                y = sec.at(max(t, sec.left))[1]
+                sec.left, sec.h_left, sec.kerb_left = max(sec.left, t), y, max(sec.kerb_left, t)
+                sec.ground_left, sec.h_ground_left, sec.wall_left = t, y, -t
 
 
 def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | None = None,
@@ -636,10 +1002,22 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
         # across the mouth of that fork. On Sand Park one ran from the edge of the start straight to the island of the pit lane.)
         from vrtools.convert.collision import _point_in_xz
         walls = [w for w in walls if not (_across(w) and any(_point_in_xz(t.corners, w.centre[0], w.centre[2]) for t in fork.tarmac))]
-        tarmac, verges, walls = tarmac + fork.tarmac, verges + fork.verges, walls + fork.walls
-        verges = verges + fork_floor(tarmac + verges + extra, walls, fork.lines)
+        own = fork.verges
+        if fork.clear:                        # (GitHub issue 12: a verge of the lap lay across the mouth of the Sand Park shortcut)
+            verges, own = cut_verges(verges, fork.tarmac), cut_verges(own, tarmac)
+        road, verges, walls = tarmac + fork.tarmac, verges + own, walls + fork.walls
+        holes = fork_floor(road + verges + extra, walls, fork.lines)
+        verges = verges + (cut_verges(holes, road) if fork.clear else holes)
+        if fork.clear and fork.painted:
+            verges = pave_verges(verges, fork)                  # (it adds to the tarmac of the fork)
+        for block in fork.buildings:
+            verges = [q for v in verges for q in _off_block(v, block)]
+            tarmac = _clear_block(tarmac, fork, block)
+        tarmac = tarmac + fork.tarmac
     tarmac = tarmac + extra                   # after the lap's own tarmac (the segment array credits them to the nearest points)
-    walls = widen_walls(walls, tarmac + verges)
+    blocks = fork.buildings if fork is not None else []         # (GitHub issue 12: the walls of a building, in place of the strips there.
+    walls = [w for w in walls if not any(_in_block(w, b) for b in blocks)]      # They go before the widening: a wide one came out on the road)
+    walls = widen_walls(walls, tarmac + verges) + [w for b in blocks for w in block_walls(b)]
     quads = tarmac + verges + walls
     surface = bytes([SURFACE_TARMAC] * len(tarmac) + [SURFACE_GRASS] * len(verges) + [SURFACE_WALL] * len(walls))
     lists, cells = cell_lists(quads, last=set(range(len(tarmac))))
@@ -944,6 +1322,9 @@ class ForkPieces:
     walls: list[Quad16]
     credits: list[int]                        # for each quad of `tarmac`: the road point of the lap (`road.segment_credits`)
     reverse_credits: list[int]                # ... and of the reverse race
+    clear: bool = False                       # no verge lies across the road at the ends of the forks (`cut_verges`: a 32X course)
+    painted: list[Quad16] = field(default_factory=list)     # the drawn road near the ends of the forks (`pave_verges`)
+    buildings: list[Quad16] = field(default_factory=list)   # the blocks of the buildings on the islands (`island_buildings`)
 
 
 def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, secs: list[Section], pts) -> ForkPieces | None:
@@ -961,7 +1342,7 @@ def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, s
     c = np.array(pts)
     n = len(c)
     cs = np.array([s.centre for s in secs])
-    out = ForkPieces([], [], [], [], [], [])
+    out = ForkPieces([], [], [], [], [], [], clear=ground.follows)
     for name in names:
         line = resample_open(frame.pts(course.paths[name])[:, [0, 2]], FORK_SPACING)
         a = int(np.argmin(((c - line[0]) ** 2).sum(1)))
@@ -995,6 +1376,12 @@ def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, s
             out.credits.append((a + min(span, front)) % n)
             out.reverse_credits.append((n - (a + min(span, rear)) % n) % n)
         out.lines.append([tuple(map(float, p)) for p in line])
+    if out.clear:
+        ends = np.array([e for line in out.lines for e in (line[0], line[-1])])
+        mid = ground.tris.mean(1)[:, [0, 2]]
+        near = np.hypot(*(mid[:, None] - ends[None]).transpose(2, 0, 1)).min(1) < HOLE_REACH
+        out.painted = [_quad([tuple(map(float, c)) for c in (*t, t[2])], (0.0, 1.0))
+                       for t in ground.tris[near & np.isin(ground.kinds, ROAD_KINDS + (FORK_KIND,))]]
     return out
 
 
@@ -1849,6 +2236,7 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
     if "NORMAL" not in course.paths:
         raise ConvertError(f"{course.name}: no racing line (NORMAL.PAT)")
     ground, walls = Ground(course.road, frame), Walls(course.walls, frame)
+    ground.follows = getattr(course, "steady_middle", False)        # (a 32X course: the ground is the road data of the game)
     has_fork = any(k.startswith("FORK") for k in course.paths)
     if has_fork:                              # vr-complete (report 24): the road of the course stops at the road of a fork, and
         ground = ground.view(ROAD_KINDS, GROUND_KINDS)      # its verge stops at each road
@@ -1857,8 +2245,15 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
         steady = getattr(course, "steady_middle", False)
         open_to_road(secs, [frame.pts(course.paths[k])[:, [0, 2]] for k in course.paths if k.startswith("FORK")] if steady else None)
     pts = centreline(lap)
+    blocks = []
+    if has_fork and getattr(course, "whole_faces", None) is not None:       # (a 32X course: the buildings beside a fork are solid)
+        blocks = island_buildings(course.whole_faces, frame, np.asarray(pts, float),
+                                  [frame.pts(course.paths[k])[:, [0, 2]] for k in course.paths if k.startswith("FORK")])
+        keep_off(secs, blocks)
     lane = pit_lane(course, frame, ground, secs, pts) if pit else None
     fork = fork_pieces(course, frame, ground.view(ROAD_KINDS + (FORK_KIND,), GROUND_KINDS), walls, secs, pts) if has_fork else None
+    if fork is not None:
+        fork.buildings = blocks
     col, cells = collision(secs, lane.quads if lane else (), lane.entry if lane else None,
                            clear_lane=getattr(course, "plain_pit", False), fork=fork)
     pit_quad = col.n_tarmac - (len(lane.quads) + 1) + lane.entry if lane else None

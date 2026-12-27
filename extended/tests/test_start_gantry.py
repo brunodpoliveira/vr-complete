@@ -322,3 +322,80 @@ def test_install_pictures_leaves_out_the_picture_exclusions(romset_zip, monkeypa
     with pytest.raises(Searched):
         tencourse.install_pictures(RomSet.from_zip(romset_zip), [], [])
     assert seen == [sentinel]
+
+
+# --- vr-complete (GitHub issue 12): the wide start gantry of a 32X course ------------------------------------------------
+
+def test_the_wide_start_gantry_moves_the_posts_and_is_higher(romset_zip):
+    """The posts of the START gate stood on the road of a 32X course, 16.5 units from the middle. A wide copy has its drawn posts and
+    its solid posts at the same distance, outside the road, and the same letters and colours. It is as high as the 32X gate: posts of
+    19.4 units, and the banner 13.4 units above the road or more at the posts (the arcade's: 12.5 and 8.7)."""
+    import numpy as np
+    from vrtools.arcade.romset import RomSet
+    from vrtools.arcade.tencourse import start_gantry_address
+    base = RomSet.from_zip(romset_zip).with_room(polygons=0x2000000, program=True)
+    start = g.install_start_gantry(base, start_gantry_address())
+    out = RomSet(base.program, base.boot, base.data, base.polygons, base.copro_data, base.tgp_program)
+    posts = (22.1, 20.6)
+    for slot, post in enumerate(posts):
+        g.install_wide_start_gantry(out, start, slot, post)
+    a, b = np.frombuffer(base.program, np.uint8), np.frombuffer(out.program, np.uint8)
+    diff = np.flatnonzero(a != b) + 0x200000
+    assert g.WIDE_BLOCK[0] <= diff.min() and diff.max() < g.WIDE_BLOCK[1] and (a[diff - 0x200000] == 0xFF).all()
+    a, b = np.frombuffer(base.polygons, np.uint8), np.frombuffer(out.polygons, np.uint8)
+    assert (a[np.flatnonzero(a != b)] == 0xFF).all()
+    old = [g.frame_quads(out, r) for r in g.frame_records(out, start.address)]
+    for slot, post in enumerate(posts):
+        objects, handler = g.wide_start_addresses(slot)
+        code = out.read_v60(handler, 14)
+        arcade = out.read_v60(0xFFB07F, 8)                          # movf.s #16.5, r0 (then the arcade branches to WIDE_COMMON)
+        assert code[:3] == arcade[:3] and code[7:8] == arcade[7:8]
+        assert struct.unpack("<f", arcade[3:7])[0] == g.ARCADE_POST and struct.unpack("<f", code[3:7])[0] == pytest.approx(post)
+        new = [g.frame_quads(out, r) for r in g.frame_records(out, objects)]
+        assert len(new) == g.FRAMES and all(len(f) == len(h) == 117 + 23 for f, h in zip(old, new))      # (with the copied letters)
+        sides = 0
+        for f, h in zip(old, new):
+            for p, q in zip(f, h):
+                x0, x1 = np.array(p.p)[:, 0], np.array(q.p)[:, 0]
+                assert np.allclose(np.array(p.p)[:, 1] * g.WIDE_TALL, np.array(q.p)[:, 1], atol=1e-4)
+                assert np.allclose(np.array(p.p)[:, 2], np.array(q.p)[:, 2]) and p.tex_adr == q.tex_adr
+                post_face = np.abs(x0).min() >= g.WIDE_TO
+                assert q.flags == (p.flags & ~0x4000 if post_face else p.flags)
+                if post_face:                                       # one-sided, and it draws from outside the box of its post
+                    c = np.array(q.p)
+                    out_way = c.mean(0) - (math.copysign(post, c[0, 0]), 0, 0)
+                    n = np.cross(c[1] - c[0], c[2] - c[1])
+                    if abs(n[1]) < 0.5 * np.linalg.norm(n):         # (a side face, not the top or the foot)
+                        assert (n * out_way)[[0, 2]].sum() > 0
+                        sides += 1
+                if np.abs(x0).max() < g.WIDE_FROM:
+                    assert np.allclose(x0, x1)                      # the banner, its letters and the copies behind it
+                elif np.abs(x0).min() >= g.WIDE_TO:
+                    assert np.allclose(np.abs(x1) - np.abs(x0), post - g.ARCADE_POST, atol=1e-4)      # a post
+                else:
+                    assert (np.abs(x1) >= np.abs(x0) - 1e-6).all() and np.abs(x1).max() < post + 0.3  # a strip between them
+        assert sides == g.FRAMES * 2 * 16                          # each post: four pieces of four side faces
+        high = np.array([p for q in new[0] for p in q.p if abs(p[0]) > post - 0.3])
+        assert high[:, 1].max() == pytest.approx(19.4, abs=0.05) and high[:, 1].min() == pytest.approx(0.0, abs=0.01)
+        assert 13.2 < high[(high[:, 1] > 1) & (high[:, 1] < 16)][:, 1].min() < 13.6                    # the lower strip at a post
+        a, b = (decode_object(out.polygons, *g.frame_records(out, at)[5][::2]).records for at in (start.address, objects))
+        for r, s in zip(a, b):                                      # a normal stays square to its surface, with its length
+            m, n = np.array(r.normal), np.array(s.normal)
+            assert np.linalg.norm(m) == pytest.approx(np.linalg.norm(n), abs=1e-4)
+            assert np.allclose(np.cross(m * (1, 1 / g.WIDE_TALL, 1), n), 0, atol=1e-4)
+        still = np.array([p for q in new[0] for p in q.p if p[1] < 0.01])                             # the feet of the posts
+        assert np.abs(still[:, 0]).min() == pytest.approx(post - 0.25, abs=0.01)
+        assert np.abs(still[:, 0]).max() == pytest.approx(post + 0.25, abs=0.01)
+
+
+def test_the_wide_start_gantries_have_their_own_room():
+    from vrtools.arcade.propframes import PROP_FRAMES, PROP_FRAMES_BYTES
+    from vrtools.arcade.tencourse import ANNEX_MORE
+    assert PROP_FRAMES + PROP_FRAMES_BYTES <= g.WIDE_BLOCK[0] and g.WIDE_BLOCK[1] <= ANNEX_MORE[0]
+    at = [g.wide_start_addresses(k) for k in range(3)]
+    assert all(a % 16 == 0 and h == a + g.LIST_BYTES for a, h in at)
+    assert all(a[0] + g.WIDE_SLOT <= b[0] for a, b in zip(at, at[1:]))
+    with pytest.raises(g.GantryError):
+        g.wide_start_addresses(3)
+    with pytest.raises(g.GantryError):
+        g.install_wide_start_gantry(None, None, 0, 10.0)

@@ -346,8 +346,9 @@ def build_pack(rs, pack: Pack, ps2_disc=None, saturn_cue=None):
                 course = deluxe32x.course_source(deluxe32x.load(rom), p.source)
             except (OSError, deluxe32x.DeluxeError) as e:
                 raise PackError(f"{pack.name}: {p.name} cannot be read from the 32X ROM: {e}") from None
-            out, c = convert_ps2_course(out, course, p, k, gantry_list)
-            c.report["deluxe"] = course.deluxe_report
+            wide = sum(isinstance(q, DeluxePlan) for q in pack.slots[:k]) if pack.gantry == "frames" and len(out.program) > 0x100000 else None
+            out, c = convert_ps2_course(out, course, p, k, gantry_list, wide_slot=wide)      # (GitHub issue 12: a START gate as wide as
+            c.report["deluxe"] = course.deluxe_report                                        # the road, in a set with the program room)
             converted.append(c)
             continue
         if isinstance(p, CustomPlan):                                   # vr-complete (M11): a custom track of the player
@@ -377,6 +378,9 @@ def build_pack(rs, pack: Pack, ps2_disc=None, saturn_cue=None):
         installed = (install_start_gantry if pack.gantry == "frames" else install_start_lettering)(out, gantry_list)
         for c in converted:
             c.report["start_gantry_objects"] = installed if c.report.get("start_gantry_list") else None
+        from vrtools.arcade.gantry import install_wide_start_gantry
+        for slot, post in sorted({c.report["wide_start"] for c in converted if c.report.get("wide_start")}):
+            install_wide_start_gantry(out, installed, slot, post)
     return out, converted
 
 

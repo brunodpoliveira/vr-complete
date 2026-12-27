@@ -223,3 +223,159 @@ def test_the_walls_of_the_32x_courses_are_wide_and_cover_no_more_road(roms, name
             near = np.flatnonzero((lo[:, 0] <= x) & (hi[:, 0] >= x) & (lo[:, 2] <= z) & (hi[:, 2] >= z) & (abs(lo[:, 1] - y) < PC.WIDE_LEVEL))
             now = [k for k in near if _point_in_xz(after[k].corners, x, z)]
             assert not now or any(_point_in_xz(before[k].corners, x, z) for k in near), (f, now)
+
+
+@pytest.mark.parametrize("name, bare_before", [("SAND PARK", 0), ("HIGHLAND", 2)])
+def test_the_road_of_a_32x_course_has_a_floor_and_a_wall_at_each_side(roms, name, bare_before):
+    """GitHub issue 12: on a banked bend of Sand Park (road points 289 to 311) 1,341 square units of the road had no floor,
+    and a car there fell. A side of the road has no wall only beside a fork, where the ground meets the other road. (`bare_before`:
+    two road pieces of Highland, sections 74 and 107, had no floor before this correction and still have none.)"""
+    from vrtools.convert import ps2course as PC
+    from vrtools.convert.collision import _point_in_xz
+    course = D.course_source(roms["JAPAN"], name)
+    frame, seen, keep = course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)), [], PC.fork_pieces
+
+    def watch(*args):
+        seen.append(args[4])
+        return keep(*args)
+    PC.fork_pieces = watch
+    try:
+        conv = PC.convert(course, frame)
+    finally:
+        PC.fork_pieces = keep
+    forks = np.concatenate([np.asarray(f) for f in conv.fork.lines])
+    for s in seen[0]:
+        if s.wall_left is None or s.wall_right is None:
+            assert np.min(np.hypot(*(forks - s.centre).T)) < 60, s.centre
+    quads = [q.corners for q in conv.collision.quads]
+    box = np.array([(min(p[0] for p in c), max(p[0] for p in c), min(p[2] for p in c), max(p[2] for p in c)) for c in quads])
+    scale = np.array([1 / D.LOGIC_UNITS, 1 / D.LOGIC_HEIGHTS, 1 / D.LOGIC_UNITS])
+    bare = total = 0
+    for p in D.road_polygons(roms["JAPAN"], name):
+        if p.surface not in D.SURFACE_ROAD or p.flags & 6:
+            continue
+        x, _, z = frame.pts([-(np.mean(np.array(p.corners) * scale, axis=0) - course.kit_origin)])[0]
+        near = np.flatnonzero((box[:, 0] <= x) & (box[:, 1] >= x) & (box[:, 2] <= z) & (box[:, 3] >= z))
+        total += 1
+        bare += not any(_point_in_xz(quads[i], x, z) for i in near)
+    assert total > 300 and bare <= bare_before
+
+
+def _covered(quads, X, Z):
+    """The points of the grid that the game finds on one of the quads (its one-sided test)."""
+    out = np.zeros(X.shape, bool)
+    for q in quads:
+        c = [(p[0], p[2]) for p in q.corners]
+        out |= np.all([(b[0] - a[0]) * (Z - a[1]) - (b[1] - a[1]) * (X - a[0]) <= 0 for a, b in zip(c, c[1:] + c[:1])], axis=0)
+    return out
+
+
+def test_a_verge_across_the_road_of_a_fork_is_cut_there():
+    """GitHub issue 12: a verge of the lap lay across the Sand Park shortcut, and a car on the road there was on grass."""
+    from vrtools.convert import ps2course as PC
+    road = [_strip(0, 10, z0=0, z1=8), _strip(0, 10, z0=8, z1=16)]
+    across, beside, bridge = _strip(-5, 15, z0=6, z1=10), _strip(-6, 0.5, z0=0, z1=8), _strip(-5, 15, y=30.0, z0=6, z1=10)
+    out = PC.cut_verges([across, beside, bridge], road)
+    assert beside in out and bridge in out and across not in out        # (an overlap below CUT_MARGIN and another level stay)
+    parts = [q for q in out if q is not beside and q is not bridge]
+    X, Z = np.meshgrid(np.arange(-5.95, 16, 0.1), np.arange(0.05, 16, 0.1))
+    assert (_covered(parts, X, Z) == (_covered([across], X, Z) & ~_covered(road, X, Z))).mean() > 0.999
+    assert _covered(parts, X, Z).sum() * 0.01 > 35 and all(q.attr == across.attr for q in parts)
+    assert PC.cut_verges([across], []) == [across]
+
+
+def test_a_verge_on_the_drawn_road_becomes_tarmac_of_the_fork():
+    """GitHub issue 12: beside the tip of the Sand Park island a patch of the drawn road had grass only."""
+    from vrtools.convert import ps2course as PC
+    fork = PC.ForkPieces([], [_strip(0, 10), _strip(0, 10, z0=40, z1=48)], [], [], [7, 9], [3, 1], clear=True, painted=[_strip(8, 14), _strip(14, 30, y=40.0)])
+    verge, away = _strip(10, 20, d=(1.0, 0.0)), _strip(13.5, 20)
+    out = PC.pave_verges([verge, verge, away], fork)
+    X, Z = np.meshgrid(np.arange(0.05, 30, 0.1), np.arange(0.05, 8, 0.1))
+    paved = fork.tarmac[2:]
+    assert (_covered(paved, X, Z) == ((X > 10) & (X < 14))).mean() > 0.999                 # (the road 40 units higher is another road)
+    assert sum(abs(PC._area_xz([(p[0], p[2]) for p in q.corners])) for q in paved) < 33     # (one floor where two verges lie)
+    assert verge.attr != fork.tarmac[0].attr and all(q.attr == fork.tarmac[0].attr for q in paved)   # (it points along the fork)
+    assert away in out and _covered([q for q in out if q is not away], X, Z).sum() * 0.01 > 47
+    assert fork.credits == [7, 9] + [7] * len(paved) and fork.reverse_credits == [3, 1] + [3] * len(paved)
+
+
+@pytest.mark.parametrize("name", ["SAND PARK", "HIGHLAND"])
+def test_no_verge_lies_across_the_road_at_the_ends_of_the_forks(roms, name):
+    """GitHub issue 12. Before the correction: 34 square units of one verge at the start of the Sand Park shortcut in reverse,
+    and 43 at its other end. The cut opens no hole and takes no tarmac."""
+    from vrtools.convert import ps2course as PC
+    course = D.course_source(roms["JAPAN"], name)
+    frame, cut, pave = course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)), PC.cut_verges, PC.pave_verges
+    new = PC.convert(course, frame)
+    PC.cut_verges, PC.pave_verges = lambda verges, road: list(verges), lambda verges, fork: list(verges)
+    try:
+        old = PC.convert(course, frame)
+    finally:
+        PC.cut_verges, PC.pave_verges = cut, pave
+    kinds = [[[q for q, s in zip(c.collision.quads, c.collision.surface) if s == k] for k in (1, 2, 5)] for c in (old, new)]
+    added = len(kinds[1][0]) - len(kinds[0][0])                                            # (`pave_verges`)
+    assert 0 <= added < 12 and len(new.fork.tarmac) == len(new.fork.credits) == len(new.fork.reverse_credits)
+    assert {q.corners for q in kinds[0][0]} - {q.corners for q in old.fork.tarmac} <= {q.corners for q in kinds[1][0]}
+    before = after = 0.0
+    for line in new.fork.lines:
+        for x, z in (line[0], line[-1]):
+            X, Z = np.meshgrid(x + np.arange(-40, 40, 0.2), z + np.arange(-40, 40, 0.2))
+            near = [[[q for q in k if min(p[0] for p in q.corners) < x + 40 and max(p[0] for p in q.corners) > x - 40
+                      and min(p[2] for p in q.corners) < z + 40 and max(p[2] for p in q.corners) > z - 40] for k in ks] for ks in kinds]
+            (t0, g0, w0), (t1, g1, w1) = [[_covered(k, X, Z) for k in ks] for ks in near]
+            before, after = before + (t0 & g0).sum() * 0.04, after + (t1 & g1).sum() * 0.04
+            assert ((t0 | g0 | w0) & ~(t1 | g1 | w1)).sum() * 0.04 < 0.5
+    print(f"{name}: grass on tarmac {before:.1f} before, {after:.1f} after")
+    assert before > 40 and after < 0.15 * before
+
+
+def _upright(a, b, y0=0.0, y1=17.0):
+    return [(a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], y1, b[1]), (a[0], y1, a[1])]
+
+
+class _Same:
+    """A frame that changes nothing."""
+    @staticmethod
+    def pts(p):
+        return np.asarray(p, float)
+
+
+def test_a_building_between_the_road_and_a_fork_is_a_block_of_walls():
+    """GitHub issue 12: half of a car was inside the building of Sand Park along its sides, and a car went 22 units in at its end."""
+    from vrtools.convert import ps2course as PC
+    ring = [(18.0, 0.0), (28.0, 0.0), (30.0, 60.0), (16.0, 60.0)]
+    faces = [(_upright(a, b),) for a, b in zip(ring, ring[1:] + ring[:1])]
+    lap, fork = np.array([(0.0, z) for z in range(-50, 120, 10)]), np.array([(45.0, z) for z in range(-50, 120, 10)])
+    hanging = [(_upright((28.0, 0.0), (33.0, 5.0)),)]
+    blocks = PC.island_buildings(faces + hanging, _Same, lap, [fork])
+    assert len(blocks) == 1 and len(blocks[0].corners) == 4                                 # (the loose face is no part of it)
+    assert PC.island_buildings(faces[:-1], _Same, lap, [fork]) == []                        # not closed
+    assert PC.island_buildings(faces, _Same, lap, [fork + 200.0]) == []                     # not beside a fork
+    assert PC.island_buildings([([(x, y / 3, z) for x, y, z in f],) for f, in faces], _Same, lap, [fork]) == []     # a low wall
+    X, Z = np.meshgrid(np.arange(10.05, 36, 0.1), np.arange(-5.95, 66, 0.1))
+    inside = np.ones(X.shape, bool)
+    for (ax, az), (bx, bz) in zip(ring, ring[1:] + ring[:1]):
+        inside &= ((bx - ax) * (Z - az) - (bz - az) * (X - ax)) / np.hypot(bx - ax, bz - az) >= -PC.BODY_ROOM
+    walls = PC.block_walls(blocks[0])
+    assert (_covered(walls, X, Z) == inside).mean() > 0.999                                 # filled, BODY_ROOM outside the faces
+    for x, z, across in ((23.0, 0.0, True), (23.0, 60.0, True), (17.0, 30.0, False), (29.0, 30.0, False)):
+        w = next(w for w in walls if _covered([w], np.array([[x]]), np.array([[z]]))[0, 0])
+        a = (w.attr & 0xFFFF) / 0x10000 * 2 * np.pi
+        assert (abs(np.sin(a)) > 0.7) == across                                             # an end points across the road
+
+
+def test_the_building_of_sand_park_is_solid(roms):
+    """GitHub issue 12: no road, no grass and no gap on the block of the building, and the block is walls. Highland has none."""
+    from vrtools.convert import ps2course as PC
+    course = D.course_source(roms["JAPAN"], "SAND PARK")
+    conv = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
+    block, = conv.fork.buildings
+    xs, zs = [p[0] for p in block.corners], [p[2] for p in block.corners]
+    assert 125 < np.hypot(max(xs) - min(xs), max(zs) - min(zs)) < 140
+    X, Z = np.meshgrid(np.arange(min(xs) - 1, max(xs) + 1, 0.2), np.arange(min(zs) - 1, max(zs) + 1, 0.2))
+    inside = _covered([block], X, Z) | _covered([PC.replace(block, corners=block.corners[::-1])], X, Z)
+    kinds = [[q for q, s in zip(conv.collision.quads, conv.collision.surface) if s == k] for k in (1, 2, 5)]
+    floor, wall = _covered(kinds[0] + kinds[1], X, Z), _covered(kinds[2], X, Z)
+    assert inside.sum() * 0.04 > 1500 and (inside & ~wall).sum() * 0.04 < 1.0 and (inside & floor).sum() * 0.04 < 3.0
+    assert (~inside & ~floor & ~wall).sum() * 0.04 < 1.0                                    # no gap beside it
+    assert len(conv.fork.tarmac) == len(conv.fork.credits) == len(conv.fork.reverse_credits)

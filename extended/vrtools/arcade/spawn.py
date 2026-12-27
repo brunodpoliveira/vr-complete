@@ -23,6 +23,10 @@ CHECKPOINT_GANTRIES = (0xFFB08A, 0xFFB095, 0xFFB0A0, 0xFFB0AB)
 # vr-complete (GitHub issue 8, report 4): the inner faces of the two posts of each checkpoint gantry object list, from its middle
 # (`gantry.CHECKPOINT_OBJECTS`, measured on frame 0 of the boot ROM's lists): 0xfdc133 is 20 units wide, 0xfdc1b3 47
 CHECKPOINT_POSTS = {0xFDC133: 9.75, 0xFDC233: 14.72, 0xFDC0B3: 16.25, 0xFDC1B3: 23.25}
+# vr-complete (GitHub issue 12): the handler of each list, as in the arcade courses. The handler places the two solid posts of
+# the gantry. A 32X gantry had the list that fits its road and the handler of the host's gantry: on Sand Park the drawn posts
+# are 16.25 units from the middle and the solid ones were 23.75 from it, one of them in the mouth of the shortcut
+CHECKPOINT_HANDLERS = {0xFDC0B3: 0xFFB08A, 0xFDC133: 0xFFB095, 0xFDC1B3: 0xFFB0A0, 0xFDC233: 0xFFB0AB}
 GATE_CLEAR = 1.0                  # a fitted gantry's posts stand this far outside the road, or farther
 GRID_BOARDS = 0xFFC17E
 KEEP_HANDLERS = {MINIMAP, START_GANTRY, *CHECKPOINT_GANTRIES, GRID_BOARDS}
@@ -112,7 +116,7 @@ def _signed(k: int, n: int) -> int:
 
 def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], host_checkpoints: tuple[int, ...],
                      line: list[tuple[float, float]], checkpoints: tuple[int, ...], height, gantries: bool = True,
-                     start_gantry: bool = True, grid_boards: bool = True, road=None, places=None) -> list[Entity]:
+                     start_gantry: bool = True, grid_boards: bool = True, road=None, places=None, start_at=None) -> list[Entity]:
     """The minimap as is; the start gantry and grid boards at the same road-relative spot (signed road point from the
     start line, lateral, yaw relative to the road) on `line`; each checkpoint gantry at the converted checkpoint
     with the same index as the host checkpoint it stood at (none with `gantries` False: Phase 22e, the Saturn's own
@@ -127,7 +131,8 @@ def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], h
     (33.5 units wide: on Sand Park the road is 39.5 units wide there, and the posts stand 3 units inside it). Before, its
     right post stood 10.5 units inside the road and it stood 4.7 degrees off square. Report 6: with `places`, one ((x, z), (dx,
     dz), half width) for each checkpoint after the start line, each checkpoint gantry stands at that point, square to that
-    direction of travel, with posts outside that width: on the yellow line of the road, which is not square to `line`."""
+    direction of travel, with posts outside that width: on the yellow line of the road, which is not square to `line`. With
+    `start_at`, a place of the same form (GitHub issue 12), the start gantry stands there."""
     out = []
     gantries_wanted, gantries = gantries, []
     for e in host:
@@ -138,6 +143,10 @@ def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], h
         elif e.handler == GRID_BOARDS and not grid_boards:
             continue
         elif e.handler in (START_GANTRY, GRID_BOARDS):
+            if e.handler == START_GANTRY and start_at is not None:
+                (x, z), (dx, dz), _ = start_at
+                out.append(replace(e, x=x, y=height(x, z), z=z, yaw=(heading_word(dx, dz) >> 16) * 4))
+                continue
             k, lat, along, dyaw = _relative(e, host_line)
             if e.handler == START_GANTRY and road is not None:     # (GitHub issue 8, report 5: at the middle, square)
                 (lat, _), dyaw = fit_gantry(*road(_signed(k, len(host_line)) % len(line))), 0
@@ -158,11 +167,13 @@ def replace_entities(host: list[Entity], host_line: list[tuple[float, float]], h
     for n, (((k, lat, dyaw), e), cp) in enumerate(zip(gantries, checkpoints[1:])):
         if places is not None:
             (x, z), (dx, dz), half = places[n]
-            out.append(replace(e, x=x, y=height(x, z), z=z, yaw=(heading_word(dx, dz) >> 16) * 4, objlist=fit_gantry(-half, half)[1]))
+            objlist = fit_gantry(-half, half)[1]
+            out.append(replace(e, x=x, y=height(x, z), z=z, yaw=(heading_word(dx, dz) >> 16) * 4, objlist=objlist,
+                               handler=CHECKPOINT_HANDLERS[objlist]))
             continue
         if road is not None:
             lat, objlist = fit_gantry(*road(cp))
-            e, dyaw = replace(e, objlist=objlist), 0
+            e, dyaw = replace(e, objlist=objlist, handler=CHECKPOINT_HANDLERS[objlist]), 0
         x, y, z, yaw = absolute(cp, lat, dyaw, line, height)
         out.append(replace(e, x=x, y=y, z=z, yaw=yaw))
     return out

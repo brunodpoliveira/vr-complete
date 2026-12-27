@@ -333,3 +333,92 @@ def install_start_lettering(rs: RomSet, address: int) -> Lettered:
     frame k is the arcade's frame k followed by its letters mirrored behind the banner (`install_checkpoint_lettering` on the start
     gantry's list, at its own letter depth)."""
     return install_checkpoint_lettering(rs, address, START_GANTRY_OBJECTS, depth=LETTER_DEPTH)
+
+
+# --- vr-complete (GitHub issue 12): a wider start gantry for the 32X courses ---
+# The posts of the arcade's start gantry stand 16.5 units from its middle. The start of a 32X course is wider than that, so the posts
+# stood on the road. The 32X game has its posts outside the road (measured in a picture of Sand Park: 3.1 units outside it). Each 32X
+# course gets a copy of the converted courses' frames with the posts moved out. The banner and its letters keep their width: only the
+# strips between the banner and the posts get longer. The 32X gate is higher too. In the same picture its posts are 19.4 units high, and
+# the lower edge of its banner is 13.4 units above the road at the posts. The arcade's numbers are 12.5 and 8.7, so each height of the
+# copy is WIDE_TALL times the arcade's.
+# The faces of the posts are one-sided in the copy. A face sorts at its nearest corner, and the top of a post piece slants a little. So
+# the front face can have the same depth as the hidden side face beside it, and then the hidden one, which is dark, drew over the
+# front. A post is a closed box, so no hidden face has to draw. The two SOLID posts come from the handler. It puts their distance from the
+# middle in R0 and goes on at WIDE_COMMON, as the arcade's five gantry handlers do (0xffb07f to 0xffb0ab). So a course gets a handler
+# of its own too.
+ARCADE_POST = 16.5                # the distance of the start gantry's posts from its middle (the number in the handler 0xffb07f)
+WIDE_COMMON = 0xFFB0B3            # boot ROM: where the gantry handlers go on, with that distance in R0
+WIDE_TALL = 19.4 / 12.5           # each height of the wide gate, the arcade's = 1
+WIDE_FROM, WIDE_TO = 11.6, 16.25  # model units: the banner ends inside the first, and the posts begin at the second
+WIDE_BLOCK = (0x32F800, 0x330000) # program ROM, second megabyte: the end of the room of `propframes.PROP_FRAMES`
+WIDE_SLOT = LIST_BYTES + 16       # for each course: its list (32 pointers, 32 records), then its handler
+
+
+def wide_start_addresses(slot: int) -> tuple[int, int]:
+    """(object list, handler) of the wide start gantry `slot` (0, 1, ...) in the program ROM."""
+    at = WIDE_BLOCK[0] + slot * WIDE_SLOT
+    if slot < 0 or at + WIDE_SLOT > WIDE_BLOCK[1]:
+        raise GantryError(f"no room for the wide start gantry {slot}")
+    return at, at + LIST_BYTES
+
+
+def wide_x(x: float, post: float) -> float:
+    """The model x of a point of the start gantry when its posts stand `post` units from the middle, not ARCADE_POST."""
+    more, a = post - ARCADE_POST, abs(x)
+    a += more if a >= WIDE_TO else more * (a - WIDE_FROM) / (WIDE_TO - WIDE_FROM) if a > WIDE_FROM else 0.0
+    return math.copysign(a, x)
+
+
+def post_records(rs: RomSet, start: Installed) -> list[int]:
+    """The records of a frame of `start` that draw a face of a post. (Its frames have the same records.)"""
+    out, old0, old1 = [], *(struct.unpack_from("<3f", rs.polygons, 4 * start.objects[0] + 12 * k) for k in range(2))
+    for r in range(start.size):
+        flags, *_, x0, y0, z0, x1, y1, z1 = struct.unpack_from("<I9f", rs.polygons, 4 * (start.objects[0] + 6 + 10 * r))
+        p0, link = (x0, y0, z0), (flags >> 8) & 3
+        p1 = p0 if flags & 3 == 2 else (x1, y1, z1)
+        if link and min(abs(p[0]) for p in (old0, old1, p0, p1)) >= WIDE_TO:
+            out.append(r)
+        old0, old1 = (p0, p1) if link in (0, 2) else (old0, p0) if link == 1 else (p1, old1)
+    return out
+
+
+def wide_handler(post: float) -> bytes:
+    from vrtools.arcade.v60asm import asm
+    return asm("movf.s imm,reg", float(post), "r0") + asm("jmp abs", WIDE_COMMON)
+
+
+def install_wide_start_gantry(rs: RomSet, start: Installed, slot: int, post: float) -> tuple[int, ...]:
+    """The wide start gantry `slot`, its posts `post` units from the middle, WIDE_TALL times as high: a copy of each frame of `start` (it reads the same colour
+    run) in free polygon ROM, its list and its handler at `wide_start_addresses`. `rs` is written in place. Returns the polygon-ROM
+    word addresses of the frames."""
+    if post < ARCADE_POST:
+        raise GantryError(f"a wide start gantry with its posts at {post}: the arcade's stand at {ARCADE_POST}")
+    address, handler = wide_start_addresses(slot)
+    alloc, placed = Allocator(poly_free_runs(rs)), []
+    count = 6 + 10 * (start.size + 1)                              # words of a frame: two points, the records, the end marker
+    posts = post_records(rs, start)
+    points = [0, 3] + [6 + 10 * r + k for r in range(start.size) for k in (4, 7)]        # the x of each point
+    for at in start.objects:
+        words = list(struct.unpack_from(f"<{count}I", rs.polygons, 4 * at))
+        for w in points:
+            x = struct.unpack("<f", struct.pack("<I", words[w]))[0]
+            words[w] = struct.unpack("<I", struct.pack("<f", wide_x(x, post)))[0]
+            y = struct.unpack("<f", struct.pack("<I", words[w + 1]))[0]
+            words[w + 1] = struct.unpack("<I", struct.pack("<f", y * WIDE_TALL))[0]
+        for r in posts:
+            words[6 + 10 * r] &= ~0x4000
+        for r in range(start.size):                                # the normals of a surface that is WIDE_TALL times as high
+            at_n = 6 + 10 * r + 1
+            nx, ny, nz = struct.unpack("<3f", struct.pack("<3I", *words[at_n:at_n + 3]))
+            size, long = math.sqrt(nx * nx + ny * ny + nz * nz), math.sqrt(nx * nx + (ny / WIDE_TALL) ** 2 + nz * nz)
+            if long > 0:
+                words[at_n:at_n + 3] = struct.unpack("<3I", struct.pack("<3f", *(c * size / long for c in (nx, ny / WIDE_TALL, nz))))
+        blob = struct.pack(f"<{count}I", *words)
+        placed.append(write_polygons(rs, blob, alloc.alloc(len(blob), align=4, unit="bytes")))
+    first = address + 4 * FRAMES
+    lst = struct.pack(f"<{FRAMES}I", *(first + RECORD_BYTES * k for k in range(FRAMES)))
+    lst += b"".join(struct.pack("<4I", w, start.tex, start.size, 0) for w in placed)
+    write_program_blob(rs, address, lst)
+    write_program_blob(rs, handler, wide_handler(post))
+    return tuple(placed)
