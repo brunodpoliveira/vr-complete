@@ -67,8 +67,10 @@ SPOT_SECONDS = 120          # the spot runs: the reverse car reaches Diablo Cany
 SPOT_PATH = 2.0             # units: the car stays this near its own path through the spot's z band
 SPOT_MARGIN = 20.0          # units of z either side of the band in which no wall is hit
 SPOT_SPEED = 150            # km/h (+0x14) at least through the band: a real pass
-OPPONENT_TOUCH = 5.0        # vr-complete (issue 4, unit part B): units between the player's centre and an opponent's: a touch (a car's length; 3.7-4.9 at the hit) ...
-OPPONENT_BEFORE = 300       # ... in this many frames before the band to its end voids the speed check (Bruno: "Yes, option A")
+SPOT_DODGE = 8.0            # units: with public pull request 13's collision both spot runs met opponent 8 at (-411, 115), about 2 s before
+                            # the spot, and went through it at 59-97 km/h. Their path passes that car this far to its side (the
+                            # contact was at 4.5; at 5 the cars cleared each other by 6.8-7.5), then comes back before the band
+SPOT_DODGE_AT, SPOT_DODGE_FULL, SPOT_DODGE_RAMP = (-411.0, 125.0), 25.0, 45.0   # where; the full offset either side; the ramp to 0
 CLOCK_READS = "50116c-50116f"     # memtrace.lua also taps the clock, which the race reads every frame: the taps' positive control
 MAME_WORKERS = 7            # MAME runs at once in a wave
 ALPINE = 3
@@ -96,8 +98,12 @@ CREW_LOGGED = ({(e, k) for e in CREW_REFERENCE for k in ("normal", "reverse", "n
                | {(e, k) for e, *ks in CREW_CASES for k in ks})           # the runs that carry crewdraw_log.lua's log
 # (item 11) the plain reverse run on the road's outermost line on the pit lane's side at the normal exit
 PACIFIC = 7
-EDGE_LINE = 4               # road line 4, `road.AI_OFFSETS[3]` = +8 (right of the normal direction): on Alpine and Metropolis the
+EDGE_LINE = 4               # road line 4, `road.AI_OFFSETS[3]` = +8 (right of the normal direction): on Metropolis the
 EDGE_OFFSET = 8.0           # outermost line nearer the lane's exit (line 1, -8, lies on the far side of the road)
+EDGE_LINES = {METROPOLIS: EDGE_LINE, ALPINE: 1}   # issue 7: Alpine's normal direction turned, so its pit-side line is now line 1 (-8)
+LATE_REVERSE_SECONDS = {ALPINE: 220}   # issue 7: on Alpine's new lap the reverse race reaches the lane about 130 s after the green
+                            # (the release at about 174 s): the reverse runs there need more time (180 s ended 74 frames before it). Not the
+                            # edge run: its exit pass comes at frame 6004, and at 220 s it runs past the race's end (the game resets at 12284)
 EDGE_COURSES = (ALPINE, METROPOLIS)
 # (item 12) reverse stops entered off the lane's centre: the reverse pit path shifted across the lane about the pair's middle (fully
 # within ENTER_FULL along the path, then a ramp of ENTER_RAMP), toward the road ("road", +) or away from it ("garage", -)
@@ -194,6 +200,27 @@ def _in_poly(poly, x, z) -> bool:
                 return False
             sign = c
     return True
+
+
+def dodge_path(path, off=SPOT_DODGE, at=SPOT_DODGE_AT, full=SPOT_DODGE_FULL, ramp=SPOT_DODGE_RAMP):
+    """The closed path `path` moved `off` units to its own side (+x where it runs towards -z) about its point nearest `at`: fully
+    within `full` along the path, then less, linearly, to nothing `ramp` farther (as `shift_path`, on the open road)."""
+    n = len(path)
+    k = min(range(n), key=lambda i: math.dist(path[i], at))
+    arc = {k: 0.0}
+    for step in (1, -1):
+        i, s = k, 0.0
+        while s < full + ramp:
+            j = (i + step) % n
+            s += math.dist(path[i], path[j])
+            arc[j], i = s, j
+    out = list(path)
+    for i, s in arc.items():
+        w = 1.0 if s <= full else max(0.0, 1.0 - (s - full) / ramp)
+        (ax, az), (bx, bz) = path[i - 1], path[(i + 1) % n]
+        d = math.dist((ax, az), (bx, bz))
+        out[i] = (path[i][0] - off * w * (bz - az) / d, path[i][1] + off * w * (bx - ax) / d)
+    return out
 
 
 def shift_path(path, lane, centre, off, full=ENTER_FULL, ramp=ENTER_RAMP):
@@ -391,7 +418,7 @@ class PitSession:
         elif kind == "plain":
             path = reverse_points(c.line6)
         elif kind == "edge":
-            path = reverse_points(c.lines[EDGE_LINE])
+            path = reverse_points(c.lines[EDGE_LINES[entry]])
         else:
             try:
                 path = reverse_pit_path(self.run(entry, "normal").frames, c.line6)
@@ -399,6 +426,8 @@ class PitSession:
                 raise AssertionError(f"entry {entry} {kind}: the normal run's trajectory: {e}") from e
             if kind == "spot_west":
                 path = spot_path(path, c.lane, c.trim, SPOT_WEST)
+            if spot:
+                path = dodge_path(path)
             if kind.startswith("enter_"):
                 path = shift_path(path, c.lane, c.pair_middle(rec.pit_quad), _enter_offset(c, rec.pit_quad, kind))
         env = {"VR_COURSE": "0", "VR_WHEEL": str(WHEEL_FOR_ENTRY[entry]), "VR_COLLISION_LOG": str(wd / "c.txt"),
@@ -421,6 +450,8 @@ class PitSession:
             env["VR_CREW_DRAW_LOG"] = str(wd / "crew.txt")
             env["VR_CREW_DRAW_PCS"] = f"{lay[CREW_ROUTINES[0]]:x}-{lay[CREW_ROUTINES[-1]] + len(_routine(CREW_ROUTINES[-1])):x}"
         seconds = {"long": LONG_SECONDS, "reverse": REVERSE_SECONDS, "nocrew_reverse": REVERSE_SECONDS}.get(kind, SPOT_SECONDS if spot else SECONDS)
+        if kind in ("reverse", "nocrew_reverse"):
+            seconds = max(seconds, LATE_REVERSE_SECONDS.get(entry, 0))
         rom = self.bare if spot else self.nocrew if kind.startswith("nocrew") else self.build
         run_mame(LUA_DIR / "autoplay.lua", seconds, wd, rom, env=env, timeout=3600)
         pair = (rec.pit_quad, rec.pit_quad + 1) if not spot else (None, None)
@@ -890,7 +921,7 @@ def test_the_pit_side_edge_line_never_stops(pit_runs, entry):
     course = pit_runs.course(entry)
     run = pit_runs.run(entry, "edge")
     f = run.frames[run.green:]
-    line = course.lines[EDGE_LINE]
+    line = course.lines[EDGE_LINES[entry]]
     ex = min(line, key=lambda p: math.dist(p, course.lane[-1]))
     passes = [g.frame for a, g in zip(f, f[1:]) if math.dist((g.x, g.z), ex) <= PIT_LANE_HALF_WIDTH < math.dist((a.x, a.z), ex)]
     q = run.pair[0]
@@ -899,7 +930,7 @@ def test_the_pit_side_edge_line_never_stops(pit_runs, entry):
     cl = lambda x, z: min(_seg_dist((x, z), a, b) for a, b in zip(centre, centre[1:]))
     near = [g for g in f if math.dist((g.x, g.z), mid) <= 60.0]
     pair_near = min(cl(x, z) for i in run.pair for x, z in course.pair_quads[i])
-    print("EDGE", PLANS[entry - 3].name, "line", EDGE_LINE, "pair", run.pair, "exit passes", passes, "on the pair",
+    print("EDGE", PLANS[entry - 3].name, "line", EDGE_LINES[entry], "pair", run.pair, "exit passes", passes, "on the pair",
           sorted({g.quad for g in f if g.quad in run.pair}), "stops", sorted({g.stops for g in f}),
           "handlers", sorted({hex(g.handler) for g in f}), "the car's most from the centreline within 60 of the pair",
           round(max(cl(g.x, g.z) for g in near), 2) if near else None, "the pair's nearest corner to the centreline", round(pair_near, 2))
@@ -1042,28 +1073,8 @@ def _assert_player_pass(course: Course, run: PitRun, path, west: bool = False) -
     else:
         assert max(to_path) <= SPOT_PATH, m
     assert not hits, m
-    m["opponent touch"] = _opponent_touch(run, band[0].frame - OPPONENT_BEFORE, band[-1].frame)
-    if m["opponent touch"] is None:                                      # (a hit with a car slows the player before the band:
-        assert min(g.speed for g in band) >= SPOT_SPEED, m               # on the fix of issue 4's road holes opponent 8 met it at
-    return m                                                             # z 107, the runs parted by 0.0001 units at frame 1934)
-
-
-def _opponent_touch(run: PitRun, first: int, last: int) -> tuple[int, int, float] | None:
-    """The first (frame, car, distance) between `first` and `last` at which an opponent's centre lies within OPPONENT_TOUCH
-    of the player's (car 0 in fieldtrace.lua's log), or None."""
-    at: dict[int, dict[int, tuple[float, float]]] = {}
-    for s in run.field_log():
-        if first <= s.frame <= last:
-            at.setdefault(s.frame, {})[s.car] = (s.x, s.z)
-    for frame in sorted(at):
-        cars = at[frame]
-        if 0 not in cars:
-            continue
-        for car, pos in sorted(cars.items()):
-            d = math.dist(pos, cars[0])
-            if car != 0 and d < OPPONENT_TOUCH:
-                return frame, car, round(d, 2)
-    return None
+    assert min(g.speed for g in band) >= SPOT_SPEED, m
+    return m
 
 
 def test_diablos_trimmed_spot_is_drivable_by_the_player(pit_runs):

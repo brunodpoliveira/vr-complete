@@ -205,6 +205,26 @@ def _convex(q):
     return len(signs) == 1
 
 
+def test_every_quad_of_every_course_has_the_arcades_winding(romset_zip, saturn_cue):
+    """v0.7.3: the TGP's point test is one-sided (docs/formats/model1-tgp-collision.md): a quad with a positive XZ area never holds
+    a car. `fill_holes` wound its fillers that way since Phase 22j, 24-123 a course, so the game kept every hole they covered
+    (Pacific Coast's pit entry stopped a reverse car at (-252, 362))."""
+    from tests.test_tgp_build import _built
+    bad = {c.entry.name: sum(1 for q in _course_quads(romset_zip, saturn_cue, c) if xz_area(q) > 0) for c in _built(romset_zip, saturn_cue)[1]}
+    assert len(bad) == 7 and not any(bad.values()), bad
+
+
+def _course_quads(romset_zip, saturn_cue, conv):
+    from vrtools.arcade.course import collision_map, course_entry_at
+    from vrtools.arcade.tgp import QUAD_WORDS, decode_quad, slot_table, words
+    from tests.test_tgp_build import _built
+    out, e = _built(romset_zip, saturn_cue)[0], conv.entry
+    block, pool = slot_table(out)[e.tgp_slot]
+    w = words(out)
+    ids = {v for v in collision_map(out, course_entry_at(out, e.bank, window_base=e.header_base)) if v}
+    return [decode_quad(w, pool + QUAD_WORDS * i) for i in sorted({i for v in ids for i in w[block + v + 1:block + v + 1 + w[block + v]]})]
+
+
 def test_merge_fuses_straight_slices_and_keeps_the_structure(saturn_cue):
     import math
     from vrtools.arcade.tgp import SURFACE_TARMAC, xz_area
@@ -370,6 +390,7 @@ def test_a_sub_unit_hole_between_slices_is_closed():
     before = [(x, z) for x in (4.0, 8.0, 11.0) for z in (50.2, 50.5) if not any(_point_in_xz(q.corners, x, z) for q in quads)]
     assert before
     filled, n_tarmac, added = fill_holes(quads, len(quads), pts5, slope, half_width=12.0)
+    assert added and all(xz_area(q) < 0 for q in filled if q not in quads)   # v0.7.3: the one-sided TGP test never sees a filler wound the other way
     assert added == 1
     filler = [q for q in filled[:n_tarmac] if q not in quads][0]
     assert filled.index(filler) in (6, 7)                                  # beside the quad it borders
@@ -660,7 +681,9 @@ def test_verges_never_overlap_the_tarmac_on_every_course(saturn_cue):
     # samples of the profile, and the tarmac's edge bulges past that chord between them. Its limit is GRASS_WEDGE_MAX.
     GRASS_WEDGE_MAX = 0.25
     VERGE_OVER_EDGE = {"AMAZON FALLS": {(282, 7): GRASS_FINE_STEP}, "DIABLO CANYON": {(199, -7): GRASS_FINE_STEP},
-                       "SURFERS OVAL": {(256, 8): GRASS_WEDGE_MAX}}
+                       "SURFERS OVAL": {(256, 8): GRASS_WEDGE_MAX},
+                       # v0.7.3's lap (410 points) samples other places: three on the line itself, 0.001-0.021 units in
+                       "PACIFIC COAST": {(154, 5): GRASS_FINE_STEP, (155, 7): GRASS_FINE_STEP, (272, 5): GRASS_FINE_STEP}}
     VERGE_OVER_FILLER = {"DIABLO CANYON": {(368, 4)}}
     def inner_edge_distance(v, x, z, cx, cz):                                # line of two steps are inside both
         c = v.corners
@@ -1148,14 +1171,17 @@ def test_no_hole_between_the_centreline_and_the_wall_on_every_course(saturn_cue)
     # (the seams Pascal's Oval banked turn found: a wheel on no quad) — Diablo 14 -> 3, Road 18 -> 8, Oval 13 -> 5
     SINGLE_MAX = {"ALPINE": 1, "AMAZON FALLS": 2, "DIABLO CANYON": 3, "METROPOLIS": 4, "PACIFIC COAST": 0,
                   "SURFERS OVAL": 9, "SURFERS ROAD": 3}
-    # vr-complete (issue 4, unit part B, Bruno: "Yes, option A"): the counts after the fix of the verge overlap and the road
-    # holes, measured on 0.5.0's laps (Alpine and Pacific Coast changed in item 7, after the limits above). Before the fix:
-    # wide 2/1/4/12/8/4/4, single 12/21/17/13/14/13/22, near 2/0/3/3/1/3/1 (logs/issue4/item7 holes.txt, holes-v11.txt).
-    # The singles left are mostly 0.5-unit seams between the tarmac and the grass 1-5 units out: a filler for each cost
-    # about 19 TGP words, and the finer fills took the budget below its floor (3,091 and 3,789 words).
-    WIDE_BEYOND = {"ALPINE": 0, "AMAZON FALLS": 1, "DIABLO CANYON": 1, "METROPOLIS": 6, "PACIFIC COAST": 7,
+    # The counts after the fix of the verge overlap and the road holes, measured on v0.7.1. Before the fix (Alpine, Amazon
+    # Falls, Diablo Canyon, Metropolis, Pacific Coast, Surfers Oval, Surfers Road): wide 6/1/4/12/2/4/4, single
+    # 6/21/17/13/8/13/22, near 0/0/3/3/1/3/1. The singles left are mostly 0.5-unit seams between the tarmac and the grass
+    # 1-5 units out: a filler for each costs about 19 TGP words, and the finer fills took the budget below its floor.
+    # Alpine's and Pacific Coast's are measured on issue 7's laps (23 Dec 2026), where both scan other points: without the fix wide
+    # 2 and 8, single 12 and 14; with it 0 and 7, 8 and 13, none near. Pacific Coast's widest (7.5 units, 25 out) is at the start
+    # line, where the late fill leaves the last point's band alone (`skip_end`). v0.7.3 (its lap ends on the road, not in the pit
+    # lane): wide 7 -> 0, single 13 -> 14.
+    WIDE_BEYOND = {"ALPINE": 0, "AMAZON FALLS": 1, "DIABLO CANYON": 1, "METROPOLIS": 6, "PACIFIC COAST": 0,
                    "SURFERS OVAL": 1, "SURFERS ROAD": 3}
-    SINGLE_MAX = {"ALPINE": 8, "AMAZON FALLS": 5, "DIABLO CANYON": 13, "METROPOLIS": 10, "PACIFIC COAST": 13,
+    SINGLE_MAX = {"ALPINE": 8, "AMAZON FALLS": 5, "DIABLO CANYON": 13, "METROPOLIS": 10, "PACIFIC COAST": 14,
                   "SURFERS OVAL": 3, "SURFERS ROAD": 17}
     NEAR_KNOWN = {"METROPOLIS": {(177.0, -1.0)}}   # 1 unit wide, 1.5 out, before the fix too (a tarmac slice and a filler)
     from vrtools.arcade.tgp import SURFACE_WALL
@@ -3200,3 +3226,17 @@ def test_long_tarmac_quads_before_the_line_are_split_so_the_credits_step_by_one(
     assert mid_slice in out                                              # mid-lap: untouched
     assert sum(1 for q in out if min(c[2] for c in q.corners) < 300) == 1
     assert 10.0 <= END_SPLIT_LEN <= 20.0 and 100.0 <= END_SPLIT_UNITS <= 200.0
+
+
+def test_rounding_noise_in_a_quad_is_written_as_zero():
+    """The first set differed between a Mac and Linux in 30 collision words, every one 1e-16 or smaller: a zero with the maths
+    library's rounding left in it (23 Dec 2026). Such a value is exactly 0.0 (never -0.0); anything of NOISE or more, and the
+    attribute, stay as they are."""
+    import struct
+    from vrtools.arcade.tgp import encode_quad
+    from vrtools.convert.collision import without_noise
+    q = Quad16(((2.67e-17, 1.0, -7.9e-17), (4.0, -0.0, 0.0), (4.0, 1e-9, 8.0), (-5.4e-20, 1.5, 8.0)), (2.0, -1e-16, 4.0), 7)
+    want = Quad16(((0.0, 1.0, 0.0), (4.0, 0.0, 0.0), (4.0, 1e-9, 8.0), (0.0, 1.5, 8.0)), (2.0, 0.0, 4.0), 7)
+    got = without_noise([q])
+    assert encode_quad(got[0]) == encode_quad(want)
+    assert struct.pack("<f", got[0].corners[1][1]) == bytes(4)                 # -0.0 too

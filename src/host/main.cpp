@@ -978,7 +978,7 @@ inline constexpr const char *UNIFIED = "unified";
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
-inline constexpr int UNIFIED_VERSION = 44;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
+inline constexpr int UNIFIED_VERSION = 45;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
                                             // 8: the lanes of the 32X courses join the ground as verges, report D6. 9: the sign
                                             // of Bay Bridge's pit, report 26. 10: the line and the brackets of that pit. 11: the
                                             // faces of the cars draw from one side and sort at their nearest corner, report 4.
@@ -1027,7 +1027,8 @@ inline constexpr int UNIFIED_VERSION = 44;  // (6: the start jingle by the level
                                             // 41: wider wall strips on the 32X courses. 42: and on the PS2 courses
                                             // 43: the background pictures of the 32X courses in the shape of the
                                             // 32X screen (GitHub issue 9). 44: no road over the arrow
-                                            // signs of Highland (GitHub issue 11)
+                                            // signs of Highland (GitHub issue 11). 45: the Pacific Coast lap
+                                            // and the road patches of the Saturn courses (Extended v0.7.3)
 // The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack).
 // 3: Bay Bridge's pit stop, and the pit lane of a track (report 12). 4: the sign of Bay Bridge's pit (report 26). 5: the
 // line and the brackets of that pit. 6: the fork of a track, and the lap credits of its road (report 24). 7: the faces of
@@ -1087,7 +1088,8 @@ inline constexpr int ARCADE32X_VERSION = 24;
 // in a time trial (morecars.py, step 6, his report of 2026-12-08). 6: the rain under a pits roof stays inside the exit
 // opening (1fd9233). 7: the birds, the waterfalls and the banners move (docs/STUDY-PROPS.md, sections 8 and 11).
 // 8: no face on a colour that the game does not load or changes in a race (GitHub issue 8: 16 colours of the Saturn courses).
-// 9: the background tiles in the byte order of the tile chip (GitHub issue 9).
+// 9: the background tiles in the byte order of the tile chip (GitHub issue 9). 10: the lap of Pacific Coast ends on the road,
+// not in the pit lane, and the game sees the patches over the holes of the roads (Extended v0.7.3).
 inline constexpr const char *SATURN = "saturn";
 // The PS2 pack's version file: 1, the first (GitHub issue 8: no face on a colour that the game does not load or changes in a
 // race, up to 54 black faces on one course). A PS2 pack with no version file is from 0.8.1 or older: the program builds it
@@ -1095,7 +1097,7 @@ inline constexpr const char *SATURN = "saturn";
 // 2: the background tiles in the byte order of the tile chip (GitHub issue 9). 3: wider wall strips.
 inline constexpr const char *PS2 = "ps2";
 inline constexpr int PS2_VERSION = 3;
-inline constexpr int SATURN_VERSION = 9;
+inline constexpr int SATURN_VERSION = 10;
 inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", ARCADE32X, CUSTOM };
 
 std::vector<std::string> built(const std::string &data)
@@ -4271,6 +4273,45 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	uint64_t cabinet_screen_hz_checked = 0;
 	double cabinet_pass_avg = 0, cabinet_even_real = 0, cabinet_even_shown = 0;
 	double cabinet_measured_hz = 0;
+	const char *cabinet_trace_path = getenv("M1_CABINET_TRACE");
+	std::unique_ptr<FILE, decltype(&fclose)> cabinet_trace(nullptr, fclose);
+	if (cabinet_trace_path) {
+		cabinet_trace.reset(fopen(cabinet_trace_path, "w"));
+		if (!cabinet_trace) {
+			fprintf(stderr, "two cabinets: cannot open timing trace '%s': %s\n", cabinet_trace_path, strerror(errno));
+			return 1;
+		}
+		if (fprintf(cabinet_trace.get(), "loop_ns,clock_ns,elapsed_ns,paced_ns,nominal_hz,pacing_hz,measured_hz,audio_frames,"
+			"picture_ns,old_deadline_ns,new_deadline_ns,picture_frame,render_done_ns,present_begin_ns,"
+			"present_end_ns,vsync,visible,fps,paused,fast_forward\n") < 0) {
+			fprintf(stderr, "two cabinets: cannot write timing trace '%s': %s\n", cabinet_trace_path, strerror(errno));
+			return 1;
+		}
+	}
+	int test_stall_ms = 0, test_stall_every = 0, test_stall_count = 0;
+	if (const char *stall = getenv("M1_CABINET_TEST_STALL")) {
+		char *middle = nullptr, *end = nullptr;
+		errno = 0;
+		const long ms = strtol(stall, &middle, 10);
+		const long every = *middle == ':' ? strtol(middle + 1, &end, 10) : 0;
+		if (errno == ERANGE || middle == stall || *middle != ':' || end == middle + 1 || *end ||
+			ms < 1 || ms > 1000 || every < 1 || every > INT_MAX) {
+			fprintf(stderr, "two cabinets: M1_CABINET_TEST_STALL must be milliseconds:picture_interval (1-1000 ms)\n");
+			return 1;
+		}
+		test_stall_ms = int(ms);
+		test_stall_every = int(every);
+	}
+	double test_refresh_hz = 0;
+	if (const char *refresh = getenv("M1_CABINET_TEST_REFRESH_HZ")) {
+		char *end = nullptr;
+		test_refresh_hz = strtod(refresh, &end);
+		if (!hidden || end == refresh || *end || !std::isfinite(test_refresh_hz) ||
+			test_refresh_hz < 1 || test_refresh_hz > 1000) {
+			fprintf(stderr, "two cabinets: M1_CABINET_TEST_REFRESH_HZ requires a hidden window and a rate from 1 to 1000\n");
+			return 1;
+		}
+	}
 	int frames = 0;
 	bool perf_enabled = cabinets[0]->config.timings || getenv("M1_PERF") != nullptr;
 #if defined(__ANDROID__) && defined(M1_ALWAYS_FRAME_TIMINGS)
@@ -5093,6 +5134,13 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	bool android_lan_active = false;
 #endif
 	while (running && (quit_after < 0 || frames < quit_after)) {
+		const uint64_t trace_loop_ns = cabinet_trace ? SDL_GetTicksNS() : 0;
+		uint64_t trace_clock_ns = 0, trace_elapsed_ns = 0, trace_paced_ns = 0, trace_picture_ns = 0;
+		uint64_t trace_old_deadline = 0, trace_new_deadline = 0, trace_render_done = 0;
+		uint64_t trace_present_begin = 0, trace_present_end = 0;
+		double trace_nominal_hz = 0, trace_pacing_hz = 0, trace_measured_hz = 0;
+		double trace_audio_frames = -1, trace_picture_frame = -1;
+		int trace_vsync = -1, trace_visible = -1;
 		if (controller_restart_pending) {
 			controller_restart_pending = false;
 			restart_solo_race(true);
@@ -6042,6 +6090,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		const double elapsed = std::min(0.1, double(now - last) / 1e9);
 		if (audio && !replay_active() && !set_audio_playback_speed(audio.get(), 1)) return 1;
 		last = now;
+		if (cabinet_trace) {
+			trace_clock_ns = now;
+			trace_elapsed_ns = uint64_t(elapsed * 1e9);
+		}
 		if (paused) {
 			frame_clock.reset();
 			cabinet_pass_avg = cabinet_even_real = cabinet_even_shown = 0;
@@ -6062,19 +6114,29 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			int cabinet_vsync = 0;
 			const bool cabinet_visible = !hidden &&
 				!(SDL_GetWindowFlags(cabinets[0]->display->window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED));
-			const bool cabinet_vsync_on = SDL_GetRenderVSync(cabinets[0]->display->renderer, &cabinet_vsync) &&
-				cabinet_vsync != 0;
+			const bool cabinet_vsync_read = SDL_GetRenderVSync(cabinets[0]->display->renderer, &cabinet_vsync);
+			const bool cabinet_vsync_on = cabinet_vsync_read && cabinet_vsync != 0;
 			const bool cabinet_smooth = cabinet_count > 0 &&
 				std::all_of(cabinets.begin(), cabinets.begin() + cabinet_count,
 					[](const auto &cabinet) { return cabinet && cabinet->machine.smooth() && !cabinet->replay_active; });
 			static const bool cabinet_no_even = getenv("M1_NO_EVEN_PACE") != nullptr;
-			const double cabinet_refresh_hz = !cabinet_no_even && cabinet_visible && cabinet_vsync_on &&
-				cabinet_smooth ? cabinet_screen_hz : 0;
+			const double cabinet_refresh_hz = !cabinet_no_even && cabinet_smooth &&
+				(test_refresh_hz > 0 || (cabinet_visible && cabinet_vsync_on)) ?
+				(test_refresh_hz > 0 ? test_refresh_hz : cabinet_screen_hz) : 0;
 			paced_elapsed = refresh_paced_elapsed(paced_elapsed, cabinet_refresh_hz, cabinet_pass_avg,
 				cabinet_even_real, cabinet_even_shown);
 			cabinet_measured_hz = measured_refresh_hz(cabinet_pass_avg, cabinet_refresh_hz);
-			frame_clock.update(paced_elapsed,
-				audio && !menu_plays_attract ? SDL_GetAudioStreamQueued(audio.get()) / frame_bytes : -1);
+			const double queued = audio && !menu_plays_attract ? SDL_GetAudioStreamQueued(audio.get()) / frame_bytes : -1;
+			frame_clock.update(paced_elapsed, queued);
+			if (cabinet_trace) {
+				trace_paced_ns = uint64_t(paced_elapsed * 1e9);
+				trace_nominal_hz = cabinet_screen_hz;
+				trace_pacing_hz = cabinet_refresh_hz;
+				trace_measured_hz = cabinet_measured_hz;
+				trace_audio_frames = queued;
+				trace_vsync = cabinet_vsync_read ? cabinet_vsync : -1;
+				trace_visible = cabinet_visible;
+			}
 		}
 		auto arcade_skip_allowed = [&](const local_cabinet &c) {
 #ifdef __ANDROID__
@@ -6429,12 +6491,20 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			static const bool live_no_even = getenv("M1_NO_EVEN_PACE") != nullptr;
 			const bool live_visible = !hidden &&
 				!(SDL_GetWindowFlags(c.display->window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED));
-			const double live_nominal_hz = !live_no_even && live_visible && cabinet_screen_hz > 0 &&
-				SDL_GetRenderVSync(c.display->renderer, &live_vsync) && live_vsync != 0 &&
-				c.machine.smooth() && !c.replay_active ? cabinet_screen_hz : 0;
+			const double live_nominal_hz = !live_no_even && c.machine.smooth() && !c.replay_active &&
+				(test_refresh_hz > 0 || (live_visible && cabinet_screen_hz > 0 &&
+				SDL_GetRenderVSync(c.display->renderer, &live_vsync) && live_vsync != 0)) ?
+				(test_refresh_hz > 0 ? test_refresh_hz : cabinet_screen_hz) : 0;
 			const double live_refresh_hz = live_nominal_hz > 0 ? cabinet_measured_hz > 0 ?
 				cabinet_measured_hz : live_nominal_hz : 0;
+			if (cabinet_trace && p == 0) {
+				trace_picture_ns = picture_now;
+				trace_old_deadline = next_picture[p];
+				if (!replay_active && c.machine.smooth())
+					trace_picture_frame = double(c.machine.frame_number() - 1) + frame_clock.fraction();
+			}
 			next_picture[p] = next_cabinet_picture(next_picture[p], picture_now, c.config.fps, live_refresh_hz);
+			if (cabinet_trace && p == 0) trace_new_deadline = next_picture[p];
 			if (lan_booting) {
 				updated[p] = true;
 				continue;
@@ -6587,6 +6657,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 			updated[p] = true;
 			display_trace.log("picture preparation returned", c.display->window);
+			if (cabinet_trace && p == 0) trace_render_done = SDL_GetTicksNS();
 			if (perf_enabled) {
 				const uint64_t render_ns = SDL_GetTicksNS() - render_started;
 				perf_render_total[p] += render_ns;
@@ -6800,7 +6871,13 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				}
 			}
 			display_trace.log("SDL_RenderPresent begin", window);
+			if (p == 0 && test_stall_every && ++test_stall_count == test_stall_every) {
+				test_stall_count = 0;
+				SDL_DelayNS(uint64_t(test_stall_ms) * 1000000);
+			}
+			if (cabinet_trace && p == 0) trace_present_begin = SDL_GetTicksNS();
 			const bool presented = SDL_RenderPresent(renderer);
+			if (cabinet_trace && p == 0) trace_present_end = SDL_GetTicksNS();
 			if (!presented) {
 				if (ahead) game_worker.wait("M1 multiplayer game-thread handoff");
 				fprintf(stderr, "two cabinets: present: %s\n", SDL_GetError());
@@ -6919,6 +6996,19 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}
 		} else if (!pack_queue.empty()) start_next_pack();
 		const uint64_t wait_started = SDL_GetTicksNS();
+		if (cabinet_trace && fprintf(cabinet_trace.get(),
+			"%llu,%llu,%llu,%llu,%.6f,%.6f,%.6f,%.6f,%llu,%llu,%llu,%.9f,%llu,%llu,%llu,%d,%d,%d,%d,%d\n",
+			(unsigned long long)trace_loop_ns, (unsigned long long)trace_clock_ns,
+			(unsigned long long)trace_elapsed_ns, (unsigned long long)trace_paced_ns,
+			trace_nominal_hz, trace_pacing_hz, trace_measured_hz, trace_audio_frames,
+			(unsigned long long)trace_picture_ns, (unsigned long long)trace_old_deadline,
+			(unsigned long long)trace_new_deadline, trace_picture_frame,
+			(unsigned long long)trace_render_done, (unsigned long long)trace_present_begin,
+			(unsigned long long)trace_present_end, trace_vsync, trace_visible, cabinets[0]->config.fps,
+			int(paused), int(fast_forward)) < 0) {
+			fprintf(stderr, "two cabinets: cannot write timing trace '%s': %s\n", cabinet_trace_path, strerror(errno));
+			return 1;
+		}
 		uint64_t deadline = wait_started + ((defer_lan_picture || (lan_booting && lan_waiting)) ? 1000000ull : 8000000ull);
 		if (!paused && !frame_clock.due()) {
 			const uint64_t next_frame = last + uint64_t(frame_clock.until_next() * 1e9);
@@ -6936,6 +7026,10 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		(unsigned long long)(pair ? pair->status(1).exchanges : 0), (unsigned long long)ahead_frames,
 		(unsigned long long)ahead_lan_frames, (unsigned long long)early_frames);
 	course_packs::stop(pack_job);
+	if (cabinet_trace && fclose(cabinet_trace.release()) != 0) {
+		fprintf(stderr, "two cabinets: cannot finish timing trace '%s': %s\n", cabinet_trace_path, strerror(errno));
+		return 1;
+	}
 	const bool saved = quit_after >= 0 && !getenv("M1_SAVE") && !course_packs::session.relaunch_requested ? true : save();
 	if (saved && course_packs::session.relaunch_requested) course_packs::relaunch();
 	return saved ? 0 : 1;

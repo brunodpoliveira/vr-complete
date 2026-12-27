@@ -2,9 +2,8 @@
 member; the switch on changes only the blocks weather/layout.py names; and a DRY race, pressed or left to the countdown, is main's
 race pass for pass from the load on, on all ten courses and three reverse races, its pictures the same at fixed race frames.
 
-"Main" here is the session's own set built with `weather=False` (test_weather_off_is_mains_set_member_for_member ties it to main's
-set at this branch's base, a build of main kept outside the repository: the reference set VR_PRE_WEATHER_SET; that test skips
-without it, fails with VR_REQUIRE_REFERENCE_SETS=1). The race runs have no autopilot: from the race start the wheel is centred and the gas floored (autoplay.lua), so the
+"Main" here is the session's own set built with `weather=False` (test_weather_off_is_the_pinned_dry_set_region_for_region ties it to
+pinned digests; until issue 7, to v0.3's build). The race runs have no autopilot: from the race start the wheel is centred and the gas floored (autoplay.lua), so the
 inputs are the same race-relative ones on every run whatever frame the race loads on."""
 import os
 from pathlib import Path
@@ -18,8 +17,18 @@ from vrtools.arcade.select import WHEEL_FOR_ENTRY
 from vrtools.mame.runner import LUA_DIR, parse_dir_log, run_mame
 from tests.test_tgp_build import _build, _built, _seven
 
-from tests.reference_sets import reference_set   # noqa: E402  (W2: VR_PRE_WEATHER_SET, skip / fail as every reference set)
 REGIONS = ("program", "boot", "data", "polygons", "copro_data", "tgp_program", "sound_program", "sound_pcm1", "sound_pcm2")
+DRY_PINNED = {                          # sha256 of each region of `vrtools build --no-weather` with issue 7 (23 Dec 2026); v0.7.3: program, data, polygons, copro_data
+    "program": "c966269609da3cebb6c8a2f57a7480158d29499e216217f0fe1e2d22f98123fd",
+    "boot": "fdac061cf231bcefd5e19214e26d78f46592654829b3457d9d6333fa50604b18",
+    "data": "f64d53c1c85863abc22a9c43fe5689ced41b518c1e09d4559c5f661d59a153f5",
+    "polygons": "62bf3b3a311d41b10aec2fa5aa1b21c3651d56f8c87be1134b5e78fb9435389d",
+    "copro_data": "2c36294f92118444e53f8719732fc40bd3ea9c05fb1c63e373772d035a44bc71",
+    "tgp_program": "21ab871d2a5440114bac1e8b90dae32025baddc8c19d1bc77797190edf4f352a",
+    "sound_program": "f2cdc556c5fd85d469b98ced648ece7347ca76b77fb17bb61c7c1437df4631aa",
+    "sound_pcm1": "864418b8a9cb1ea2bb3877bf1160396b5cca2b90eaf972b41f5c05d6d071d522",
+    "sound_pcm2": "64f29836396b6b22c8e6ab2dc5ddbfbe94ea4f32ce3da0ba4f753d1f61f0af1a",
+}
 _DRY: dict = {}
 
 
@@ -41,17 +50,19 @@ def test_weather_off_returns_the_set_itself(romset_zip, saturn_cue):
     assert install_weather(dry, conv, weather=False) is dry
 
 
-def test_weather_off_is_mains_set_member_for_member(romset_zip, saturn_cue):
-    """The switch off gives main's set at this branch's base (a CLI build of main, VR_PRE_WEATHER_SET), every region byte for
-    byte; and the switch on does not (stage 2: the polygon ROM too, the rain's objects; stage 6: the sound board's three members,
-    which main's build copied from the user's set unchanged)."""
-    zp = reference_set("VR_PRE_WEATHER_SET") / "vr.zip"
-    main = RomSet.from_zip(zp, verify=False)
+def test_weather_off_is_the_pinned_dry_set_region_for_region(romset_zip, saturn_cue):
+    """The switch off gives the pinned set without the weather, every region byte for byte; and the switch on does not (stage 2: the
+    polygon ROM too, the rain's objects; stage 6: the sound board's three members). Until issue 7 the reference was v0.3's build
+    (VR_PRE_WEATHER_SET), and this tree gave its bytes. v0.3 runs Alpine and Pacific Coast against their road arrows, so it cannot
+    match since. A change of the dry set ON PURPOSE pins it again in the same commit."""
+    import hashlib
     dry, _ = _seven_dry(romset_zip, saturn_cue)
     wet, _ = _seven(romset_zip, saturn_cue)
-    assert [r for r in REGIONS if getattr(dry, r) != getattr(main, r)] == []
-    assert [r for r in REGIONS if getattr(wet, r) != getattr(main, r)] == ["program", "boot", "data", "polygons", "sound_program",
-                                                                           "sound_pcm1", "sound_pcm2"]
+
+    def moved(rs):
+        return [r for r in REGIONS if hashlib.sha256(getattr(rs, r)).hexdigest() != DRY_PINNED[r]]
+    assert moved(dry) == []
+    assert moved(wet) == ["program", "boot", "data", "polygons", "sound_program", "sound_pcm1", "sound_pcm2"]
 
 
 def _differing(a: bytes, b: bytes, base: int) -> list[int]:

@@ -196,6 +196,10 @@ REVERSE_PIT_COVER_TIE = 0.05   # C3: covers within this of the best count as equ
                                 # few percent of the lane's width is narrower than any line a car can hold and must not outrank a
                                 # run twice as long (the lead, 14 Nov: Pacific Coast's 234 beat 241 on 1.000 against 0.976 and lay
                                 # 163 units into the lane, a run of 71 at over 300 km/h, against 241's 135)
+REVERSE_PIT_MIN_COVER = 0.9     # C1b (issue 7): when some candidates cover this share of the lane's width (`pair_cover`), as the
+                                # normal entry pair must (collision.PIT_ENTRY_COVER), only they go on to C2. On Pacific Coast's new
+                                # lap C2 kept only "clear" pairs, and the best of them covered 0.237: the reverse car drove past it
+                                # in the lane and made no stop. The six other courses' picks cover 0.967 to 1.000 and do not change
 REVERSE_PIT_BOX_STEP = 0.1      # a box that must move for the run walks the lane's polyline towards the mouth in steps this long
 
 
@@ -331,7 +335,8 @@ def reverse_pit(sat: SaturnCourse, col, centreline) -> ReversePit | None:
     Then, in order: C1 the box is the normal box with its heading turned half a turn (P1, the lead's reading of Pascal's
     'Ok') if any candidate passes with it; only if none does, it moves up the lane's polyline towards the mouth (in
     REVERSE_PIT_BOX_STEP), at the height of the tarmac quad under it, and the candidates needing the least move are kept
-    (Metropolis: the normal box 35 units from the exit, L3). C2 the "clear" candidates (all of both quads at least
+    (Metropolis: the normal box 35 units from the exit, L3). C1b (issue 7) if any candidate covers at least
+    REVERSE_PIT_MIN_COVER of the lane's width (`pair_cover`), only those are kept. C2 the "clear" candidates (all of both quads at least
     REVERSE_PIT_ROAD_CLEAR from the eight road lines, both quads' centres' feet on the lane's polyline at least
     REVERSE_PIT_EXIT_CLEAR from its exit end) are kept if there are any, else those of the greatest clearance from the eight
     lines. C3 the best `pair_cover`, covers within REVERSE_PIT_COVER_TIE of the best
@@ -353,7 +358,7 @@ def reverse_pit_in(col, centreline, lane, polys, k: int, box: tuple[float, float
     """`reverse_pit`'s choice on a course's pieces, whatever its source (Phase 90: a PS2 course's lane too): the collision `col`,
     the race centreline, the lane's polyline from its mouth `lane`, its tarmac as (x, 0, z) polygons `polys`, the normal pit
     quad `k` (its partner k + 1), the normal box `box` and the AI lines' scales `lanes` (`road_line_points`). The rules H1-H5 and
-    C1-C4 as `reverse_pit` states them; ConvertError when no pair or no box satisfies the hard rules."""
+    C1-C4 (and C1b) as `reverse_pit` states them; ConvertError when no pair or no box satisfies the hard rules."""
     lines = road_line_points(centreline, lanes)
     quads, n = col.quads, col.n_tarmac
     length = _length(lane)
@@ -370,6 +375,12 @@ def reverse_pit_in(col, centreline, lane, polys, k: int, box: tuple[float, float
     pairs = [q for q in sorted(in_lane) if q + 1 in in_lane and not {q, q + 1} & {k, k + 1}]             # H1, H2's normal pair
     clearance = {q: min(_distance_to_loop(quads[i], line) for i in (q, q + 1) for line in lines) for q in pairs}
     pairs = [q for q in pairs if clearance[q] > 0.0]                                                      # H3
+    cover: dict[int, float] = {}
+
+    def covers(q: int) -> bool:
+        if q not in cover:
+            cover[q] = pair_cover(col, lane, polys, q)
+        return cover[q] >= REVERSE_PIT_MIN_COVER
 
     def fits(q: int, x: float, z: float) -> bool:
         """H2 (the box), H4 and H5 for the pair at q with the box at (x, z)."""
@@ -397,6 +408,9 @@ def reverse_pit_in(col, centreline, lane, polys, k: int, box: tuple[float, float
     if not found:
         raise ConvertError(f"no reverse pit pair in the lane: {len(pairs)} lane pairs under no road line, none with a box "
                            f"{REVERSE_PIT_MIN_RUN:.0f} units away over tarmac")
+    covering = [q for q in found if covers(q)]                                                            # C1b
+    if covering:
+        found = covering
     clear = [q for q in found if clearance[q] >= REVERSE_PIT_ROAD_CLEAR
              and all(length - depth[i] >= REVERSE_PIT_EXIT_CLEAR for i in (q, q + 1))]                    # C2
     if clear:
@@ -404,8 +418,9 @@ def reverse_pit_in(col, centreline, lane, polys, k: int, box: tuple[float, float
     else:
         most = max(clearance[q] for q in found)
         found = [q for q in found if clearance[q] == most]
-    cover = {q: pair_cover(col, lane, polys, q) for q in found}                                           # C3
-    best = max(cover.values())
+    for q in found:
+        covers(q)                                                                                         # (fills `cover`)
+    best = max(cover[q] for q in found)                                                                   # C3
     found = [q for q in found if cover[q] >= best - REVERSE_PIT_COVER_TIE]
     q = min(found, key=lambda q: (length - max(depth[q], depth[q + 1]), q))                               # C4
     return ReversePit(q, chosen)

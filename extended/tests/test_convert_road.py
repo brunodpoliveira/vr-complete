@@ -526,9 +526,9 @@ def test_attitude_targets_are_bounded_and_smooth_on_every_course(saturn_cue):
         worst_p = max(abs(pitches[k] - (pitches[k - 1] + pitches[(k + 1) % n]) / 2) for k in range(n))
         worst_r = max(abs(rolls[k] - (rolls[k - 1] + rolls[(k + 1) % n]) / 2) for k in range(n))
         assert worst_p <= 3 * 182.04 and worst_r <= 2 * 182.04, (name, round(worst_p / 182.04, 1), round(worst_r / 182.04, 1))
-        if name == "ALPINE":                                                                      # arcs 200-450 climb at 8-12 deg
-            climb = pitches[20:46]                                                                # (-52 to -8 units; level by 520):
-            assert all(v > 0 for v in climb) and statistics.mean(climb) > 5 * 182.04, [round(v / 182.04, 1) for v in climb]   # nose-up positive
+        if name == "ALPINE":                                                                      # the 8-12 deg slope (-52 to -8 units):
+            drop = pitches[236:264]                                                               # issue 7: the lap runs the arrows' way, so
+            assert all(v < 0 for v in drop) and statistics.mean(drop) < -5 * 182.04, [round(v / 182.04, 1) for v in drop]   # it goes down: nose-down negative
         if name == "SURFERS OVAL":                                                                # a clockwise oval banked outside-up:
             nz = [v for v in rolls if v]                                                          # left side up -> value positive
             assert sum(1 for v in nz if v > 0) > 0.8 * len(nz), (sum(1 for v in nz if v > 0), len(nz))

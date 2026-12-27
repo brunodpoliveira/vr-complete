@@ -30,13 +30,13 @@ def test_the_closure_follows_absolute_relative_and_function_imports(tmp_path):
         "d.py": "thing = 1\n",
         "not_imported.py": "import pkg.a\n",
     })
-    got = {str(f.relative_to(root)) for f in precompute.source_closure(root, ["pkg.a"])}
+    got = {f.relative_to(root).as_posix() for f in precompute.source_closure(root, ["pkg.a"])}
     assert got == {"__init__.py", "a.py", "b.py", "sub/__init__.py", "sub/c.py", "sub/e.py", "d.py"}
 
 
 def test_the_course_key_reads_the_conversion_and_not_the_rest_of_the_builder():
     root = Path(vrtools.__file__).resolve().parent
-    got = {str(f.relative_to(root)) for f in precompute.source_closure(root, precompute.CONVERSION_MODULES)}
+    got = {f.relative_to(root).as_posix() for f in precompute.source_closure(root, precompute.CONVERSION_MODULES)}
     for needed in ("__init__.py", "arcade/__init__.py", "arcade/precompute.py", "arcade/tencourse.py", "arcade/romset.py",
                    "convert/geometry.py", "convert/collision.py", "convert/backdrop.py"):
         assert needed in got

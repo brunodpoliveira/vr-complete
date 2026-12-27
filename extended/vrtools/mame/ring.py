@@ -217,7 +217,7 @@ def _first_boots(instances: Sequence[Instance], deadline: float) -> None:
         boot = wd / "first_boot.lua"
         wd.mkdir(parents=True, exist_ok=True)
         boot.write_text("-- linked play: a first boot that only makes the settings file\n")
-        procs.append(_popen(runner.mame_command(inst.rom_dir, FIRST_BOOT_SECONDS, boot, wd), wd, dict(os.environ)))
+        procs.append(_popen(runner.mame_command(inst.rom_dir, FIRST_BOOT_SECONDS, boot, wd), wd, runner.headless_env()))
         names.append(f"{wd.name} (first boot)")
     for inst, rc in zip(need, _finish(procs, names, deadline)):
         if rc != 0 or not (Path(inst.workdir) / "nvram" / SETTINGS_FILE).is_file():

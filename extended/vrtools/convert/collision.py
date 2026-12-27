@@ -684,6 +684,8 @@ def _strip_runs(tarmac: list[Quad16], strips: dict[tuple[int, int], float], corn
             if own is None:
                 continue
             c = [p if (k in (0, 3)) == (side == 1) else (p[0], corner_y(tarmac[i], p[0], p[2]), p[2]) for k, p in enumerate(own)]
+        if xz_area(Quad16(tuple(c), _mean(c), 0)) > 0:           # v0.7.3: the arcade's winding, the front pair kept in front (a
+            c = [c[1], c[0], c[3], c[2]]                          # sharp bend turned two of Metropolis's round: no car stood on them)
         out.append((i, side, c))
     return out
 
@@ -2046,7 +2048,7 @@ def trim_tarmac(tarmac: list[Quad16], pts, faces, height_of=None, keep=()) -> tu
     the `keep` polygons (XZ corner lists: Phase 22f, a pit lane beside the main road, past the rock between them) is
     left whole. Returns (tarmac, quads changed)."""
     dirs = _smooth_dirs(pts); n = len(pts)
-    out, changed = [], 0
+    out, changed, cuts = [], 0, []
     pa = np.array(pts, float)
     for q in tarmac:
         cx, cz = q.centre[0], q.centre[2]
@@ -2083,6 +2085,7 @@ def trim_tarmac(tarmac: list[Quad16], pts, faces, height_of=None, keep=()) -> tu
             continue
         changed += 1
         if len(poly) < 3:
+            cuts.append((len(out), q))
             continue
         pts3 = [(x, tgp_height(q.corners, x, z), z) for x, z in poly]
         pieces = [pts3] if len(pts3) <= 4 else [pts3[:4], [pts3[0], pts3[3], *pts3[4:]]]
@@ -2098,6 +2101,32 @@ def trim_tarmac(tarmac: list[Quad16], pts, faces, height_of=None, keep=()) -> tu
             if xz_area(nq) > 0:                               # the arcade's winding (negative area)
                 nq = Quad16(tuple(reversed(piece)), nq.centre, q.attr)
             out.append(nq)
+        cuts.append((len(out), q))
+    # v0.7.3: a cut quad that also carried a `keep` polygon's road (the band across the start line beside Pacific Coast's pit
+    # lane) left that part of it bare: the part gets its tarmac back, at the cut quad's place in the lap order, where nothing
+    # covers it (only the cut quad's own part: past the line lies the lap's head)
+    boxes = _bboxes(out); back = []
+    for at, q in cuts:
+        middles = [(sum(p[0] for p in pk) / len(pk), sum(p[2] for p in pk) / len(pk)) for pk in keep]
+        if not any(_point_in_xz(q.corners, *m) and not _covered(*m, out, boxes) for m in middles):
+            continue                                          # (a sliver at a slice's edge only: Surfers Oval's, left as it was)
+        ring = [(p[0], p[2]) for p in q.corners]; turn = 1.0 if _poly_area(ring) > 0 else -1.0
+        for pk in keep:
+            lane = [(p[0], p[2]) for p in pk]
+            for e, g in zip(ring, ring[1:] + ring[:1]):
+                lane = _clip_half(lane, e, g, turn) if len(lane) >= 3 else []
+            lane = _clean(lane) if len(lane) >= 3 else []
+            if len(lane) < 3 or _covered(sum(p[0] for p in lane) / len(lane), sum(p[1] for p in lane) / len(lane), out, boxes):
+                continue
+            for part in [lane] if len(lane) <= 4 else [[lane[0], *lane[k:k + 3]] for k in range(1, len(lane) - 1, 2)]:
+                if len(part) == 3:                            # (a triangle's fourth corner mid-edge, as above)
+                    part = [part[0], ((part[0][0] + part[1][0]) / 2, (part[0][1] + part[1][1]) / 2), *part[1:]]
+                c = order_corners([(x, tgp_height(q.corners, x, z), z) for x, z in part], *_heading(q))
+                nq = Quad16(tuple(c), _mean(c), q.attr)
+                if abs(xz_area(nq)) >= MIN_AREA_QUAD:
+                    back.append((at, nq if xz_area(nq) <= 0 else Quad16(tuple(reversed(c)), nq.centre, q.attr)))
+    for at, q in sorted(back, key=lambda b: -b[0]):
+        out.insert(at, q)
     return out, changed
 
 
@@ -3397,12 +3426,26 @@ def fill_holes(quads: list[Quad16], n_tarmac: int, pts, height: HeightFn, half_w
             if abs(y - height(x, z)) > VERGE_HEIGHT_STEP:
                 y = height(x, z)
             return (x, y, z)
-        c = [at(a1, l0), at(a1, l1), at(a0, l1), at(a0, l0)]            # FL, FR, BR, BL
+        # FL, FR, BR, BL: (nx, nz) points left, so l1 is the left side. v0.7.3: until then it was taken for the right, which wound
+        # every filler against the TGP's one-sided point test: the game never saw one, and the hole under it stayed
+        c = [at(a1, l1), at(a1, l0), at(a0, l0), at(a0, l1)]
         added.setdefault(near, []).append(Quad16(tuple(c), _mean(c), nq.attr))
     out = []
     for i, q in enumerate(tarmac):
         out.append(q); out.extend(added.get(i, ()))
     return out + rest, len(out), sum(len(v) for v in added.values())
+
+
+NOISE = 1e-12                  # a quad's coordinate under this (world units) is a zero with rounding left in it
+
+
+def without_noise(quads: list[Quad16]) -> list[Quad16]:
+    """The quads with every coordinate under NOISE exactly 0.0. A zero worked out from sines and divisions keeps the last digits
+    of the machine's maths library (30 words of the first set, 1e-16 or smaller, differed between a Mac and Linux), so without
+    this the same discs gave another set on another machine."""
+    def clean(p):
+        return tuple(0.0 if abs(v) < NOISE else v for v in p)
+    return [Quad16(tuple(clean(c) for c in q.corners), clean(q.centre), q.attr) for q in quads]
 
 
 def saturn_collision(sat: SaturnCourse, height: HeightFn, y_offset: float = 0.0,
@@ -3602,7 +3645,7 @@ def saturn_collision(sat: SaturnCourse, height: HeightFn, y_offset: float = 0.0,
             first = n_tarmac + coverage["verges"]
             surface[first:first + n_walls] = bytes([SURFACE_WALL] * n_walls)
         surface = bytes(surface)
-    col = Collision(lists, quads, surface, removed, dropped, coverage=coverage, lanes=lanes)
+    col = Collision(lists, without_noise(quads), surface, removed, dropped, coverage=coverage, lanes=lanes)
     _LANES = None
     _SHIFT = None
     _NAMED = ()

@@ -312,3 +312,21 @@ def test_a_cabinet_writing_to_a_peer_that_has_exited_is_not_killed_by_the_signal
     assert p.wait(timeout=30) == 0
     err = (tmp_path / ring.OUT_FILES[1]).read_text()
     assert "yes exited 1" in err and "Broken pipe" in err, err
+
+
+def test_a_cabinets_first_boot_is_never_an_app_on_the_screen(tmp_path, monkeypatch):
+    """The first boots start past `script_env` (no script needs its words): they came to the front on macOS after the runs no longer
+    did (23 Dec 2026)."""
+    seen = []
+
+    def fake(cmd, wd, env, cwd=None):
+        seen.append(env)
+        settings = wd / "nvram" / ring.SETTINGS_FILE
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_bytes(b"x")
+        return type("Ended", (), {"returncode": 0, "wait": lambda self, timeout=None: 0, "poll": lambda self: 0})()
+    for name in ("SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(ring, "_popen", fake)
+    ring._first_boots([type("Cabinet", (), {"workdir": tmp_path / "c1", "rom_dir": tmp_path})()], time.monotonic() + 5)
+    assert len(seen) == 1 and seen[0]["SDL_VIDEO_DRIVER"] == seen[0]["SDL_VIDEODRIVER"] == "dummy"
