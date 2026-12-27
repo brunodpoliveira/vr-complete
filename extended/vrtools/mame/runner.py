@@ -29,10 +29,6 @@ class MameKilledWarning(UserWarning):
 # gas edge into a test run. The scripts set the ports themselves (Lua `set_value`) and `-playback` feeds a recorded file; neither
 # goes through a provider.
 INPUT_PROVIDERS_OFF = ("-keyboardprovider", "none", "-mouseprovider", "none", "-lightgunprovider", "none", "-joystickprovider", "none")
-# vr-complete (2026-12-10): no window either. MAME 0.289 on SDL opens a real window even with `-video none`, and a user
-# `mame.ini` with `maximize 1` makes it fill the screen and take the focus at each new run. SDL's dummy driver opens none. The
-# snapshots come from the emulated screen, so they do not change.
-HEADLESS_ENV = {"SDL_VIDEODRIVER": "dummy"}
 
 
 def mame_command(rom_dir: Path, seconds: int, script: Path, workdir: Path, extra_args: list[str] | None = None,
@@ -180,15 +176,22 @@ def _sweep_once(d: Path) -> None:
             shutil.rmtree(p, ignore_errors=True)
 
 
+def headless_env() -> dict[str, str]:
+    """This process's environment with SDL's dummy video driver (SDL 3's and SDL 2's name) unless it names one: with `-video none`
+    alone macOS still takes every MAME for an app, which comes to the front. MAME 0.289 on Linux opens a real window with it, which a
+    user `mame.ini` with `maximize 1` makes fill the screen (vr-complete, 2026-12-10). For every start of `mame_command`."""
+    return {"SDL_VIDEO_DRIVER": "dummy", "SDL_VIDEODRIVER": "dummy", **os.environ}
+
+
 def script_env(env: dict[str, str] | None = None) -> dict[str, str]:
-    """The environment a run's scripts get (`run_mame`'s docstring): this process's, HEADLESS_ENV, VR_LUA_DIR, VR_REVERSE_TABLE, the COURSE
+    """The environment a run's scripts get (`run_mame`'s docstring): this process's, VR_LUA_DIR, VR_REVERSE_TABLE, the COURSE
     WEATHER and CAR SELECT screens' places and first words; `env` overrides any of them (linked play: `ring.run_ring` gives every
-    cabinet the same)."""
+    cabinet the same). On top of `headless_env`."""
     from vrtools.arcade.cars import layout as cars_layout, screen as cars_screen
     from vrtools.arcade.directory import directory_layout
     from vrtools.arcade.weather import screen as weather_screen
     from vrtools.arcade.weather.layout import block as weather_block
-    return {**os.environ, **HEADLESS_ENV, "VR_LUA_DIR": str(LUA_DIR), "VR_REVERSE_TABLE": f"{directory_layout()['reverse']:x}",
+    return {**headless_env(), "VR_LUA_DIR": str(LUA_DIR), "VR_REVERSE_TABLE": f"{directory_layout()['reverse']:x}",
             "VR_WEATHER_SELECT": f"{weather_block('screen code').start:x}",
             "VR_WEATHER_WORD": f"{int.from_bytes(weather_screen.SIGNATURE, 'little'):x}",
             "VR_CARSEL_SELECT": f"{cars_layout.block('cars screen').start:x}",

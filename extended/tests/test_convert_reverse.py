@@ -191,6 +191,7 @@ def test_a_heading_past_16_bits_is_refused():
 ROAD_CLEAR = 8.0            # C2: a clear pair lies at least this far from all eight road lines ...
 EXIT_CLEAR = 10.0           # ... and its quads' feet at least this far from the lane's exit end
 COVER_TIE = 0.05            # C3: covers within this of the best count as equal, and C4 decides among them (the lead, 14 Nov)
+MIN_COVER = 0.9             # C1b (issue 7): only the candidates that cover this share of the lane go on, when there are any
 SIX_BOXES = ("ALPINE", "AMAZON FALLS", "DIABLO CANYON", "PACIFIC COAST", "SURFERS OVAL", "SURFERS ROAD")
 PIT_COURSES = SIX_BOXES + ("METROPOLIS",)
 _PIT_BUILDS: dict = {}
@@ -388,9 +389,15 @@ def _candidates(t, box):
     return [q for q in _box_free_pairs(t) if _hard(t, q, box)]
 
 
+def _after_c1b(t, cands):
+    """C1b (issue 7): the candidates that cover at least MIN_COVER of the lane's width, if there are any, else all of them."""
+    covering = [q for q in cands if _cover(t, q) >= MIN_COVER]
+    return covering or cands
+
+
 def _left_after_c2(t):
-    """The candidates at the chosen box that C2 leaves: the clear ones, else those of the greatest clearance."""
-    cands = _candidates(t, t.rp.box)
+    """The candidates at the chosen box that C2 leaves (after C1b): the clear ones, else those of the greatest clearance."""
+    cands = _after_c1b(t, _candidates(t, t.rp.box))
     clear = [q for q in cands if _clear(t, q)]
     if clear:
         return clear
@@ -536,12 +543,12 @@ def test_c2_clear_pairs_come_first(romset_zip, saturn_cue, name):
     no candidate at the box is clear and none has a greater clearance from the eight lines."""
     from vrtools.convert import reverse as R
     t = _reverse_pits(romset_zip, saturn_cue)[name]
-    cands = _candidates(t, t.rp.box)
+    cands = _after_c1b(t, _candidates(t, t.rp.box))
     assert t.rp.quad in cands, cands
     if not _clear(t, t.rp.quad):
         assert not [q for q in cands if _clear(t, q)], [(q, round(_clearance(t, q), 1), round(_exit_gap(t, q), 1)) for q in cands]
         assert _clearance(t, t.rp.quad) == max(_clearance(t, q) for q in cands), [(q, _clearance(t, q)) for q in cands]
-    assert (R.REVERSE_PIT_ROAD_CLEAR, R.REVERSE_PIT_EXIT_CLEAR) == (ROAD_CLEAR, EXIT_CLEAR)
+    assert (R.REVERSE_PIT_ROAD_CLEAR, R.REVERSE_PIT_EXIT_CLEAR, R.REVERSE_PIT_MIN_COVER) == (ROAD_CLEAR, EXIT_CLEAR, MIN_COVER)
 
 
 @pytest.mark.parametrize("name", PIT_COURSES)
@@ -573,13 +580,25 @@ def test_c4_ties_to_the_pair_nearest_the_exit(romset_zip, saturn_cue, name):
 
 # Converter outputs on the build's collision (measured 14 Nov, Task 2, after the lead's rulings), pinned as the other conversion
 # tests pin theirs: q, the box (the normal one, or Metropolis's z), the cover, the clearance from the eight lines, clear.
-PINNED = {"ALPINE": (250, None, 0.967, 3.836, False),
+PINNED = {"ALPINE": (67, None, 0.967, 2.863, False),           # issue 7: (250, None, 0.967, 3.836, False) before
           "AMAZON FALLS": (32, None, 1.000, 11.149, True),
           "DIABLO CANYON": (58, None, 1.000, 8.780, True),
           "METROPOLIS": (89, 269.74, 1.000, 5.657, False),   # vr-complete (issue 4, unit part B): 86 -> 89, the same quad (3 late fillers before it)
-          "PACIFIC COAST": (241, None, 0.976, 8.992, True),
+          "PACIFIC COAST": (40, None, 1.000, 7.17, False),     # v0.7.3 (its lap ends on the road): 50 before; issue 7, C1b: (241, None, 0.976, 8.992, True) before
           "SURFERS OVAL": (15, None, 1.000, 11.443, True),
           "SURFERS ROAD": (13, None, 1.000, 11.456, True)}
+
+
+@pytest.mark.parametrize("name", PIT_COURSES)
+def test_the_pit_lane_has_tarmac_all_along(romset_zip, saturn_cue, name):
+    """v0.7.3: every slice of the pit lane has tarmac under its centre. The band across the start line is one quad over the road
+    and the lane beside it (Pacific Coast), and `trim_tarmac` cut it at the drawn border between them: the lane's half was
+    gone, 12 units of grass, and the straight run from the pit entry to a mid-lane box was broken there."""
+    from vrtools.convert.collision import _tarmac_quad_at
+    t = _reverse_pits(romset_zip, saturn_cue)[name]
+    centres = [(sum(p[0] for p in poly) / len(poly), sum(p[2] for p in poly) / len(poly)) for poly in t.polys]
+    bare = [(round(x), round(z)) for x, z in centres if _tarmac_quad_at(t.col, x, z) is None]
+    assert centres and not bare, bare
 
 
 @pytest.mark.parametrize("name", PIT_COURSES)

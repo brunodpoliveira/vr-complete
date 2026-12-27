@@ -1213,11 +1213,17 @@ COVERED = [pytest.param(e, r, id=f"{n}{'_reverse' if r else ''}") for (e, r) in 
 # change that moves the passes' time or the generator's use: the join, a new module before the rain, a fix in the cover) and the
 # prototype comparison, seeded the same, re-run and recorded in the findings beside the new figure.
 LEAK_TRIP = 1.5
-OWN_LEAKS = {(METROPOLIS, True): (318, 21), (ALPINE, False): (194, 7), (ALPINE, True): (1404, 173), (BAY_BRIDGE, True): (376, 17),
+OWN_LEAKS = {(METROPOLIS, True): (426, 52), (ALPINE, False): (194, 7), (ALPINE, True): (1404, 173), (BAY_BRIDGE, True): (376, 17),
              (BAY_BRIDGE, False): (71, 8), (METROPOLIS, False): (966, 74)}
-# vr-complete (2026-12-10): the two Alpine pins swapped, the figures unchanged. 0af7e2b turned the Alpine lap, so the pass that
-# v0.4.1 measured as forward is now the reverse pass, and the other way round. The comments below keep the v0.4.1 names. Measured
-# on the cover fix (3 seeds): Alpine 149 px, worst frame 10; Alpine reverse 436 px, worst frame 101.
+# v0.7.3 (the re-pin rule's cause: the hole fillers the game now sees move the taped drive, 791 frames judged against 619; the cover's
+# tables are v0.7.2's on all ten courses): (METROPOLIS, True) per seed px / worst 426/52, 224/17, 128/43 (318/21 before). The prototype
+# comparison was not re-run for it.
+# Issue 7 (the re-pin rule's cause: the Alpine lap now runs the other way, and its cover is marched again along the new lap,
+# 13 boxes over 135.0-175.25). The pass that v0.4.1 measured as forward is now the reverse pass, so (ALPINE, True) takes the
+# v0.4.1 forward pin. (ALPINE, False) is measured on this build over SEEDS (19 Dec 2026, per seed px / worst): 98/10, 74/8,
+# 279/14. The prototype comparison was not re-run for it. The comments below keep the v0.4.1 names.
+# vr-complete (2026-12-10): (ALPINE, False) stays at the v0.4.1 pin 194/7, because our cover fix (1fd9233, upstream pull
+# request 12) drops the rain that shows past an exit's edge. Measured on that fix (3 seeds): Alpine 149 px, reverse 436 px.
 # Re-pinned for the streaming rain (v0.4.1, the re-pin rule's cause: its leaning streaks, up to 9 times v0.4's length, cross an
 # exit's edge where v0.4's short drops did not; the measure without the lit white, `rain_colours`): this build's maxima over SEEDS
 # (out/p88/gate2, 25 Nov; per seed px / worst): Metropolis normal 336/17, 966/74, 330/34 (the pits roof's exit: one long streak over

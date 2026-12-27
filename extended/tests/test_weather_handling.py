@@ -240,6 +240,8 @@ BIG_FOREST, METROPOLIS = 0, 6
 JOBS = 2                                # the track's MAME processes at once
 ST = "at0,wheel,128,0,560;at0,gas,147,0,560"       # the prototype's scripted start: wheel straight, gas under the slip, then the
                                                    # autopilot (spike 54's v3.sh / m58.sh)
+ST_METRO = ST.replace("560", "300")                 # v0.7.3: with 560 the car meets traffic before the tunnel on the new ground (106 km/h
+                                                   # at rp276); with 300 it is there at 308 km/h (out/prport/rerun-073/tune.py: five starts)
 HELD = "kmh280,brake,255,0,90;kmh280,gas,0,0,90;kmh280,wheel,128,0,90"     # at 280 km/h on Big Forest's back straight (spike 55)
 EVERYTHING = "brake,255,0,{n};{t},wheel,255,0,{n};{t},gas,255,0,{n}"        # the brake, full lock and full gas at once
 PUTBACK_QUAD = 80                       # Big Forest: a quad of an open stretch the autopilot crosses at speed (putback.lua's staging)
@@ -273,9 +275,9 @@ RUNS = {
     "taps": ("wet", BIG_FOREST, 60, True, f"{ST};kmh280,brake,255,0,96,12,4;kmh280,gas,0,0,96;kmh280,wheel,128,0,96", {}),
     "takeoff": ("wet", BIG_FOREST, 45, True, "at0,wheel,128,0,1400", {"auto": False}),
     "takeoff_plain": ("plain", BIG_FOREST, 45, True, "at0,wheel,128,0,1400", {"auto": False}),
-    "cover_lock": ("wet", METROPOLIS, 100, True, f"{ST};rp276,wheel,255,0,100", {}),
-    "cover_brake": ("wet", METROPOLIS, 100, True, f"{ST};rp262,brake,255,0,60;rp262,gas,0,0,60", {}),
-    "open_brake": ("wet", METROPOLIS, 100, True, f"{ST};rp316,brake,255,0,60;rp316,gas,0,0,60", {}),
+    "cover_lock": ("wet", METROPOLIS, 100, True, f"{ST_METRO};rp276,wheel,255,0,100", {}),
+    "cover_brake": ("wet", METROPOLIS, 100, True, f"{ST_METRO};rp262,brake,255,0,60;rp262,gas,0,0,60", {}),
+    "open_brake": ("wet", METROPOLIS, 100, True, f"{ST_METRO};rp316,brake,255,0,60;rp316,gas,0,0,60", {}),
     "states": ("wet", BIG_FOREST, 90, True, everything("at0", 400) + ";" + everything("glide", 60) + ";" + STALE.format(t="glide", n=60),
                {"putback": PUTBACK_QUAD}),
     "pit": ("wet", BIG_FOREST, 200, True, everything("pit", 500) + ";" + STALE.format(t="pit", n=500), {"pit": True}),

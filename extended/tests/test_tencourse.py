@@ -10,14 +10,14 @@ from vrtools.arcade.tgp import slot_table
 from tests.test_convert_collision import _saturn_course
 
 
-BANK_ONE_FLOOR = 2_896      # bytes bank 1 has in its largest free run, EXACTLY (review, Phase 33 fix wave: not a floor chosen to pass).
+BANK_ONE_FLOOR = 4_656      # bytes bank 1 has in its largest free run, EXACTLY (review, Phase 33 fix wave: not a floor chosen to pass).
                             # Phase 26 stage 2 kept 13 000 as a floor (13 488 left with three stored reverse lines a converted course);
                             # Phase 33's Bay Bridge one-line reverse variant (a stopgap, tencourse.ORIGINAL_REVERSE_PAIRS) takes 12 336
                             # of the 13 488, by design: the bank is full, and any other writer into bank 1 changes this number
-                            # (vr-complete, issue 4 item 7: 1 152 -> 1 840. Pacific Coast starts at its START gate on the arrows'
-                            # lap, 81 more road quads and a 752-byte larger reverse block, and its aligned backdrop is 2 452 smaller)
-                            # (vr-complete, 2026-12-14: 1 840 -> 2 896 since 8d40a0a, the collision without road holes and verge over
-                            # the tarmac: measured 1 840 on 5116e45 and 2 896 on 8d40a0a. Bay Bridge's variant still takes 12 336)
+                            # (issue 7: 1 152 -> 1 840. Pacific Coast starts at its START gate on the arrows'
+                            # lap, 81 more road quads and a 752-byte larger reverse block, and its aligned backdrop is 2 452 smaller;
+                            # public pull request 13: 1 840 -> 2 896, its ground has fewer surface records;
+                            # v0.7.3, Pacific Coast's corrected lap and the fillers' winding: 2 896 -> 4 656)
 
 
 def replace_copro_free(rs: RomSet, words: int) -> RomSet:
@@ -87,9 +87,9 @@ def test_tgp_budget_counts_the_free_words(romset_zip):
 
 
 SATURN_GATES = {"ALPINE": (88, 215, 398), "AMAZON FALLS": (0, 117, 237), "DIABLO CANYON": (179, 289, 421),   # 22h: Diablo's pit list (its lap
-                "METROPOLIS": (0, 126, 222), "PACIFIC COAST": (13, 158, 289), "SURFERS OVAL": (127, 299, 382),      # start at the mouth) moved its
+                "METROPOLIS": (0, 126, 222), "PACIFIC COAST": (11, 157, 287), "SURFERS OVAL": (127, 299, 382),      # start at the mouth) moved its
                 "SURFERS ROAD": (127, 299, 436)}   # points by 4-5; Phase 22l: Amazon and Metropolis start at their START gate, the Oval and Road 50-60 units after it
-# (GitHub issue 4 item 7: Alpine and Pacific Coast on their new laps; before 65, 192, 333 and 40, 186, 320)
+# (issue 7: Alpine and Pacific Coast on their new laps; before 65, 192, 333 and 40, 186, 320; v0.7.3: Pacific Coast 13, 158, 289 before)
 
 
 def _expected_checkpoints(c) -> tuple[int, ...]:
@@ -425,8 +425,8 @@ def test_the_lap_starts_at_the_saturns_flag_where_it_fits(saturn_cue):
     """Phase 22l (Pascal: "let's do the flag start"): a course whose plan names `flag_start` has its lap start that
     many centreline points after the Saturn's START gate (0: at it) — Amazon Falls and Metropolis at the flag (map
     extents 737 and 714 of 970), the Surfers Oval and Surfers Road 60 units after it (992 at the flag, 935 and 944
-    there); Alpine (1202) and Pacific Coast (1139) cannot, Diablo starts by its flag through its pit-lane placement. vr-complete
-    (issue 4 item 7): on the arrows' lap Pacific Coast's best grid pose (no flag_start) has the line 13 points before the gate."""
+    there); Alpine (1202) and Pacific Coast (1139) cannot, Diablo starts by its flag through its pit-lane placement. Issue 7:
+    on the arrows' lap Pacific Coast's best grid pose (no flag_start) has the line 13 points before the gate (v0.7.3: 11)."""
     import os
     from pathlib import Path
     from vrtools.arcade.romset import RomSet
@@ -456,7 +456,8 @@ def test_the_lap_starts_at_the_saturns_flag_where_it_fits(saturn_cue):
 def test_the_aligned_backdrop_moves_at_most_half_a_tile(saturn_cue, romset_zip):
     """vr-complete (issue 4 item 7): with `backdrop_align` the column offset is the nearest multiple of 8 (a whole tile, at most 4
     columns of 2048 from the unaligned one). Only Pacific Coast uses it: its START gate start needs 1776 bytes more in bank 1,
-    and the aligned panorama gives 2452 back (offset 118 -> 120, 89700 -> 87248 bytes)."""
+    and the aligned panorama gives 2452 back (offset 118 -> 120, 89700 -> 87248 bytes). v0.7.3: the
+    course turned with its new start, and its offset is a whole tile without the rounding (16)."""
     from vrtools.arcade import tencourse as tc
     from vrtools.arcade.backdrop import encode_panorama
     from vrtools.arcade.romset import RomSet
@@ -468,10 +469,38 @@ def test_the_aligned_backdrop_moves_at_most_half_a_tile(saturn_cue, romset_zip):
     pl = tc.course_placement(rs, sat, plan.template, min_coverage=plan.min_coverage, flag_start=plan.flag_start)
     with placed(pl.angle, pl.tx, pl.tz):
         plain, aligned = (tc.column_offset_for(sat, plan.min_coverage, a) for a in (False, True))
-    assert (plain, aligned) == (118, 120)
+    assert (plain, aligned) == (16, 16)
     pano = tc.load_saturn_backdrop(saturn_cue, plan.name)
     size = [len(encode_panorama(tc.backdrop_for(rs, plan.bank, pano, o)[0], 0x100000)[0]) for o in (plain, aligned)]
-    assert size == [89700, 87248]
+    assert size == [87248, 87248]
+
+
+def test_no_courses_lap_runs_through_its_pit_lane(saturn_cue, romset_zip):
+    """v0.7.3 (Pascal, 24 Dec 2026, Pacific Coast: "on start, oponents start partly from the pit lane and on the start the car is
+    also not aligned straight"): the lap's last slice is the farthest one just behind the start line, and on Pacific Coast, whose
+    line lies beside the pit lane, a slice of the lane won by 9 units: the race line ran its last 104 units down the lane and
+    came back over the border at the line. No slice of a pit lane is on a course's route, and the line is straight at the start:
+    its bearing turns at most 15 degrees a point there (Pacific Coast turned 29)."""
+    import math
+    from vrtools.arcade import tencourse as tc
+    from vrtools.arcade.romset import RomSet
+    from vrtools.convert.geometry import placed
+    from vrtools.convert.lap import centreline, order_slices
+    from vrtools.convert.place import pit_lane_of
+    rs = RomSet.from_zip(romset_zip)
+    in_lane, turn = {}, {}
+    for plan in COURSES:
+        sat = tc.load_saturn_course(saturn_cue, plan.path)
+        pl = tc.course_placement(rs, sat, plan.template, min_coverage=plan.min_coverage, flag_start=plan.flag_start)
+        with placed(pl.angle, pl.tx, pl.tz):
+            lap = order_slices(sat, start_slice=pl.start_slice, direction=pl.direction, min_coverage=plan.min_coverage)
+            cl = centreline(lap)
+        in_lane[plan.name] = [i for i in lap.route if i in pit_lane_of(sat).slices]
+        b = [math.atan2(cl[k + 1][0] - cl[k][0], cl[k + 1][1] - cl[k][1]) for k in range(-4, 3)]
+        turn[plan.name] = round(max(abs(math.degrees(math.remainder(q - p, math.tau))) for p, q in zip(b, b[1:])), 1)
+    print(turn)
+    assert in_lane == {p.name: [] for p in COURSES}
+    assert max(turn.values()) <= 15, turn
 
 
 def test_pacific_coasts_pit_entry_is_off_the_race_road(saturn_cue, romset_zip):

@@ -59,9 +59,9 @@ class Allocator:
         raise PatchError(f"no free range for {size} {unit} (largest free {largest}): short by {size - largest}")
 
 
-def poly_free_runs(rs: RomSet, min_bytes: int = 64) -> list[tuple[int, int]]:
+def poly_free_runs(rs: RomSet, min_bytes: int = 64, exclude=()) -> list[tuple[int, int]]:
     """(byte start, byte count) of the erased (0xFF) runs inside POLY_HOLES as the ROM stands, 4-byte aligned, so a
-    second course's scenery lands after the first's."""
+    second course's scenery lands after the first's. Issue 7: the (start, size) spans of `exclude` are cut out of the runs."""
     runs = []
     poly = rs.polygons
     # vr-complete (M6b): past the board's ROM the set is one run, from the end of what is written there. With
@@ -85,7 +85,17 @@ def poly_free_runs(rs: RomSet, min_bytes: int = 64) -> list[tuple[int, int]]:
         a = board + (len(poly[board:].rstrip(b"\xff")) + 3) // 4 * 4
         if len(poly) - a >= min_bytes:
             runs.append((a, len(poly) - a))
-    return runs
+    cut = []
+    for a, n in runs:
+        lo, hi = a, a + n
+        for x, m in sorted(exclude):
+            if x < hi and lo < x + m:
+                if x - lo >= min_bytes:
+                    cut.append((lo, x - lo))
+                lo = max(lo, (x + m + 3) // 4 * 4)
+        if hi - lo >= min_bytes:
+            cut.append((lo, hi - lo))
+    return cut
 
 
 def write_polygons(rs: RomSet, blob: bytes, byte_offset: int) -> int:

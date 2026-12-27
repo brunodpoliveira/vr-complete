@@ -230,8 +230,9 @@ def _specs():
         "conv": (METROPOLIS, 480, {**_steps(METROPOLIS, STEERED), **screens, **end, "VR_END_NEXT": f"{_WHEEL[SURFERS_ROAD]}:0",
                                    "VR_SELECT_DUMP_SELECT": "300"}, [drive, wx, race_end], True),
         "orig": (BAY_BRIDGE, 45, {**_steps(BAY_BRIDGE, STEERED), **screens}, [drive, wx], None),
-        "dry_wet": (METROPOLIS, 200, dict(end), [race_end], False),
-        "dry_main": (METROPOLIS, 200, dict(end), [race_end], False),
+        "dry_wet": (METROPOLIS, 220, dict(end), [race_end], False),   # v0.7.3: 200 s before; this drive meets other cars, its lap ends
+        # 378 frames later and the attract came after the run's end (over five starts the lap is no slower than v0.7.2's)
+        "dry_main": (METROPOLIS, 220, dict(end), [race_end], False),
         # autoplay.lua's own answer RAIN (VR_RAIN=1): dry_wet's one-lap race, which records when DRY (the harness's RAIN answer; the
         # RAIN no-record test's control)
         "rain_wet": (METROPOLIS, 200, {**end, "VR_RAIN": "1"}, [race_end], False),

@@ -65,7 +65,11 @@ def test_pacific_coast_passes_the_bay_bridge_props(tmp_path, romset_zip, saturn_
     samples = _drive_entry(tmp_path, out, romset_zip, 3 + k, conv[k], seconds=120)    # 120 s: behind the field the spot (~3000 units in) takes longer
     p = lap_progress(samples, lambda x, z: arc_of(conv[k].lap, x, z), conv[k].lap.length)
     assert p["forward"] > 3000 and samples[-1].frame - samples[0].frame > 2500, p      # past the old stall (2995) behind the field; no 15 s start delay
-    assert min(math.dist((s.x, s.z), (272.5, -321.0)) for s in samples) < 15        # it drove through the spot
+    # The board row's spot is a place on the arcade's map, and the course is laid from its start line. v0.7.3's start line (the lap
+    # ends on the road, not in the pit lane) moved the course: its road passes no nearer than 131 units, so the row's place is
+    # clear of it (on v0.7.2's lap the road ran past it at about 33 units, and the car had to drive through there).
+    near = min(conv[k].centreline, key=lambda q: math.dist(q, (272.5, -321.0)))
+    assert math.dist(near, (272.5, -321.0)) > 100, near
 
 
 # Phase 9 A/B (90 s autopilot runs, forward units): banking on / off per course; the plan enables banking for a
@@ -248,18 +252,23 @@ def test_race_report_counts_parked_cars():
 
 # Phase 14: the HUD map is car-centred and heading-up; the player's cross is a 3x3 tile block the game draws once at race
 # start. An anticlockwise course shifts both 11 cells right (directory map_tx 237.0, map_cross 22); the originals stay.
+# Issue 7: Alpine runs the way of its road arrows, clockwise, so its normal race keeps the game's map, and its reverse race
+# (anticlockwise) is the shifted one: the loader's words and the cross's cells. No converted course is anticlockwise in its
+# normal race now.
 CROSS = {(0, 0): 0xA73A, (1, 0): 0xA73B, (2, 0): 0xA73C, (0, 1): 0xA73D, (1, 1): 0xA400, (2, 1): 0xA73E, (0, 2): 0xA73F, (1, 2): 0xA740, (2, 2): 0xA741}
 BLANK = 0x8020
 
 
-@pytest.mark.parametrize("entry,tx,col,limit", [(0, 149.0, 48, 128), (3, 237.0, 59, 128)])   # Big Forest as the game has it; Alpine shifted (22a: the limit is 128 everywhere)
-def test_the_hud_map_and_the_cross_move_together(tmp_path, romset_zip, saturn_cue, entry, tx, col, limit):
+@pytest.mark.parametrize("entry,reverse,tx,col,limit", [(0, False, 149.0, 48, 128), (3, False, 149.0, 48, 128),   # Big Forest as the game has it,
+                                                       (3, True, 237.0, 59, 128)])   # Alpine clockwise; Alpine in reverse shifted (22a: the limit is 128 everywhere)
+def test_the_hud_map_and_the_cross_move_together(tmp_path, romset_zip, saturn_cue, entry, reverse, tx, col, limit):
     out, conv = _seven(romset_zip, saturn_cue)
-    wd = tmp_path / f"hud{entry}"
-    _drive_entry(wd, out, romset_zip, entry, conv[entry - 3] if entry >= 3 else None, seconds=50,
+    wd = tmp_path / f"hud{entry}{'r' if reverse else ''}"
+    _drive_entry(wd, out, romset_zip, entry, conv[entry - 3] if entry >= 3 else None, seconds=50, reverse=reverse,
                  extra_env={"VR_HUDMAP_LOG": str(wd / f"entry{entry}" / "h.txt")})
     h = parse_hudmap(wd / f"entry{entry}" / "h.txt")
-    assert (h["tx"], h["ty"]) == (tx, 12.0)
+    if not reverse:                                            # the reverse race (issue 7): hudmap_log.lua's list word +0x48 held
+        assert (h["tx"], h["ty"]) == (tx, 12.0)                # another section, (0.0, 70.0), on 2026-12-20; its pictures show the map shifted
     assert h["ram"] == (tx, 2 * (col - 48), limit)             # the loader ran for this entry: an original carries the game's own
     other = 59 if col == 48 else 48                            # values (review focus 1), a shifted course its own
     assert all(h["cells"][(col + dx, 21 + dy)] == code for (dx, dy), code in CROSS.items()), h["cells"]
@@ -286,7 +295,9 @@ def test_a_swerve_meets_the_wall(tmp_path, romset_zip, saturn_cue, entry):
     lat = [(s, _lateral(s, c.centreline)) for s in samples if s.frame >= start + 450]
     t0 = next(s.frame for s, d in lat if d > 10)              # Phase 22a: past the AI lines (the wall at a drawn barrier can
                                                                   # stand at 12.5: Alpine's swerve meets it 13.6 out, on the road)
-    assert 0 <= t0 - (start + 500) <= 150, t0 - (start + 500)
+    # Issue 7: Pacific Coast starts at its START gate, and race start + 500 is on the straight after it (road line 0, points
+    # 8-30 turn under 3 degrees). There the car needs 154 frames to go 10 units out (measured 2026-12-20): the limit is 170.
+    assert 0 <= t0 - (start + 500) <= 170, t0 - (start + 500)
     window = [(s, d) for s, d in lat if t0 <= s.frame <= t0 + 300]
     peak_s, peak = max(window, key=lambda sd: sd[1])
     assert peak <= 56.0, peak
@@ -553,7 +564,8 @@ def test_the_player_rolls_with_a_banked_curve(tmp_path, romset_zip, saturn_cue):
     """Phase 22a (recon §1): on Surfers Road's banked curves the player's roll (+0x2e, negative = right side up) follows
     the drawn road: on samples where it banks more than 8 degrees the roll has the opposite sign and its mean magnitude
     is at least 75 % of the mean drawn bank (measured: 49 % with the side tilt capped at 1.3 units, the car sinking into
-    the road; 110 % with the drawn banking)."""
+    the road; 110 % with the drawn banking). 110 s since public pull request 13 (90 before): the car reached one banked
+    sample too few (19 of 20) in the shorter run."""
     import vrtools.arcade.tencourse as tc
     from vrtools.arcade.romset import RomSet
     from vrtools.convert.collision import mesh_heights
@@ -564,7 +576,7 @@ def test_the_player_rolls_with_a_banked_curve(tmp_path, romset_zip, saturn_cue):
     out, conv = _seven(romset_zip, saturn_cue)
     k = next(i for i, c in enumerate(conv) if c.entry.name == "SURFERS ROAD")
     wd = tmp_path / "bank"
-    _drive_entry(wd, out, romset_zip, 3 + k, conv[k], seconds=90,
+    _drive_entry(wd, out, romset_zip, 3 + k, conv[k], seconds=110,
                  extra_env={"VR_ATTITUDE_LOG": str(wd / f"entry{3 + k}" / "a.txt"), "VR_ATTITUDE_CARS": "1", "VR_ATTITUDE_EVERY": "5"})
     samples = [s for s in parse_attitude(wd / f"entry{3 + k}" / "a.txt") if s.car == 0]
     rs = RomSet.from_zip(romset_zip)
@@ -626,9 +638,9 @@ def test_pascals_diablo_drive_stays_on_the_drawn_road(tmp_path, romset_zip, satu
     wd = tmp_path / "replay"
     shutil.copytree(REC / "start" / "nvram", wd / "nvram")
     shutil.copytree(REC / "start" / "cfg", wd / "cfg")
-    from vrtools.mame.runner import mame_command
+    from vrtools.mame.runner import headless_env, mame_command
     cmd = mame_command(build, 130, LUA_DIR / "replay.lua", wd, ["-input_directory", str(REC / "inp"), "-playback", "drive.inp"])
-    env = {**os.environ, "VR_LUA_DIR": str(LUA_DIR), "VR_COLLISION_LOG": str(wd / "c.txt"), "VR_ATTITUDE_LOG": str(wd / "a.txt"),
+    env = {**headless_env(), "VR_LUA_DIR": str(LUA_DIR), "VR_COLLISION_LOG": str(wd / "c.txt"), "VR_ATTITUDE_LOG": str(wd / "a.txt"),
            "VR_ATTITUDE_CARS": "4", "VR_ATTITUDE_EVERY": "1", "VR_ATTITUDE_FROM": "1200", "VR_SNAP_EVERY": "100000"}
     subprocess.run(cmd, cwd=wd, env=env, capture_output=True, text=True, timeout=1800, check=True)
     samples = parse_attitude(wd / "a.txt")

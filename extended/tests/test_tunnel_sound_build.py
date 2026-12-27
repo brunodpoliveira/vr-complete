@@ -7,7 +7,7 @@ the reset 8100 clear. Needs VR_ROMDIR and VR_SATURN_CUE; two conversions of the 
 
 Weather Task 6J round 2 (the whole suite): both sets are built with the weather switch off (`ten_course_set(..., weather=False)`,
 tests.test_weather_dry's `_seven_dry`): the comparison set without the stretches cannot carry the weather (the cover refuses a
-course whose cover stretches are not tunnel-flagged: Alpine's 136-174, 108-146 before issue 4 item 7), and the switch-off set is the game this module tested;
+course whose cover stretches are not tunnel-flagged: Alpine's 136-174, 108-146 before issue 7), and the switch-off set is the game this module tested;
 the weather set's DRY game is the switch-off set's, pass for pass (tests/test_weather_dry.py::test_dry_is_mains_race_pass_for_pass)
 and the V60's sound words exactly, the tunnel's C201 / C200 among them, on Metropolis both ways
 (tests/test_weather_dry.py::test_dry_sends_mains_sound_words, entry 6: the standing gate of the tunnel words on the WEATHER set),
@@ -47,8 +47,10 @@ COMMAND_FRAMES = 10         # video frames from the flag's change under the car 
 SETTLED = 12                # frames after a change of flag, mode or handler from which the board's bit must equal the flag's
 ENTRY_POINTS = 6            # a pass begins on a quad credited within this many road points of the stretch's end it is entered by
                             # (consecutive tarmac quads step at most 6 points)
-PUTBACKS = {ALPINE: 93, METROPOLIS: 395}    # the quad (inside the mountain tunnel, the long tunnel) at which the wheel is held over
-PUTBACK_SECONDS = {ALPINE: 80, METROPOLIS: 110}
+PUTBACKS = {ALPINE: 205, METROPOLIS: 395}   # the quad (inside the mountain tunnel, the long tunnel) at which the wheel is held over
+PUTBACK_SECONDS = {ALPINE: 100, METROPOLIS: 110}
+# (issue 7: Alpine's quad 93 is at road point 106 of the new lap, before the tunnel, and the car came back on quad 104. Quad 205
+# is at point 155, the middle of the tunnel's 136-174, about 50 points later on the lap: 100 seconds, not 80.)
 PUTBACK_LIMIT = 1           # the off-course limit during the hold, logic frames (the walls keep a car on the tarmac in a tunnel)
 BAY_QUADS = (69, 88)        # the arcade's own tunnel: flag 0x81 on these quads of Bay Bridge
 MAME_WORKERS = 4            # threads; VR_MAME_JOBS bounds the MAME processes

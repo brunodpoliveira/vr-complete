@@ -396,3 +396,17 @@ def test_polygon_holes_are_every_erased_chip_tail(romset_zip):
             tails.append((start, end - start))
     assert sorted(POLY_HOLES) == tails
     assert all(set(p[a:a + n]) == {0xFF} for a, n in POLY_HOLES)
+
+
+def test_poly_free_runs_cuts_the_excluded_spans_out():
+    """Issue 7: the (start, size) spans of `exclude` are cut out of the erased runs, and a piece under min_bytes is dropped.
+    The checkpoint lettering passes the weather's polygon blocks, which the weather screen refuses written."""
+    from types import SimpleNamespace
+    from vrtools.arcade.patch import POLY_HOLES, poly_free_runs
+    lo = POLY_HOLES[-1][0] + 0x1000
+    poly = bytearray(0x1000000)
+    poly[lo:lo + 0x400] = b"\xff" * 0x400
+    rs = SimpleNamespace(polygons=bytes(poly))
+    assert poly_free_runs(rs) == [(lo, 0x400)]
+    assert poly_free_runs(rs, exclude=[(lo + 0x100, 0x80)]) == [(lo, 0x100), (lo + 0x180, 0x280)]
+    assert poly_free_runs(rs, exclude=[(lo + 0x20, 0x80), (lo + 0x3e0, 0x40)]) == [(lo + 0xa0, 0x340)]

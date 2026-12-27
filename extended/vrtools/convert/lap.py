@@ -338,8 +338,11 @@ def order_slices(sat: SaturnCourse, start_slice: int = 0, tolerance: float = 0.3
                            f"{start_slice}; the road ends {far * SCALE:.0f} units out{where}")
     order = sorted(dist, key=lambda i: (dist[i], i))
     skipped = [rr for rr in all_runs if not any(i in dist for i in rr)]
-    # the route: shortest path from the start to the slice just behind the start line
-    end = max(behind, key=lambda i: dist[i])
+    # the route: shortest path from the start to the slice just behind the start line, on the road: beside a pit lane the lane's
+    # slices lie just behind the line too, and one of Pacific Coast's was the farthest (v0.7.3: the race line ran down the lane)
+    from vrtools.convert.place import pit_lane_of       # (place imports this module)
+    pit = pit_lane_of(sat)
+    end = max([i for i in behind if pit is None or i not in pit.slices] or behind, key=lambda i: dist[i])
     route = [end]
     while route[-1] != start_slice:
         route.append(pred[route[-1]])

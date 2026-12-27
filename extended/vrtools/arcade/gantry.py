@@ -288,12 +288,13 @@ class Lettered:
     size: int                     # records in a lettering object (2 a letter)
 
 
-def install_checkpoint_lettering(rs: RomSet, address: int, objects: int, depth: tuple[float, float] = CHECKPOINT_DEPTH) -> Lettered:
+def install_checkpoint_lettering(rs: RomSet, address: int, objects: int, depth: tuple[float, float] = CHECKPOINT_DEPTH,
+                                 exclude=()) -> Lettered:
     """The checkpoint gantry list `objects` with its lettering readable from behind: 32 lettering objects in free polygon ROM
     (first fit) and, at program-ROM `address` (16-aligned, CHECKPOINT_LIST_BYTES, erased), a list whose frame k is the arcade's
     frame k followed by its lettering object. `rs` is written in place. Nothing of the arcade's is written: its list, its frames
     and its colour entries stay, and the lettering reads the entry the arcade's letters read. GantryError when the frames'
-    letters are not one colour word or the lettering is not found."""
+    letters are not one colour word or the lettering is not found. Issue 7: never in the (start, size) spans of `exclude`."""
     recs = frame_records(rs, objects)
     frames = [frame_quads(rs, r) for r in recs]
     parts = gantry_parts(frames, depth)
@@ -301,7 +302,7 @@ def install_checkpoint_lettering(rs: RomSet, address: int, objects: int, depth: 
     check_lettering(frames, parts, table.entry)
     if address % 16:
         raise GantryError(f"the checkpoint list at {address:#x} is not 16-aligned")
-    alloc = Allocator(poly_free_runs(rs))
+    alloc = Allocator(poly_free_runs(rs, exclude=exclude))
     placed, total, records = [], 0, b""
     first = address + 4 * FRAMES
     for (poly, tex, size), qs in zip(recs, frames):

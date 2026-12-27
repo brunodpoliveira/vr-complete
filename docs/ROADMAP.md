@@ -1050,6 +1050,33 @@ Tests of the merge:
 | `vr_course_pack_test` and the strict lockstep test on a 32X set | Pass |
 | The program with a 32X set and `--split-screen`: a second player joins | Pass |
 
+### 2026-12-26: model1-recomps 5ec06a3 and Extended v0.7.3 (d2c5575)
+
+The project owner: "do correction on merge conflicts, merge the upstream repo with ours", then "push both when the tests pass; make sure all conflicts are solved".
+
+- `svera/model1-recomps` b8fb772..5ec06a3 (#118): a timing trace of the live cabinet (`M1_CABINET_TRACE`) and pacing tests. One conflict in `main.cpp`: the check of the trace file now comes before our save and restart.
+- Extended 9a019a0..d2c5575 (v0.7.2 and v0.7.3). It holds our pull requests 9, 10, 11, 13 and 14. New from its author: Pacific Coast's lap ends on the road and not in the pit lane (`order_slices`), and the band across the start line keeps the pit lane's tarmac (`trim_tarmac`, `fill_holes`).
+- A plain merge gave conflicts in 27 files, because this project has an earlier form of the same pull requests. The merge took a base that holds those pull requests. So only the author's own changes came in, with conflicts in 14 files.
+- This method hides the parts of our pull requests that never came back to this project. A comparison of each file with v0.7.3 found them, and they are in this merge:
+  - Rule C1b of the reverse pit (pull request 14). The pit entry covers 90 % of the lane when a pair of quads can do that. Without the rule, Pacific Coast in reverse had its entry on quad 44. With it, the entry is on quad 40, as in v0.7.3. The releases from the new lap to 0.10.5 do not have this rule.
+  - The checkpoint lettering stays out of the polygon blocks of the weather.
+  - The test values of the new laps of Alpine and Pacific Coast.
+- The storm's blocks stay out of the reach of the pictures on every set (v0.7.3). When a test calls `ten_course_set` directly, each picture now gets fewer characters until all fit. The packs of the builder do not change with this: the bytes are equal.
+- Not taken: the search of upstream for the picture room (`annex_fits`, `original_pictures_fit`), because `picture_needs` does that work here. The name rule of the pictures stays in our form, which keeps whole tiles.
+- Set versions: Saturn 10, unified 45. The PS2, custom and Arcade and 32X sets do not change.
+
+Tests of the merge:
+
+| Test | Result |
+| --- | --- |
+| The program tests (C++) | 21 of 21 pass |
+| The Saturn set in the headless MAME | The pack test passes. 22 of 22 races are equal in the lockstep test, and 22 of 22 pass in the drive test |
+| The builder tests of the changed parts: collision, road, reverse, props, ten courses, pictures, pack, patch, MAME runner, ring, lightning grids | 405 pass, 1 skipped (it needs a set of an old version) |
+| `test_the_ps2_courses_set_builds_without_the_saturn_disc` | Not run in the last pass: the known fault of 2026-12-06 (the cars block) |
+| The MAME tests with values from v0.7.3: `test_pit_build.py`, `test_race_build.py`, `test_tunnel_sound_build.py`, `test_reverse_build.py` | Not run on this PC |
+
+`test_the_grids` has four values of its own here, for two older changes of this project. On Alpine and Pacific Coast, the far START gate has the C.P. banner (report 15). On Surfers Oval and Surfers Road, the colour search uses only the palette entries that the game loads (issue 8). A build without these two changes gives all ten values of v0.7.3.
+
 ## Rules for this repository
 
 - No game data in the repository. The builder and the program read the player's own files.
@@ -1092,7 +1119,7 @@ The project owner drove the mixed pack on 2026-11-30 (Beltway in rain, cockpit v
 | Arcade draw distance: the ground beside the car is missing in a replay and on the wide screen | GitHub issue 11 (Disonantemus, 2026-12-26, release 0.10.3, 20 pictures of Highland replays). `src/games/vr/gameplay.cpp` (`scenery_objects`), `src/machine/model1_video.cpp` | Studied and corrected 2026-12-26 (`logs/issue11/study-report2.md`). The arcade draw distance draws only the cells in front of the race camera. That fits a 4:3 picture. The wide screen and the high replay camera see past them. Now the race adds the other near cells (5 by 5 cells around the camera), as the rear view does. A replay shows the scenes of the race, so the race records these cells for each picture shape. A 4:3 race does not draw these cells (the mark `wide_only`), so its picture stays the arcade's. Far cells stay out, as the setting says. Test on Highland: the largest bare area goes from 19.6 to 1.7 percent of the ground. The full distance has the same value. In 4:3, the race pictures of five courses are the same as before. No set changes. |
 | On Highland the sky shows through the mountain beside the first tunnel, and in reverse the road covers the arrow signs | GitHub issue 11 (Disonantemus, 2026-12-26, release 0.10.3, pictures 2, 15 and 19 of 20). `src/machine/model1_video.cpp` (`push_object`), `extended/vrtools/deluxe32x.py` (`long_road_faces`) | Studied and corrected 2026-12-26 (`logs/issue11/study-report3.md`). (1) The mountain: 227 of the 2,156 one-sided quads of Highland have a twist of more than 5 degrees. The program found the side of a face from its first three corners. When only the other half faced the camera, the whole face went away. Now a face of a 32X course goes away only when its two halves face away. A first correction, the corner order of the 32X in the builder, closed this gap and opened others in the grass, so it is not used. (2) The signs: 9 road faces (58 to 153 units long) sort by the average depth of their corners. The road next to them sorts by the farthest corner plus 16 units. In reverse or from the high camera, the average was nearer than a sign. Now these 9 faces sort as the road next to them. The same change shows covered yellow and white lines again. Test: two laps of each course, 672 pictures for each lap, old and new. On Highland Reverse, the pixels in a wrong order in the changed places go from 47,923 to 614. The normal direction has 9 pictures with a new thin strip at the edge of a hill (at most 204 pixels). No place is less covered than before. Set versions: unified 44, arcade32x 24. The other faults of the comment (1, 3, 4, 13, 17) have causes in the study and no correction. 14, 16 and 18 wait for pictures |
 | `model1_video_test --raytrace-vr-car-reflections` fails | `tests/model1_video_test.cpp` (`raytrace_vr_late_car_reflections`) | Found 2026-12-26. The same failure occurs with the program file of `b0318db`, before the change of the row above. The test expects no car at `0x403500`, the place after the 16 cars of the arcade. This project has room for 40 cars, so a car is there. The test needs the car count of this project. Not corrected |
-| Three groups of ROM tests fail on this PC | `extended/tests/test_convert_reverse.py`, `test_pack1_identity.py`, `test_originals_reverse.py` | Found 2026-12-23 in the ROM tests of report 5 (`logs/issue8-r5-unit/rest-*.txt`). The code that these tests use did not change that night. `test_the_reverse_pit_of_each_course`: Alpine gives quad 67 (the test expects 250), Pacific Coast gives quad 54 (the test expects 241). `test_pack_one_built_from_the_tree_is_the_released_set_byte_for_byte`: the set has `vformula` members that the v0.4.1 pins do not have. 11 tests of `test_originals_reverse.py` stop with "No module named 'PIL'", because the test environment has no PIL. Not corrected. |
+| Three groups of ROM tests fail on this PC | `extended/tests/test_convert_reverse.py`, `test_pack1_identity.py`, `test_originals_reverse.py` | Found 2026-12-23 in the ROM tests of report 5 (`logs/issue8-r5-unit/rest-*.txt`). The code that these tests use did not change that night. `test_the_reverse_pit_of_each_course`: Alpine gives quad 67 (the test expects 250), Pacific Coast gives quad 54 (the test expects 241). `test_pack_one_built_from_the_tree_is_the_released_set_byte_for_byte`: the set has `vformula` members that the v0.4.1 pins do not have. 11 tests of `test_originals_reverse.py` stop with "No module named 'PIL'", because the test environment has no PIL. Corrected 2026-12-26 for `test_the_reverse_pit_of_each_course`: the code had no rule C1b, and the test values were old (see "Upstream merges"). The other two groups are not corrected. |
 
 To do before a correction: measure the frame time and the count of scenery records for each road point, in the normal PS2 pack and in the mixed pack, dry and in rain.
 

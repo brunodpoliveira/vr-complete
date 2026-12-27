@@ -330,12 +330,10 @@ def test_every_mame_run_has_no_real_input_devices(tmp_path, monkeypatch):
 
 def test_every_mame_run_opens_no_window(tmp_path, monkeypatch):
     """vr-complete (2026-12-10): MAME 0.289 opens a real window even with `-video none`; a `mame.ini` with `maximize 1` made each new
-    test run fill the screen and take the focus. run_mame starts MAME with SDL's dummy driver (HEADLESS_ENV), which opens none."""
-    from vrtools.mame.runner import HEADLESS_ENV, script_env
+    test run fill the screen and take the focus. run_mame starts MAME with SDL's dummy driver (`headless_env`), which opens none."""
     monkeypatch.delenv("SDL_VIDEODRIVER", raising=False)
     calls = _fake_runs(monkeypatch, [0])
     run_mame(LUA_DIR / "autoplay.lua", 1, tmp_path, tmp_path)
-    assert HEADLESS_ENV == {"SDL_VIDEODRIVER": "dummy"} and script_env()["SDL_VIDEODRIVER"] == "dummy"
     assert calls[0]["env"]["SDL_VIDEODRIVER"] == "dummy"
 
 
@@ -544,3 +542,17 @@ def test_a_missing_input_skips_or_fails(tmp_path, monkeypatch):
     disc.write_text("x")
     monkeypatch.setenv("VR_PS2_DISC", str(disc))
     assert required_ps2_disc() == disc
+
+
+def test_a_headless_run_is_never_an_app_on_the_screen(monkeypatch):
+    """`-video none` draws nothing, but SDL still registered every test's MAME with macOS as an app: it came to the front and took
+    the keyboard. With SDL's dummy video driver it is no app at all (23 Dec 2026: battery RAM and snapshot byte for byte the same).
+    Both spellings: SDL 3's and SDL 2's. One set in the caller's environment, or in `env`, stays."""
+    from vrtools.mame.runner import script_env
+    for name in ("SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER"):
+        monkeypatch.delenv(name, raising=False)
+    env = script_env()
+    assert env["SDL_VIDEO_DRIVER"] == env["SDL_VIDEODRIVER"] == "dummy"
+    assert script_env({"SDL_VIDEO_DRIVER": "cocoa"})["SDL_VIDEO_DRIVER"] == "cocoa"
+    monkeypatch.setenv("SDL_VIDEODRIVER", "x11")
+    assert script_env()["SDL_VIDEODRIVER"] == "x11"

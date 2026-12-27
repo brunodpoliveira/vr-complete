@@ -18,7 +18,7 @@ from typing import NamedTuple
 from pathlib import Path
 
 from vrtools.arcade.lettering import letters
-from vrtools.arcade.picture import RECORD_BYTES, encode_record, free_runs, original_map, original_record, picture_blob, quantise
+from vrtools.arcade.picture import PICTURE_CHARS, RECORD_BYTES, encode_record, free_runs, original_map, original_record, picture_blob, quantise
 from vrtools.arcade.backdrop import GFX_MAGIC, ArcadePanorama, encode_panorama, read_panorama
 from vrtools.arcade.blob import build_course_blob, build_variant_blob, place_blob
 from vrtools.arcade.course import BANK_SIZE, CLONE_OF_BANK, CODE_FREE, COURSE_BANK, WINDOW, course_entry_at, decode_pointer_block, road_centreline, road_lines
@@ -487,14 +487,10 @@ BOOT_FREE = (0xFDC848, 0xFE0000)     # Phase 33 fix wave: the boot ROM's erased 
                                      # reads it but the test menu's MEMORY TEST, which sums the whole ROM (PC 0xfe0e81)
 
 
-def install_original_pictures(rs: RomSet, lay: dict[str, int], exclude=()) -> tuple[list[int], list[int]]:
-    """Phase 33 fix waves (review C1, `origpic`): each original's direction-screen picture data. The three LOCK pieces (read
-    every logic frame up to the race load) first, in BOOT_FREE, which is always mapped; then the DRAW pieces, first fit in what
-    BOOT_FREE has left and then in what is STILL erased of bank 0 or the program ROM (`picture.free_runs` outside
-    `picture_exclusions`; bank 0 is mapped while the select screens draw). Called last of all, so nothing else of the set
-    moves. Then the code block with the six addresses, and its two places. Returns (the draw addresses, the lock addresses)."""
-    from vrtools.arcade.origpic import data_sizes, install_origpic, picture_data
-    from vrtools.arcade.romset import V60_BOOT
+def original_picture_places(rs: RomSet, exclude=()) -> tuple[list[int], list[int]]:
+    """Where `install_original_pictures` puts each original's draw data and lock data (v0.7.3: apart from it; upstream's
+    `ten_course_set` asks here whether they fit, vr-complete asks `picture_needs`). PatchError when one has no room."""
+    from vrtools.arcade.origpic import data_sizes
     runs = [[BOOT_FREE[0], BOOT_FREE[1] - BOOT_FREE[0]]]
     runs += [list(r) for r in free_runs(rs, picture_exclusions() + [(SPAWN_ROOM[0], SPAWN_ROOM[1] - SPAWN_ROOM[0])] + list(exclude))]
     arts = range(len(ORIGINALS))
@@ -509,6 +505,19 @@ def install_original_pictures(rs: RomSet, lay: dict[str, int], exclude=()) -> tu
         raise PatchError(f"no erased run of {size} bytes for {what}")
     lock_at = [place(sizes[art][1], runs[:1], f"original {art}'s lock data in the boot ROM") for art in arts]
     draw_at = [place(sizes[art][0], runs, f"original {art}'s direction-screen picture") for art in arts]
+    return draw_at, lock_at
+
+
+def install_original_pictures(rs: RomSet, lay: dict[str, int], exclude=()) -> tuple[list[int], list[int]]:
+    """Phase 33 fix waves (review C1, `origpic`): each original's direction-screen picture data. The three LOCK pieces (read
+    every logic frame up to the race load) first, in BOOT_FREE, which is always mapped; then the DRAW pieces, first fit in what
+    BOOT_FREE has left and then in what is STILL erased of bank 0 or the program ROM (`picture.free_runs` outside
+    `picture_exclusions`; bank 0 is mapped while the select screens draw). Called last of all, so nothing else of the set
+    moves. Then the code block with the six addresses, and its two places. Returns (the draw addresses, the lock addresses)."""
+    from vrtools.arcade.origpic import install_origpic, picture_data
+    from vrtools.arcade.romset import V60_BOOT
+    arts = range(len(ORIGINALS))
+    draw_at, lock_at = original_picture_places(rs, exclude)
     for art in arts:
         draw, lock, _ = picture_data(rs, art, draw_at[art], lock_at[art])
         for at, blob in ((draw_at[art], draw), (lock_at[art], lock)):
@@ -643,10 +652,12 @@ def install_checkpoint_lists(rs: RomSet, originals: list[CourseEntry10]) -> None
     """Stage 2: the lettered checkpoint lists at `checkpoint_lists`' addresses (in place; `gantry.install_checkpoint_lettering`:
     their lettering objects first-fit in free polygon ROM). Called AFTER every other writer of the polygon ROM (the far copies,
     Phase 31), so that everything else of the set lies where it lies without them. PatchError when less than POLY_FLOOR_BYTES
-    of polygon ROM would stay free."""
+    of polygon ROM would stay free. Issue 7: never in the weather's polygon blocks (the weather screen refuses them written)."""
     from vrtools.arcade.gantry import install_checkpoint_lettering
+    from vrtools.arcade.weather import layout as weather_layout
+    held = [(b.start, b.size) for b in weather_layout.blocks() if b.space == "polygon"]
     for objects, addr in checkpoint_lists(rs, originals).items():
-        install_checkpoint_lettering(rs, addr, objects)
+        install_checkpoint_lettering(rs, addr, objects, exclude=held)
     if poly_budget(rs) < POLY_FLOOR_BYTES:
         raise PatchError(f"the checkpoint gantries' lettering leaves less than {POLY_FLOOR_BYTES} bytes of polygon ROM free")
 
@@ -1498,18 +1509,37 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
         from vrtools.arcade.propframes import PROP_FRAMES, PROP_FRAMES_BYTES, install_prop_frames   # props' table, before the
         out = install_prop_frames(out, [c.prop_frames for c in converted if c.prop_frames])        # first-fit writers below
         held.append((PROP_FRAMES, PROP_FRAMES_BYTES))
+    picture_out = held
+    if panels and not reserve_weather:                              # v0.7.3: the storm's blocks are kept out of the pictures' reach
+        from vrtools.arcade.weather import layout as weather_layout   # on every set. Pacific Coast's select panel became 256 bytes
+                                                                    # larger, a picture then ran into the tail's last bytes, and
+                                                                    # the weather screen's graphics had no place
+        picture_out = held + [(b.start, b.size) for b in weather_layout.blocks() if b.space in ("bank0", "program")]
     originals = list(ORIGINALS)
     for k, (quad, box) in (original_pits or {}).items():
         originals[k] = replace(originals[k], pit_quad=quad, pit_box=box)
     bases = [c.picture for c in converted] + [filler.picture] * (len(entries) - len(converted))
     if panels and all(b is not None for b in bases):                # Phase 21: every entry's picture record
-        kept = list(held)
-        if reverse and originals_reverse:                           # (vr-complete, M13) the originals' reverse spawn lists come
+        kept = list(picture_out)
+        direct = pictures_try is None and not reserve_weather       # the builder's packs reserve the storm's room or count the tries
+        if direct or (reverse and originals_reverse):               # (vr-complete, M13) the originals' reverse spawn lists come
             end = ANNEX_MORE[0] if shape.blocks_base() is not None else SPAWN_ROOM[1]   # later: no picture in their room. A set with
             kept.append((SPAWN_ROOM[0], end - SPAWN_ROOM[0]))       # the second megabyte: none in its fixed blocks below the annex
-        needs = picture_needs(out, converted, reverse, originals_reverse) if pictures_try is not None else ()
-        out, records = install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=kept,
-                                        order_try=pictures_try, needs=needs, max_chars=picture_chars)
+        def pictured(order_try, needs, max_chars):
+            return install_pictures(out, [entries[k].name for k in shown], [bases[k] for k in shown], exclude=kept,
+                                    order_try=order_try, needs=needs, max_chars=max_chars)
+        if direct:                                                  # v0.7.3: one character less for each picture until the annex and the
+            needs = picture_needs(out, converted, True, True)       # originals' pictures fit past them, whatever `reverse` and
+            for chars in range(PICTURE_CHARS, PICTURE_CHARS - PICTURE_FEWER - 1, -1):   # `originals_reverse` are, so the variants
+                try:                                                # only add bytes
+                    out, records = pictured(0, needs, chars)
+                    break
+                except PatchError:
+                    if chars == PICTURE_CHARS - PICTURE_FEWER:
+                        raise
+        else:
+            needs = picture_needs(out, converted, reverse, originals_reverse) if pictures_try is not None else ()
+            out, records = pictured(pictures_try, needs, picture_chars)
         originals = [replace(e, picture=r) for e, r in zip(originals, records)]
         mine = dict(zip(shown, records[3:]))
         entries = [replace(e, picture=mine[copy_of.get(k, k)]) for k, e in enumerate(entries)]
@@ -1541,7 +1571,7 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
         from vrtools.arcade.origrev import install_origrev
         check_reserved_blocks()
         install_origrev(out, origrev_address(), lay["hudname"], lay["hudrev"])
-    out = install_title(out, exclude=held if shape.entries() != 10 or pictures_try is not None else ())   # the attract logo's "Extended" (M6b: a longer set
+    out = install_title(out, exclude=held if shape.entries() != 10 or pictures_try is not None else () if reserve_weather else picture_out)   # the attract logo's "Extended" (M6b: a longer set
                                                                     # keeps it out of the storm's blocks; the released packs' as before)
     for c in converted:
         if c.far_cells:                                             # Phase 31 (prototype): after every other writer
@@ -1549,7 +1579,7 @@ def ten_course_set(rs: RomSet, converted: list[Converted], placeholder: Converte
     if firsts:                                                      # Phase 33 stage 2: C.P. reads from behind; after the far copies, so
         install_checkpoint_lists(out, originals)                    # that they lie where they lie without it
         if panels:                                                  # fix wave (C1): an original's two-layer picture on the
-            install_original_pictures(out, lay, exclude=held)       # direction screen; last of all, on what is still erased
+            install_original_pictures(out, lay, exclude=picture_out)   # direction screen; last of all, on what is still erased
                                                                     # (Phase 90: never on the storm's blocks, when reserved)
             from vrtools.arcade.weather import install_weather      # weather stage 1: the COURSE WEATHER screen, after it
             out = install_weather(out, converted, weather=weather, tunes=weather_tunes)
@@ -1618,6 +1648,9 @@ def picture_needs(rs: RomSet, converted: list, reverse: bool, originals_reverse:
             into_boot(lock)
         needs += [(draw, None) for draw, _ in sizes if not into_boot(draw)]
     return needs
+
+
+PICTURE_FEWER = 8           # v0.7.3: at most this many characters fewer for each select picture, when `ten_course_set` is called directly
 
 
 def install_pictures(rs: RomSet, names: list[str], bases: list, exclude=(), order_try: int | None = None,
