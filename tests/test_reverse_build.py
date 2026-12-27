@@ -247,8 +247,8 @@ def test_metropolis_reverse_stores_six_lines(romset_zip, saturn_cue):
 
 def test_the_bank_one_variants_start_on_the_interleaved_grid(romset_zip, saturn_cue):
     """After the owner's drive (stage 2 findings §11.5): each bank-1 variant's race blob starts car k on BANK_ONE_GRID[k] (the
-    +5 line's cars on the odd points, the -5 line's on the even ones), its car table otherwise the normal one; every other
-    variant's car table is the normal one; every normal race blob is what `race_blob_for` gives without a grid, its cars on
+    +5 line's cars on the odd points, the -5 line's on the even ones), the three others' on their plan's grid; the
+    rest of each variant's car table is the normal one; every normal race blob is what `race_blob_for` gives without a grid, its cars on
     the car table's own lines (the grid did not leak into the normal blobs; that they equal the previous build's is the one-off
     comparison of out/p26/stage2/t12/compare.txt, not this test)."""
     from dataclasses import replace
@@ -264,11 +264,9 @@ def test_the_bank_one_variants_start_on_the_interleaved_grid(romset_zip, saturn_
         assert encode_race_blob(a, n.race) == encode_race_blob(plain, n.race), n.name
         assert [c.start_point for c in a.cars] == list(range(16)), n.name             # the normal grid: car k on point k
         assert [c.line for c in a.cars] == list(CAR_LINES), n.name                       # on the car table's own lines
-        if n.bank == 1:
-            assert [c.start_point for c in b.cars] == list(BANK_ONE_GRID), n.name
-            assert [replace(c, start_point=0) for c in b.cars] == [replace(c, start_point=0) for c in a.cars], n.name
-        else:
-            assert b.cars == a.cars, n.name
+        assert n.bank != 1 or plan.reverse_grid == BANK_ONE_GRID, n.name
+        assert [c.start_point for c in b.cars] == list(plan.reverse_grid), n.name
+        assert [replace(c, start_point=0) for c in b.cars] == [replace(c, start_point=0) for c in a.cars], n.name
 
 
 def test_the_variant_shares_the_collision(romset_zip, saturn_cue):
@@ -352,6 +350,8 @@ def test_the_road_keeps_a_quad_credited_the_last_point_before_the_reverse_line(r
 
 
 def test_the_variants_race_blob(romset_zip, saturn_cue):
+    from dataclasses import replace
+    from vrtools.arcade.tencourse import BANK_ONE_GRID
     out, _ = _seven(romset_zip, saturn_cue)
     _, n, rv, _, _ = _both(out)
     a, b = decode_race_blob(out, n.race), decode_race_blob(out, rv.race)
@@ -360,7 +360,8 @@ def test_the_variants_race_blob(romset_zip, saturn_cue):
     assert b.times[(0, 0)].initial == 2080
     assert b.times[(0, 0)].extensions[:6] == (381, 256, 336, 381, 256, 336)
     assert a.times[(0, 0)].extensions[:3] == (336, 256, 381)    # the normal blob: its sectors in forward order
-    assert b.cars == a.cars
+    assert [c.start_point for c in b.cars] == list(BANK_ONE_GRID)                # after v0.7.3: the grid is its own, the rest the normal table's
+    assert [replace(c, start_point=0) for c in b.cars] == [replace(c, start_point=0) for c in a.cars]
 
 
 # The variant's checkpoints are the normal lap's renumbered for the reversed lap, less any within GATE_START_GAP points after the
@@ -390,7 +391,7 @@ def test_the_variants_checkpoints_are_the_normal_ones_renumbered(romset_zip, sat
 def test_a_reverse_lap_has_the_normal_laps_time(romset_zip, saturn_cue):
     """Stage 2 (plan D4): on every course and each of the 12 time records the reverse lap's first-lap sum is the normal lap's
     and the course's laps fit the record (`check_laps`); Metropolis, whose reverse
-    sectors are the normal ones in another order, keeps the blob `race_blob_for` gives without `lap_totals`. The six courses
+    sectors are the normal ones in another order, keeps the blob `race_blob_for` gives without `lap_totals` (on its own grid). The six courses
     whose variant has the normal lap's sectors in reverse order have equal sums; Diablo Canyon's three reverse sectors (stage 3
     Task 8) have the normal lap's total spread over them, equal within `len(checkpoints)` (rounding), with level 0's
     extensions those of stage 2's first reverse build (findings §11.4)."""
@@ -414,7 +415,8 @@ def test_a_reverse_lap_has_the_normal_laps_time(romset_zip, saturn_cue):
     _, n, rv, _, _ = _both(out)
     plan = _plan(METROPOLIS)
     b = decode_race_blob(out, rv.race)
-    plain = race_blob_for(RomSet.from_zip(romset_zip), plan.template, N, plan.time_factor, plan.pace, plan.laps, checkpoints=b.checkpoints)
+    plain = race_blob_for(RomSet.from_zip(romset_zip), plan.template, N, plan.time_factor, plan.pace, plan.laps, checkpoints=b.checkpoints,
+                          start_points=plan.reverse_grid)              # after v0.7.3: Metropolis has its own reverse grid
     assert encode_race_blob(b, rv.race) == encode_race_blob(plain, rv.race)
 
 
@@ -730,15 +732,10 @@ GRID_FRAMES = 60            # the standing grid: the last frames before the gree
 START_FRAMES = 200          # the start: the green to 200 frames (3.5 s) after it. The bank-1 courses' first-bend jolts come 219-417 frames
                             # after the green (Pacific Coast's cut 159, counted); the grid pushes' 57-81. It is the investigation's start
                             # window in effect: that took the green 400 frames early (a stale speed) and so ended 200 frames after it
-GRID_YAW_MAX = {4: 5.0, 7: 5.0, 8: 5.0, 9: 5.0,   # degrees. The bank-1 courses on BANK_ONE_GRID: 0.0 measured on all four (before it
-                                                 # 62.3, 56.2, 74.5, 67.2: three to six cars turned); 5 is the investigation's figure
-                3: 64.4,     # KNOWN FAULT (Alpine, not fixed here; findings §11.5): cars 3, 9 and 15 stand turned 30, 24 and 63.9
-                5: 64.3,     # KNOWN FAULT (Diablo Canyon): cars 4, 5, 7, 9, 11, 13, 14 turned 10-37.4; v0.7.3: car 7 turned 63.8 (37.9 before:
-                             # its ground has the fillers now), accepted by Pascal on 27 Dec, a known issue of v0.7.3
-                6: 36.0}     # KNOWN FAULT (Metropolis, on METROPOLIS_PAIRS): cars 3, 5, 6, 7, 10 turned 23-35.5 (on eight lines, the
-                             # investigation's run: cars 5, 7, 10, 28-31.8).
-                             # The three bounds are the measurement plus 0.5 degree, so a change shows; the normal grids have cars
-                             # turned 16-45.5 on every course, harmlessly (the push corners ahead of the car there)
+GRID_YAW_MAX = {e: 5.0 for e in range(3, 10)}   # degrees: 0.0 measured on all seven; 5 is the investigation's figure. Before their grids were
+                             # rearranged: bank 1 62.3, 56.2, 74.5, 67.2 (BANK_ONE_GRID); after v0.7.3 Diablo Canyon 63.8, Alpine 63.9 and
+                             # Metropolis 35.5 (tencourse.EIGHT_LINE_GRID, BANK_ONE_GRID). The normal grids have cars turned 16-45.5
+                             # on every course, harmlessly (the push corners ahead of the car there)
 START_CARS_MAX = {4: 0, 8: 0, 9: 0,   # opponents whose smoke counter rises in START_FRAMES, as measured: the bank-1 grid ones 0 (before
                                       # it Amazon Falls 1, Surfers Oval 3, Surfers Road 3, all three pushed to the edge from the grid)
                   7: 3,      # Pacific Coast, issue 7: cars 3, 4 and 13 (1 before, car 15 at the first sharp bend). The reverse race now

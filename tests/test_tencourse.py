@@ -47,18 +47,45 @@ def test_course_plan_table_is_consistent():
     assert all(p.bank == 1 for p in COURSES if len(set(p.reverse_pairs)) == 3)
 
 
+REVERSE_LINE_SIDE = (0, 8, 3, -3, -8, -5, 0, 5)     # the eight lines' places across the road (units, right positive), as built on every course
+
+
+def test_no_reverse_grid_puts_a_car_right_behind_another():
+    """After v0.7.3 (measured on Diablo Canyon, Alpine and Metropolis): on the standing grid the game turns a car whose neighbour on the next
+    road point stands 2 units or less to its side, not only on its own line; at 3 units and more none was turned. On every course's
+    reverse grid the cars on neighbouring points stand at least 3 units apart across the road."""
+    from tests.test_convert_race import CAR_LINES
+    from vrtools.arcade.tencourse import BANK_ONE_GRID, EIGHT_LINE_GRID, interleaved_grid
+    assert EIGHT_LINE_GRID == (0, 1, 3, 2, 4, 5, 7, 6, 8, 9, 12, 10, 14, 11, 13, 15)
+    assert max(abs(point - car) for car, point in enumerate(EIGHT_LINE_GRID)) == 2           # near the game's own order
+    assert {p.name: p.reverse_grid for p in COURSES if p.name in ("ALPINE", "DIABLO CANYON", "METROPOLIS")} == {
+        "ALPINE": EIGHT_LINE_GRID, "DIABLO CANYON": EIGHT_LINE_GRID, "METROPOLIS": BANK_ONE_GRID}
+
+    def gaps(plan, grid):
+        side = {point: REVERSE_LINE_SIDE[plan.reverse_pairs[CAR_LINES[car]]] for car, point in enumerate(grid) if car}
+        assert sorted(side) == list(range(1, 16)), plan.name
+        return min(abs(side[p] - side[p + 1]) for p in range(1, 15))
+    for plan in COURSES:
+        assert gaps(plan, plan.reverse_grid) >= 3, plan.name
+        assert gaps(plan, tuple(range(16))) == 0, plan.name                                   # the control: the game's order
+    metropolis = next(p for p in COURSES if p.name == "METROPOLIS")
+    own = interleaved_grid(tuple(metropolis.reverse_pairs[line] for line in CAR_LINES))        # no two of one line together, yet
+    assert gaps(metropolis, own) == 2                                                          # five cars turned, up to 29.4 degrees
+
+
 def test_the_bank_one_reverse_grid_interleaves_its_two_lines():
     """Phase 26 stage 2, after the owner's drive (stage 2 findings §11.5): on the four courses whose variant shares three stored
     lines (BANK_ONE_PAIRS) the reverse grid is the measured `grid_alt`: cars 5-12 (the +5 line) on points 1, 3, ..., 15, cars 1-4
     and 13-15 (the -5 line) on 2, 4, ..., 14, so no two cars of one stored line stand on neighbouring points (10 units nose to
-    tail, where the game's contact B turned them on the standing grid). Every other course keeps the normal table's grid."""
+    tail, where the game's contact B turned them on the standing grid). Metropolis takes the same order
+    (its lines run close together); Alpine and Diablo Canyon have EIGHT_LINE_GRID (the test above)."""
     from tests.test_convert_race import CAR_LINES
     from vrtools.arcade.tencourse import BANK_ONE_GRID, BANK_ONE_PAIRS
     assert {k: BANK_ONE_GRID[k] for k in range(5, 13)} == {5: 1, 6: 3, 7: 5, 8: 7, 9: 9, 10: 11, 11: 13, 12: 15}
     assert {k: BANK_ONE_GRID[k] for k in (1, 2, 3, 4, 13, 14, 15)} == {1: 2, 2: 4, 3: 6, 4: 8, 13: 10, 14: 12, 15: 14}
     assert BANK_ONE_GRID[0] == 0 and sorted(BANK_ONE_GRID) == list(range(16))
-    assert {p.name for p in COURSES if p.reverse_grid is not None} == {"AMAZON FALLS", "PACIFIC COAST", "SURFERS OVAL", "SURFERS ROAD"}
-    assert all((p.reverse_grid == BANK_ONE_GRID) == (p.reverse_pairs == BANK_ONE_PAIRS) for p in COURSES)
+    assert {p.name for p in COURSES if p.reverse_grid == BANK_ONE_GRID} == {"AMAZON FALLS", "METROPOLIS", "PACIFIC COAST", "SURFERS OVAL", "SURFERS ROAD"}
+    assert all(p.reverse_grid == BANK_ONE_GRID for p in COURSES if p.reverse_pairs == BANK_ONE_PAIRS)
 
     def neighbours_on_one_line(grid):
         at = {grid[k]: BANK_ONE_PAIRS[CAR_LINES[k]] for k in range(1, 16)}           # opponent's point -> stored line

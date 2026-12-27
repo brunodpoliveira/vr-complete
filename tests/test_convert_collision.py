@@ -3242,3 +3242,61 @@ def test_rounding_noise_in_a_quad_is_written_as_zero():
     got = without_noise([q])
     assert encode_quad(got[0]) == encode_quad(want)
     assert struct.pack("<f", got[0].corners[1][1]) == bytes(4)                 # -0.0 too
+
+
+def test_diablos_hairpin_wall_has_ground_behind_it(romset_zip, saturn_cue):
+    """After v0.7.3 (README, "An old hole"): inside Diablo Canyon's hairpin (road points 233-242) a car that slid across the whole
+    12-unit wall strip came out on no ground at all, inside the drawn rock, and fell 45 units (a test drive of 23 Dec 2026). Wall
+    quads now lie behind that wall (`collision.WALL_BACKS`): between the wall's back edge and the chord across it every
+    point is on a quad, near the wall's height. Everything else is the build without them, quad for quad: no wall moves."""
+    import vrtools.arcade.tencourse as tc
+    import vrtools.convert.collision as C
+    from vrtools.arcade.tgp import SURFACE_WALL
+    from vrtools.convert.geometry import placed
+    col = _diablo_trim_builds(romset_zip, saturn_cue)["on"][0]
+    plan = next(p for p in tc.COURSES if p.name == "DIABLO CANYON")
+    sat = tc.load_saturn_course(saturn_cue, plan.path)
+    pl = tc.course_placement(RomSet.from_zip(romset_zip), sat, plan.template, min_coverage=plan.min_coverage, flag_start=plan.flag_start)
+    saved = dict(C.WALL_BACKS); C.WALL_BACKS.clear()
+    try:
+        with placed(pl.angle, pl.tx, pl.tz):
+            old = tc.course_collision(sat, pl, plan.template, min_coverage=plan.min_coverage, lane_points=plan.lane_points).col
+    finally:
+        C.WALL_BACKS.update(saved)
+    assert list(col.quads[:len(old.quads)]) == list(old.quads) and col.surface[:len(old.quads)] == old.surface
+    new = col.quads[len(old.quads):]
+    assert len(new) == 4 and set(col.surface[len(old.quads):]) == {SURFACE_WALL}
+    assert all(C.xz_area(q) < 0 and C._convex(q.corners) for q in new)                       # the side the game's point test sees
+    # the hole as it was measured, and the car's way through it
+    way = [(-3.56, -248.95), (-3.45, -245.6), (-3.3, -240.6), (-3.25, -239.0)] + [(x / 2, z / 2) for x in range(-14, 0) for z in range(-490, -474)]
+    under = lambda c, x, z: [q for q in c.quads if C._point_in_xz(q.corners, x, z)]
+    assert sum(not under(old, x, z) for x, z in way) > 150                                    # the control: open before
+    for x, z in way:
+        q = under(col, x, z)
+        assert q and all(42.0 < C.tgp_height(k.corners, x, z) < 48.0 for k in q), (x, z)
+    # no new quad reaches over the road's side of the wall: none overlaps an older quad
+    for q in new:
+        cx, cz = q.centre[0], q.centre[2]
+        for t in (0.1, 0.5, 0.9):
+            for c in q.corners:
+                x, z = cx + t * (c[0] - cx), cz + t * (c[2] - cz)
+                assert not under(old, x, z), (x, z)
+
+
+def test_a_wall_back_refuses_moved_geometry():
+    """`back_wall` builds only behind the number of wall quads its spot names, in one unbroken chain."""
+    import vrtools.convert.collision as C
+    walls = []                                                     # a half ring of 5 quads round (0, 0), its back edge at radius 10
+    ring = lambda r, k: (r * math.cos(math.pi * k / 5), 5.0, r * math.sin(math.pi * k / 5))
+    for k in range(5):
+        c = (ring(10, k + 1), ring(20, k + 1), ring(20, k), ring(10, k))
+        walls.append(C.Quad16(c, C._mean(c), 7))
+    rect = (-25.0, 25.0, -5.0, 25.0)
+    if C.xz_area(walls[0]) > 0:
+        walls = [C.Quad16((q.corners[1], q.corners[0], q.corners[3], q.corners[2]), q.centre, q.attr) for q in walls]
+    backs = C.back_wall(walls, C.WallBack(rect, 5))
+    assert len(backs) == 2 and all(C.xz_area(q) < 0 for q in backs)
+    with pytest.raises(ConvertError):
+        C.back_wall(walls, C.WallBack(rect, 6))
+    with pytest.raises(ConvertError):
+        C.back_wall(walls[:2] + walls[3:], C.WallBack(rect, 4))

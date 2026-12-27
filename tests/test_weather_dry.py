@@ -18,12 +18,12 @@ from vrtools.mame.runner import LUA_DIR, parse_dir_log, run_mame
 from tests.test_tgp_build import _build, _built, _seven
 
 REGIONS = ("program", "boot", "data", "polygons", "copro_data", "tgp_program", "sound_program", "sound_pcm1", "sound_pcm2")
-DRY_PINNED = {                          # sha256 of each region of `vrtools build --no-weather` with issue 7 (23 Dec 2026); v0.7.3: program, data, polygons, copro_data
-    "program": "c966269609da3cebb6c8a2f57a7480158d29499e216217f0fe1e2d22f98123fd",
+DRY_PINNED = {                          # sha256 of each region of `vrtools build --no-weather` with issue 7 (23 Dec 2026); v0.7.3: program, data, polygons, copro_data; Diablo's grid and wall back: program, data, copro_data
+    "program": "d216914733be566a06ffdc7f70345aef9aef95e0f957107473ba91d1a3a8d7f2",
     "boot": "fdac061cf231bcefd5e19214e26d78f46592654829b3457d9d6333fa50604b18",
-    "data": "f64d53c1c85863abc22a9c43fe5689ced41b518c1e09d4559c5f661d59a153f5",
+    "data": "4ac08316b31748813cf257d506f32205dc31c5670bd46784e9bc77fe0d8e8f63",
     "polygons": "62bf3b3a311d41b10aec2fa5aa1b21c3651d56f8c87be1134b5e78fb9435389d",
-    "copro_data": "2c36294f92118444e53f8719732fc40bd3ea9c05fb1c63e373772d035a44bc71",
+    "copro_data": "b4ce3f0736a503ac224c3b7150b6d2aee67e65a442ac3aef62ed181550f9b0d3",
     "tgp_program": "21ab871d2a5440114bac1e8b90dae32025baddc8c19d1bc77797190edf4f352a",
     "sound_program": "f2cdc556c5fd85d469b98ced648ece7347ca76b77fb17bb61c7c1437df4631aa",
     "sound_pcm1": "864418b8a9cb1ea2bb3877bf1160396b5cca2b90eaf972b41f5c05d6d071d522",
