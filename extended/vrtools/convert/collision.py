@@ -1901,6 +1901,54 @@ def wall_trim_of(sat) -> WallTrim | None:
     return PIT_LANE_WALL_TRIMS.get(hashlib.sha1(sat.trck.data).hexdigest()[:16]) if sat.trck is not None else None
 
 
+# After v0.7.3: the game slows a car on a wall strip but does not always hold it. A test drive of 23 Dec 2026 slid across the whole
+# strip inside Diablo Canyon's hairpin (road points 233-242), came out behind it, inside the drawn rock, where no quad lay, and
+# fell 45 units before it climbed out on the hairpin's other leg. At a named spot the space a hairpin's wall closes in is
+# covered with wall quads behind the strip (`back_wall`); the strip itself stays as it is, so no wall comes nearer the road.
+class WallBack(NamedTuple):
+    """A named spot: the world rectangle (x0, x1, z0, z1) holding the centres of a hairpin's inner wall quads and of no other
+    wall quad, and their number."""
+    rect: tuple[float, float, float, float]
+    quads: int
+
+
+WALL_BACKS: dict[str, WallBack] = {
+    "a0a0bed1d9fca843": WallBack((-16.0, 13.0, -263.0, -224.0), 9),   # Diablo Canyon, road points 233-242
+}
+
+
+def wall_back_of(sat) -> WallBack | None:
+    """The named spot of the Saturn course `sat` (`WALL_BACKS`, keyed as `PIT_LANE_WALL_TRIMS`), None for a course without."""
+    import hashlib
+    return WALL_BACKS.get(hashlib.sha1(sat.trck.data).hexdigest()[:16]) if sat.trck is not None else None
+
+
+def back_wall(walls: list[Quad16], spot: WallBack) -> list[Quad16]:
+    """The wall quads behind the hairpin's wall at `spot`. The strip's quads there share their back corners (3 of one is 0
+    of the next), a chain bent round the inside of the hairpin; it is closed like a ladder, each quad between two
+    neighbouring corners on one leg and the two opposite ones on the other, at the corners' own heights. An odd number of
+    strip quads (an even number of corners) closes exactly. ConvertError when the geometry has moved: another number of quads, a
+    broken chain, or a quad that is not convex."""
+    x0, x1, z0, z1 = spot.rect
+    strip = [w for w in walls if x0 <= w.centre[0] <= x1 and z0 <= w.centre[2] <= z1]
+    if len(strip) != spot.quads or len(strip) % 2 == 0:
+        raise ConvertError(f"the wall back at {spot.rect} finds {len(strip)} wall quads where it names {spot.quads} (an odd number)")
+    for a, b in zip(strip, strip[1:]):
+        if math.dist(a.corners[0], b.corners[3]) > TRIM_EPS:
+            raise ConvertError(f"the wall back at {spot.rect}: the wall is not one chain at {a.corners[0]} / {b.corners[3]}")
+    chain = [strip[0].corners[3]] + [w.corners[0] for w in strip]
+    out = []
+    for k in range(len(chain) // 2 - 1):
+        c = (chain[k], chain[k + 1], chain[-k - 2], chain[-k - 1])
+        q = Quad16(c, _mean(c), strip[k].attr)
+        if xz_area(q) > 0:                                       # the side the TGP's one-sided point test sees
+            c = c[::-1]; q = Quad16(c, _mean(c), strip[k].attr)
+        if not _convex(c) or abs(xz_area(q)) <= MIN_AREA_QUAD:
+            raise ConvertError(f"the wall back at {spot.rect} is not convex or has no area: {c}")
+        out.append(q)
+    return out
+
+
 def _xz_cross(a, b, p) -> float:
     return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
 
@@ -3627,6 +3675,11 @@ def saturn_collision(sat: SaturnCourse, height: HeightFn, y_offset: float = 0.0,
                 kept_walls, coverage["walls_trimmed"] = trim_walls_off_the_lane(kept_walls, pit_lane_polygons(sat), spot.rect,
                                                                                 quads=spot.quads)
                 coverage["walls"] = len(kept_walls)
+            back = wall_back_of(sat)                              # after v0.7.3: ground behind a hairpin's wall, at a named spot
+            if back is not None:                                  # (last of the walls: every other quad keeps its index)
+                backs = back_wall(kept_walls, back)
+                kept_walls = kept_walls + backs
+                coverage["wall_backs"] = len(backs); coverage["walls"] = len(kept_walls)
             quads = quads[:first] + kept_walls + quads[first + nw:]
     if cover and lap is not None:
         # Phase 22j (Pascal, p22play56: "even on the main we get pulled into the pit"): the game's PIT WORK check fires on

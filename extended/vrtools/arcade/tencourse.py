@@ -131,6 +131,42 @@ BANK_ONE_GRID = (0,                              # the player
                  1, 3, 5, 7, 9, 11, 13, 15,      # cars 5-12: +5 line
                  10, 12, 14)                     # cars 13-15: -5 line
 
+def interleaved_grid(stored: tuple[int, ...]) -> tuple[int, ...]:
+    """Start points 1..15 for cars 1..15 (the player, car 0, on point 0) such that no two cars on neighbouring points follow
+    the same stored line; `stored[k]` is car k's. Of the arrangements, the one whose order of cars from point 1 up comes first
+    (lowest car numbers at the back, as the game's grid). PatchError when there is none (one line for every car)."""
+    cars = list(range(1, len(stored)))
+
+    def go(seq: list[int], left: list[int]):
+        if not left:
+            return seq
+        for c in left:
+            if not seq or stored[c] != stored[seq[-1]]:
+                found = go(seq + [c], [x for x in left if x != c])
+                if found:
+                    return found
+        return None
+    seq = go([], cars)
+    if seq is None:
+        raise PatchError(f"no grid keeps the cars of one stored line apart: {stored}")
+    grid = [0] * len(stored)
+    for point, car in enumerate(seq, 1):
+        grid[car] = point
+    return tuple(grid)
+
+
+GAME_CAR_LINES = (0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 7)     # the game's car table: car k's road line (boot 0xfcd395)
+
+# After v0.7.3: the reverse grid of the courses whose cars follow all eight lines, two or three to a line (Alpine, Diablo Canyon). In
+# the game's order they stood nose to tail, and up to seven stood turned, 63.9 degrees at most (BANK_ONE_GRID's fault above; the
+# corner a car turns to is that of the ground under its point). With no two cars of one line on neighbouring points all fifteen stand at 0.0 on both (measured; so do
+# BANK_ONE_GRID's order and a grid twice as long, SPACED_GRID); this order stays nearest the game's own. The jolts of
+# the first 1 600 frames are as before (Diablo Canyon 23 against 22, Alpine 22 against 24).
+# The game also turns a car whose neighbour ahead is 2 units to its side (not 3): on METROPOLIS_PAIRS' lines, 2 units
+# apart in places, the same rule on its own lines left five cars turned up to 29.4 degrees, and Metropolis takes BANK_ONE_GRID, which puts the
+# left and the right lines' cars alternately: 0.0 (35.5 before; 1 jolt, as before).
+EIGHT_LINE_GRID = interleaved_grid(GAME_CAR_LINES)
+
 # Phase 26 stage 2, after the owner's drive (Metropolis reverse: "quite a few oponent crashes by themselves"; report §7): the cars
 # of the two outermost lines, -8 (pair 1, cars 1-2) and +8 (pair 4, cars 7-8), cut the inside of bends onto the grass; on the ±5
 # lines (pairs 7 and 5) instead the jolts fell 26 -> 8 in the measured race, 15 of 15 racing. Six lines stored, not eight; the grid
@@ -198,19 +234,20 @@ METROPOLIS_FAR = (FarCopy(215, (183,), 15.0, within=METROPOLIS_FRONT, faces=30),
 
 
 COURSES: list[CoursePlan] = [
-    CoursePlan("ALPINE00/TRCKALPN", "ALPINE", 3, 3, 2, 0, reverse=True, props=((BIG_FOREST_TREE, ALPINE_TREES),),
+    CoursePlan("ALPINE00/TRCKALPN", "ALPINE", 3, 3, 2, 0, reverse=True, reverse_grid=EIGHT_LINE_GRID, props=((BIG_FOREST_TREE, ALPINE_TREES),),
                tunnels=((136, 174),)),                                           # Phase 37: the mountain tunnel   # Phase 29 prototype
                                                                                  # (issue 4 item 7: 108-146 on the old lap; the roof's quads)
     CoursePlan("AMAZON00/TRCKAMAZ", "AMAZON FALLS", 1, 4, 0, 1, lane_points=((152, 191), (20, 37)), flag_start=0,   # first corner's curbs
                reverse=True, reverse_pairs=BANK_ONE_PAIRS, reverse_grid=BANK_ONE_GRID),                                        # (p22play29: 29-68 from the old start, 207 points
                                                                                                    # before the flag); v0.1.1 (Pascal, rec120): the pit
                                                                                                    # exit, the rock 7-10 out on the right at 26-35
-    CoursePlan("DIABLO00/TRCKDIAB", "DIABLO CANYON", 2, 5, 1, 2, reverse=True),
+    CoursePlan("DIABLO00/TRCKDIAB", "DIABLO CANYON", 2, 5, 1, 2, reverse=True, reverse_grid=EIGHT_LINE_GRID),
     CoursePlan("METROPOL/TRCKMETR", "METROPOLIS", 2, 6, 1, 1, flag_start=0,   # Phase 22n: the building at the hairpin's inside
                lane_points=((318, 356),), time_factor=1.15, reverse=True,    # Phase 22p: the clock (the autopilot's 150-s race ended with 71                      # (points 318-356 R since the flag start; 22k's 124-140): the lines
                                                                 # shift 11 left onto the Saturn's road there and the wall may follow
                                                                 # them in to the drawn face (22k's named points trimmed the road under
                                                                 # the lines and broke the decks' separation: backstep 116)
+               reverse_grid=BANK_ONE_GRID,                      # after v0.7.3: no car turned on the grid (EIGHT_LINE_GRID's note)
                reverse_pairs=METROPOLIS_PAIRS,                  # Phase 26 stage 2, after the owner's drive: the ±8 lines' cars on ±5
                far_copies=METROPOLIS_FAR,                       # Phase 31 (prototype, kept on Pascal's word)
                tunnels=((50, 62), (251, 311))),                 # Phase 37: the roofed road beside the pit lane (the lane's quads
@@ -578,31 +615,6 @@ ORIGINAL_REVERSE_PAIRS = {0: BIG_FOREST_REVERSE_PAIRS, 1: (0, 0, 0, 0, 0, 0, 0, 
 #   of them off the tarmac at the start; within the game's fifteen points the lines are interleaved instead (`interleaved_grid`
 #   on the stored lines of BIG_FOREST_REVERSE_PAIRS: no two cars of one stored line on neighbouring points; BANK_ONE_GRID's
 #   way): no car turned (at most 1.6 degrees). The order at the front becomes cars 12, 15, 11, 14, 10, 13.
-def interleaved_grid(stored: tuple[int, ...]) -> tuple[int, ...]:
-    """Start points 1..15 for cars 1..15 (the player, car 0, on point 0) such that no two cars on neighbouring points follow
-    the same stored line; `stored[k]` is car k's. Of the arrangements, the one whose order of cars from point 1 up comes first
-    (lowest car numbers at the back, as the game's grid). PatchError when there is none (one line for every car)."""
-    cars = list(range(1, len(stored)))
-
-    def go(seq: list[int], left: list[int]):
-        if not left:
-            return seq
-        for c in left:
-            if not seq or stored[c] != stored[seq[-1]]:
-                found = go(seq + [c], [x for x in left if x != c])
-                if found:
-                    return found
-        return None
-    seq = go([], cars)
-    if seq is None:
-        raise PatchError(f"no grid keeps the cars of one stored line apart: {stored}")
-    grid = [0] * len(stored)
-    for point, car in enumerate(seq, 1):
-        grid[car] = point
-    return tuple(grid)
-
-
-GAME_CAR_LINES = (0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 7)     # the game's car table: car k's road line (boot 0xfcd395)
 SPACED_GRID = tuple(2 * k for k in range(16))
 ORIGINAL_REVERSE_GRID = {0: interleaved_grid(tuple(BIG_FOREST_REVERSE_PAIRS[l] for l in GAME_CAR_LINES)), 1: SPACED_GRID, 2: SPACED_GRID}
 SPAWN_ROOM = (0x2FCE00, 0x300000)   # Phase 33: the erased run that ends the program ROM (12 800 bytes), for the originals' reverse

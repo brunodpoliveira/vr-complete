@@ -1077,6 +1077,27 @@ Tests of the merge:
 
 `test_the_grids` has four values of its own here, for two older changes of this project. On Alpine and Pacific Coast, the far START gate has the C.P. banner (report 15). On Surfers Oval and Surfers Road, the colour search uses only the palette entries that the game loads (issue 8). A build without these two changes gives all ten values of v0.7.3.
 
+### 2026-12-27: Extended v0.7.4 (99d8f61)
+
+The project owner: "Merge v0.7.4 first", then "commit, merge, push when the tests pass".
+
+- Extended d2c5575..99d8f61, one commit. The merge has no conflicts, and the differences of this project from upstream are the same as before.
+- The reverse starting grids of Alpine, Diablo Canyon and Metropolis have a new order of cars (`EIGHT_LINE_GRID`, `BANK_ONE_GRID`). The game turned a car when the car on the next road point stood 2 units or less to its side. Up to 64 degrees was measured by upstream.
+- Diablo Canyon has ground behind the wall of its hairpin, road points 233 to 242 (`WALL_BACKS`, four quads). All other quads are the same.
+- The start in pairs of this project (`two_row_grid`) changes only the normal direction. Cars 17 to 40 repeat the order of cars 2 to 16 in blocks ahead, so they use the new reverse order too.
+- Set versions: Saturn 11, unified 46. The PS2, custom and Arcade and 32X sets do not change.
+
+Tests of the merge:
+
+| Test | Result |
+| --- | --- |
+| The Saturn set, in the test program | The pack test passes. 22 of 22 races are equal in the lockstep test, and 22 of 22 pass in the drive test |
+| The opponents on the reverse grids of Alpine, Diablo Canyon and Metropolis, in MAME (`test_no_opponent_stands_turned_on_the_reverse_grid`) | All 15 stand at 0.0 degrees on each course |
+| The builder tests of the changed parts: grids, race table, walls and ground of Diablo Canyon, winding, racing lines, lightning grids, and the 16 tests of `test_reverse_build.py` that need no MAME | 35 of 35 pass |
+| The other MAME tests, the unified set and the full builder tests | Not run for this merge |
+
+`test_reverse_build.py` had three old values for Metropolis (527 road quads and pit entry 86). This project has 530 and 89 since issue 4, unit part B. The late fill closes three holes under walls on the road. The other 527 quads are equal to those of upstream, and quad 89 is the same quad as 86 there. The test did not run in the merge of v0.7.3.
+
 ## Rules for this repository
 
 - No game data in the repository. The builder and the program read the player's own files.
