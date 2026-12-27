@@ -978,7 +978,7 @@ inline constexpr const char *UNIFIED = "unified";
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
-inline constexpr int UNIFIED_VERSION = 45;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
+inline constexpr int UNIFIED_VERSION = 46;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
                                             // 8: the lanes of the 32X courses join the ground as verges, report D6. 9: the sign
                                             // of Bay Bridge's pit, report 26. 10: the line and the brackets of that pit. 11: the
                                             // faces of the cars draw from one side and sort at their nearest corner, report 4.
@@ -1028,7 +1028,9 @@ inline constexpr int UNIFIED_VERSION = 45;  // (6: the start jingle by the level
                                             // 43: the background pictures of the 32X courses in the shape of the
                                             // 32X screen (GitHub issue 9). 44: no road over the arrow
                                             // signs of Highland (GitHub issue 11). 45: the Pacific Coast lap
-                                            // and the road patches of the Saturn courses (Extended v0.7.3)
+                                            // and the road patches of the Saturn courses (Extended v0.7.3).
+                                            // 46: the reverse starting grids of three Saturn courses, and the
+                                            // ground behind a wall of Diablo Canyon (Extended v0.7.4)
 // The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack).
 // 3: Bay Bridge's pit stop, and the pit lane of a track (report 12). 4: the sign of Bay Bridge's pit (report 26). 5: the
 // line and the brackets of that pit. 6: the fork of a track, and the lap credits of its road (report 24). 7: the faces of
@@ -1089,7 +1091,8 @@ inline constexpr int ARCADE32X_VERSION = 24;
 // opening (1fd9233). 7: the birds, the waterfalls and the banners move (docs/STUDY-PROPS.md, sections 8 and 11).
 // 8: no face on a colour that the game does not load or changes in a race (GitHub issue 8: 16 colours of the Saturn courses).
 // 9: the background tiles in the byte order of the tile chip (GitHub issue 9). 10: the lap of Pacific Coast ends on the road,
-// not in the pit lane, and the game sees the patches over the holes of the roads (Extended v0.7.3).
+// not in the pit lane, and the game sees the patches over the holes of the roads (Extended v0.7.3). 11: no car stands turned on
+// the reverse starting grids of Alpine, Diablo Canyon and Metropolis, and ground behind a wall of Diablo Canyon (Extended v0.7.4).
 inline constexpr const char *SATURN = "saturn";
 // The PS2 pack's version file: 1, the first (GitHub issue 8: no face on a colour that the game does not load or changes in a
 // race, up to 54 black faces on one course). A PS2 pack with no version file is from 0.8.1 or older: the program builds it
@@ -1097,7 +1100,7 @@ inline constexpr const char *SATURN = "saturn";
 // 2: the background tiles in the byte order of the tile chip (GitHub issue 9). 3: wider wall strips.
 inline constexpr const char *PS2 = "ps2";
 inline constexpr int PS2_VERSION = 3;
-inline constexpr int SATURN_VERSION = 10;
+inline constexpr int SATURN_VERSION = 11;
 inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", ARCADE32X, CUSTOM };
 
 std::vector<std::string> built(const std::string &data)
