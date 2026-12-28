@@ -407,12 +407,14 @@ def waving_props(rs: RomSet, course, conv) -> tuple[list, list, list]:
 
 def widen_start(ents, slot: int, half: float) -> tuple[list, tuple[int, float]]:
     """GitHub issue 12: the spawn entities with the wide start gantry `slot` in the place of the arcade's, on a road `half` units wide
-    from its middle. The posts stand START_POST_OUT outside the road. Returns the entities and (slot, the posts' distance from the
+    from its middle. The posts stand START_POST_OUT outside the road. A C.P. gantry with the list `gantry.SOLID_OBJECTS` gets the list
+    with one-sided posts (`gantry.install_solid_checkpoint`). Returns the entities and (slot, the posts' distance from the
     middle), for `gantry.install_wide_start_gantry`."""
-    from vrtools.arcade.gantry import ARCADE_POST, wide_start_addresses
+    from vrtools.arcade.gantry import ARCADE_POST, SOLID_LIST, SOLID_OBJECTS, wide_start_addresses
     from vrtools.arcade.spawn import START_GANTRY
     objects, handler = wide_start_addresses(slot)
-    ents = [replace(e, handler=handler, objlist=objects) if e.handler == START_GANTRY else e for e in ents]
+    ents = [replace(e, handler=handler, objlist=objects) if e.handler == START_GANTRY else
+            replace(e, objlist=SOLID_LIST) if e.objlist == SOLID_OBJECTS else e for e in ents]
     return ents, (slot, max(ARCADE_POST, half + START_POST_OUT))
 
 

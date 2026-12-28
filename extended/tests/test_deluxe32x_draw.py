@@ -251,12 +251,14 @@ def test_the_race_starts_on_the_yellow_lines_and_the_start_gate_stands_over_them
     assert np.abs((grid - start) @ way) < 2.0, (grid - start) @ way         # our start: the place of the 32X player along the road
     assert back - 2.0 < (start - gate) @ way < front + 2.0                  # ... on the yellow lines (a car is 4.5 units long)
     assert half == pytest.approx(19.0 if name == "SAND PARK" else 17.5, abs=1.0)
-    from vrtools.arcade.gantry import ARCADE_POST, wide_start_addresses
+    from vrtools.arcade.gantry import ARCADE_POST, SOLID_LIST, SOLID_OBJECTS, wide_start_addresses
     from vrtools.arcade.ps2entry import widen_start
-    from vrtools.arcade.spawn import MINIMAP, START_GANTRY, Entity
+    from vrtools.arcade.spawn import CHECKPOINT_HANDLERS, MINIMAP, START_GANTRY, Entity
     ents = [Entity(0.0, 0.0, 0.0, 0, 0, h, 0xFDC033) for h in (MINIMAP, START_GANTRY)]
+    ents += [Entity(0.0, 0.0, 0.0, 0, 0, h, o) for o, h in CHECKPOINT_HANDLERS.items()]
     new, (slot, post) = widen_start(ents, 1, half)
     assert new[0] == ents[0] and (new[1].objlist, new[1].handler) == wide_start_addresses(1) and slot == 1
+    assert [(e.objlist, e.handler) for e in new[2:]] == [(SOLID_LIST if o == SOLID_OBJECTS else o, h) for o, h in CHECKPOINT_HANDLERS.items()]
     def ground(p):                                                # the tarmac quads under a point
         out = []
         for q, kind in zip(conv.collision.quads, conv.collision.surface):
