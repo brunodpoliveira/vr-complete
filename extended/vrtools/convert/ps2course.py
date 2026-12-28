@@ -296,6 +296,16 @@ class Section:
         return (self.centre[0] + off * r[0], y, self.centre[1] + off * r[1])
 
 
+def line_through(offs, heights, at) -> tuple[float, ...]:
+    """vr-complete (GitHub issue 12): the heights at the places `at` of the best line through `heights` at the offsets `offs`.
+    `np.polyfit` gave other last digits on Windows than on Linux. The height of a flat road can be in the middle between two
+    32-bit numbers, and then the two builders wrote different sets. Here a flat road keeps its height, digit for digit."""
+    x, y = [float(v) - float(offs[0]) for v in offs], [float(v) - float(heights[0]) for v in heights]
+    mx, my = math.fsum(x) / len(x), math.fsum(y) / len(y)
+    slope = math.fsum((a - mx) * b for a, b in zip(x, y)) / math.fsum((a - mx) * (a - mx) for a in x)
+    return tuple(float(heights[0]) + (my + slope * (float(v) - float(offs[0]) - mx)) for v in at)
+
+
 def scan(ground: Ground, walls: Walls | None, p, d, h_ref) -> Section | None:
     """The tarmac band across the point `p` (direction `d`) at the reference height: its edges and heights, the drawn ground
     beyond, the walls."""
@@ -350,8 +360,7 @@ def scan(ground: Ground, walls: Walls | None, p, d, h_ref) -> Section | None:
     hl = float(np.median([y for y in hs[lo:lo + third] if y is not None] or [h]))      # neighbouring level at the very edge
     hr = float(np.median([y for y in hs[hi + 1 - third:hi + 1] if y is not None] or [h]))   # would tilt the whole band)
     if ground.follows and hi - lo >= 4:                # the best line through the heights of the band: the medians made a banked
-        slope, base = np.polyfit(offs[lo:hi + 1], np.array(hs[lo:hi + 1], float), 1)       # road up to 2.5 units too flat
-        hl, hr = float(base + slope * left), float(base + slope * right)
+        hl, hr = line_through(offs[lo:hi + 1], hs[lo:hi + 1], (left, right))               # road up to 2.5 units too flat
     return Section(cen, (float(d[0]), float(d[1])), float(h), float(left - c), float(right - c), hl, hr,
                    float(max(offs[gl] - c, left - c - MAX_GROUND)), float(min(offs[gr] - c, right - c + MAX_GROUND)), wl, wr,
                    float(offs[kl] - SCAN_STEP / 2 - c) if kl < lo else float(left - c),
