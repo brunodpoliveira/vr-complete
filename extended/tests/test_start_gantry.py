@@ -326,6 +326,73 @@ def test_install_pictures_leaves_out_the_picture_exclusions(romset_zip, monkeypa
 
 # --- vr-complete (GitHub issue 12): the wide start gantry of a 32X course ------------------------------------------------
 
+def high_only(frames):
+    """The frames as high as the wide gate, with the letters where the arcade has them."""
+    from dataclasses import replace
+    return [[replace(q, p=tuple((x, y * g.WIDE_TALL, z) for x, y, z in q.p)) for q in f] for f in frames]
+
+
+def hidden_letters(frames, parts) -> int:
+    """How many letter quads a strip of the banner covers, for cameras 22 units high on the two sides of a START gate. A face sorts
+    at its nearest corner, and of two equal faces the later one draws on top. `parts`: of the arcade's frames."""
+    import numpy as np
+    n, count = len(frames[0]), 0
+    for f in frames[::8]:
+        for back in (False, True):
+            letters = range(n - 23, n) if back else parts.letters
+            for x in (-6.0, 0.0, 6.0):
+                for far in (14.0, 20.0, 30.0, 45.0):
+                    side = -parts.front if back else parts.front
+                    eye = np.array((x, 22.0, side * far))
+                    ahead = np.array((0.6 * x, 4.0, -side * 40.0)) - eye
+                    ahead /= np.linalg.norm(ahead)
+                    right = np.cross((0, 1, 0), ahead)
+                    right /= np.linalg.norm(right)
+                    axes = np.stack((right, np.cross(ahead, right), ahead), 1)
+
+                    def seen(i):
+                        c = (np.array(f[i].p) - eye) @ axes
+                        return c[:, 2].min(), c[:, :2] / c[:, 2:]
+                    strips = [(i, *seen(i)) for i in parts.banner]
+                    for i in letters:
+                        near, at = seen(i)
+                        for k, z, s in strips:
+                            e, w = np.roll(s, -1, 0) - s, at.mean(0) - s
+                            c = e[:, 0] * w[:, 1] - e[:, 1] * w[:, 0]
+                            if (z, -k) < (near, -i) and ((c > 0).all() or (c < 0).all()):
+                                count += 1
+                                break
+    return count
+
+
+def test_the_checkpoint_gantry_of_the_32x_courses_has_one_sided_posts(romset_zip):
+    """A hidden dark side of a C.P. post drew over its front (picture 08). The copy for the 32X courses differs from the arcade's
+    frames only in the two-sided bit of the 36 post faces, and each face draws from outside its post. The arcade's stay."""
+    import numpy as np
+    from vrtools.arcade.romset import RomSet
+    base = RomSet.from_zip(romset_zip).with_room(polygons=0x2000000, program=True)
+    out = RomSet(base.program, base.boot, base.data, base.polygons, base.copro_data, base.tgp_program)
+    placed = g.install_solid_checkpoint(out)
+    for a, b in ((base.program, out.program), (base.polygons, out.polygons)):
+        a, b = np.frombuffer(a, np.uint8), np.frombuffer(b, np.uint8)
+        assert (a[np.flatnonzero(a != b)] == 0xFF).all()           # only erased places are written
+    old, new = g.frame_records(base, g.SOLID_OBJECTS), g.frame_records(out, g.SOLID_LIST)
+    assert [r[0] for r in new] == list(placed) and [r[1:] for r in new] == [r[1:] for r in old] and len(new) == g.FRAMES
+    for r, s in zip(old, new):
+        posts = sides = 0
+        for p, q in zip(g.frame_quads(base, r), g.frame_quads(out, s), strict=True):
+            assert p.p == q.p and p.normal == q.normal and p.tex_adr == q.tex_adr
+            c = np.array(q.p)
+            post = np.abs(c[:, 0]).min() >= g.WIDE_TO
+            assert p.flags & 0x4000 and q.flags == (p.flags & ~0x4000 if post else p.flags)
+            posts += post
+            n = np.cross(c[1] - c[0], c[2] - c[1])
+            if post and abs(n[1]) < 0.5 * np.linalg.norm(n):
+                assert (n * (c.mean(0) - (math.copysign(g.ARCADE_POST, c[0, 0]), 0, 0)))[[0, 2]].sum() > 0
+                sides += 1
+        assert posts == 36 and sides == 32
+
+
 def test_the_wide_start_gantry_moves_the_posts_and_is_higher(romset_zip):
     """The posts of the START gate stood on the road of a 32X course, 16.5 units from the middle. A wide copy has its drawn posts and
     its solid posts at the same distance, outside the road, and the same letters and colours. It is as high as the 32X gate: posts of
@@ -345,6 +412,8 @@ def test_the_wide_start_gantry_moves_the_posts_and_is_higher(romset_zip):
     a, b = np.frombuffer(base.polygons, np.uint8), np.frombuffer(out.polygons, np.uint8)
     assert (a[np.flatnonzero(a != b)] == 0xFF).all()
     old = [g.frame_quads(out, r) for r in g.frame_records(out, start.address)]
+    parts = g.gantry_parts([f[:-23] for f in old])
+    assert len(parts.letters) == 23 and hidden_letters(high_only(old), parts) > 0        # the fault: higher, with the arcade's letters
     for slot, post in enumerate(posts):
         objects, handler = g.wide_start_addresses(slot)
         code = out.read_v60(handler, 14)
@@ -353,12 +422,15 @@ def test_the_wide_start_gantry_moves_the_posts_and_is_higher(romset_zip):
         assert struct.unpack("<f", arcade[3:7])[0] == g.ARCADE_POST and struct.unpack("<f", code[3:7])[0] == pytest.approx(post)
         new = [g.frame_quads(out, r) for r in g.frame_records(out, objects)]
         assert len(new) == g.FRAMES and all(len(f) == len(h) == 117 + 23 for f, h in zip(old, new))      # (with the copied letters)
-        sides = 0
+        sides = moved = 0
         for f, h in zip(old, new):
             for p, q in zip(f, h):
                 x0, x1 = np.array(p.p)[:, 0], np.array(q.p)[:, 0]
                 assert np.allclose(np.array(p.p)[:, 1] * g.WIDE_TALL, np.array(q.p)[:, 1], atol=1e-4)
-                assert np.allclose(np.array(p.p)[:, 2], np.array(q.p)[:, 2]) and p.tex_adr == q.tex_adr
+                dz = np.array(q.p)[:, 2] - np.array(p.p)[:, 2]
+                moved += abs(dz[0]) > 0.5
+                assert np.allclose(dz, dz[0], atol=1e-4) and p.tex_adr == q.tex_adr
+                assert min(abs(dz[0]), abs(abs(dz[0]) - g.WIDE_LETTERS)) < 1e-4
                 post_face = np.abs(x0).min() >= g.WIDE_TO
                 assert q.flags == (p.flags & ~0x4000 if post_face else p.flags)
                 if post_face:                                       # one-sided, and it draws from outside the box of its post
@@ -374,6 +446,8 @@ def test_the_wide_start_gantry_moves_the_posts_and_is_higher(romset_zip):
                     assert np.allclose(np.abs(x1) - np.abs(x0), post - g.ARCADE_POST, atol=1e-4)      # a post
                 else:
                     assert (np.abs(x1) >= np.abs(x0) - 1e-6).all() and np.abs(x1).max() < post + 0.3  # a strip between them
+        assert moved == g.FRAMES * 2 * 23                          # the letters and their copies, and nothing else
+        assert hidden_letters(new, parts) == 0
         assert sides == g.FRAMES * 2 * 16                          # each post: four pieces of four side faces
         high = np.array([p for q in new[0] for p in q.p if abs(p[0]) > post - 0.3])
         assert high[:, 1].max() == pytest.approx(19.4, abs=0.05) and high[:, 1].min() == pytest.approx(0.0, abs=0.01)
@@ -392,10 +466,11 @@ def test_the_wide_start_gantries_have_their_own_room():
     from vrtools.arcade.propframes import PROP_FRAMES, PROP_FRAMES_BYTES
     from vrtools.arcade.tencourse import ANNEX_MORE
     assert PROP_FRAMES + PROP_FRAMES_BYTES <= g.WIDE_BLOCK[0] and g.WIDE_BLOCK[1] <= ANNEX_MORE[0]
-    at = [g.wide_start_addresses(k) for k in range(3)]
+    at = [g.wide_start_addresses(k) for k in range(g.WIDE_SLOTS)]
+    assert at[-1][0] + g.WIDE_SLOT == g.SOLID_LIST and g.SOLID_LIST % 16 == 0 and g.SOLID_LIST + g.LIST_BYTES <= g.WIDE_BLOCK[1]
     assert all(a % 16 == 0 and h == a + g.LIST_BYTES for a, h in at)
     assert all(a[0] + g.WIDE_SLOT <= b[0] for a, b in zip(at, at[1:]))
     with pytest.raises(g.GantryError):
-        g.wide_start_addresses(3)
+        g.wide_start_addresses(g.WIDE_SLOTS)
     with pytest.raises(g.GantryError):
         g.install_wide_start_gantry(None, None, 0, 10.0)

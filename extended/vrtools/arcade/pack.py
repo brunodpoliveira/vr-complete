@@ -378,9 +378,12 @@ def build_pack(rs, pack: Pack, ps2_disc=None, saturn_cue=None):
         installed = (install_start_gantry if pack.gantry == "frames" else install_start_lettering)(out, gantry_list)
         for c in converted:
             c.report["start_gantry_objects"] = installed if c.report.get("start_gantry_list") else None
-        from vrtools.arcade.gantry import install_wide_start_gantry
-        for slot, post in sorted({c.report["wide_start"] for c in converted if c.report.get("wide_start")}):
+        from vrtools.arcade.gantry import install_solid_checkpoint, install_wide_start_gantry
+        wide = sorted({c.report["wide_start"] for c in converted if c.report.get("wide_start")})
+        for slot, post in wide:
             install_wide_start_gantry(out, installed, slot, post)
+        if wide:
+            install_solid_checkpoint(out)
     return out, converted
 
 

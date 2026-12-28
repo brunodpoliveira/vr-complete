@@ -340,7 +340,7 @@ The frames go to the table of section 8, with 2 video frames for each step. The 
 from 8 KB to 20 KB (program ROM 0x32B000 to 0x330000). **The program and the pack must agree on this size.** A program
 from before this change reads a table over 8 KB as empty, and then it draws no moving props.
 
-Since 2026-12-27 the block has 18 KB (0x32B000 to 0x32F800). The last 2 KB hold the wide START gates of the 32X courses
+Since 2026-12-27 the block has 18 KB (0x32B000 to 0x32F800). The last 2 KB hold the START and C.P. gates of the 32X courses
 (`gantry.WIDE_BLOCK`, GitHub issue 12). The largest table is 9.4 KB (the unified pack), so older packs and programs still agree.
 
 The first test pack had a fault: the C.P. banners of Mountain and Island were flat. That version measured the height of

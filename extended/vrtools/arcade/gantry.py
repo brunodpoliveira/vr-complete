@@ -344,21 +344,27 @@ def install_start_lettering(rs: RomSet, address: int) -> Lettered:
 # copy is WIDE_TALL times the arcade's.
 # The faces of the posts are one-sided in the copy. A face sorts at its nearest corner, and the top of a post piece slants a little. So
 # the front face can have the same depth as the hidden side face beside it, and then the hidden one, which is dark, drew over the
-# front. A post is a closed box, so no hidden face has to draw. The two SOLID posts come from the handler. It puts their distance from the
+# front. A post is a closed box, so no hidden face has to draw. The letters stand WIDE_LETTERS units farther from the banner. The higher
+# banner leans more, and from a high camera a strip of it had a corner nearer than a letter in front of it, so it drew over the letter
+# (up to 26 % of the letters). The two SOLID posts come from the handler. It puts their distance from the
 # middle in R0 and goes on at WIDE_COMMON, as the arcade's five gantry handlers do (0xffb07f to 0xffb0ab). So a course gets a handler
 # of its own too.
 ARCADE_POST = 16.5                # the distance of the start gantry's posts from its middle (the number in the handler 0xffb07f)
 WIDE_COMMON = 0xFFB0B3            # boot ROM: where the gantry handlers go on, with that distance in R0
 WIDE_TALL = 19.4 / 12.5           # each height of the wide gate, the arcade's = 1
+WIDE_LETTERS = 1.5                # the letters of the wide gate stand this much farther from the banner, on its two sides
 WIDE_FROM, WIDE_TO = 11.6, 16.25  # model units: the banner ends inside the first, and the posts begin at the second
 WIDE_BLOCK = (0x32F800, 0x330000) # program ROM, second megabyte: the end of the room of `propframes.PROP_FRAMES`
 WIDE_SLOT = LIST_BYTES + 16       # for each course: its list (32 pointers, 32 records), then its handler
+WIDE_SLOTS = 2                    # the two 32X courses. After them, in the same block:
+SOLID_LIST = WIDE_BLOCK[0] + WIDE_SLOTS * WIDE_SLOT     # the list of the C.P. gantry with one-sided posts (install_solid_checkpoint)
+SOLID_OBJECTS = 0xFDC0B3          # the arcade's list that it stands in for: every C.P. gate of Highland and Sand Park has it
 
 
 def wide_start_addresses(slot: int) -> tuple[int, int]:
     """(object list, handler) of the wide start gantry `slot` (0, 1, ...) in the program ROM."""
     at = WIDE_BLOCK[0] + slot * WIDE_SLOT
-    if slot < 0 or at + WIDE_SLOT > WIDE_BLOCK[1]:
+    if not 0 <= slot < WIDE_SLOTS:
         raise GantryError(f"no room for the wide start gantry {slot}")
     return at, at + LIST_BYTES
 
@@ -370,16 +376,30 @@ def wide_x(x: float, post: float) -> float:
     return math.copysign(a, x)
 
 
-def post_records(rs: RomSet, start: Installed) -> list[int]:
-    """The records of a frame of `start` that draw a face of a post. (Its frames have the same records.)"""
-    out, old0, old1 = [], *(struct.unpack_from("<3f", rs.polygons, 4 * start.objects[0] + 12 * k) for k in range(2))
-    for r in range(start.size):
-        flags, *_, x0, y0, z0, x1, y1, z1 = struct.unpack_from("<I9f", rs.polygons, 4 * (start.objects[0] + 6 + 10 * r))
+def post_records(rs: RomSet, poly: int, size: int) -> list[int]:
+    """The records of a gantry's frame (`size` records at polygon word `poly`) that draw a face of a post. The posts stand ARCADE_POST
+    units from the middle."""
+    out, old0, old1 = [], *(struct.unpack_from("<3f", rs.polygons, 4 * poly + 12 * k) for k in range(2))
+    for r in range(size):
+        flags, *_, x0, y0, z0, x1, y1, z1 = struct.unpack_from("<I9f", rs.polygons, 4 * (poly + 6 + 10 * r))
         p0, link = (x0, y0, z0), (flags >> 8) & 3
         p1 = p0 if flags & 3 == 2 else (x1, y1, z1)
         if link and min(abs(p[0]) for p in (old0, old1, p0, p1)) >= WIDE_TO:
             out.append(r)
         old0, old1 = (p0, p1) if link in (0, 2) else (old0, p0) if link == 1 else (p1, old1)
+    return out
+
+
+def letter_shifts(rs: RomSet, start: Installed) -> list[dict[tuple, float]]:
+    """For each frame of `start`: how far each corner of a letter goes along z, away from the banner: {corner: WIDE_LETTERS or its
+    negative}. The last `start.letters` quads of a frame are the copies behind the banner (`install_start_gantry`)."""
+    frames = [quads(decode_object(rs.polygons, at, start.size), start.tex) for at in start.objects]
+    parts = gantry_parts([f[:-start.letters] for f in frames])
+    out = []
+    for f in frames:
+        shift = {p: parts.front * WIDE_LETTERS for i in parts.letters for p in f[i].p}
+        shift.update({p: -parts.front * WIDE_LETTERS for q in f[-start.letters:] for p in q.p})
+        out.append(shift)
     return out
 
 
@@ -397,11 +417,13 @@ def install_wide_start_gantry(rs: RomSet, start: Installed, slot: int, post: flo
     address, handler = wide_start_addresses(slot)
     alloc, placed = Allocator(poly_free_runs(rs)), []
     count = 6 + 10 * (start.size + 1)                              # words of a frame: two points, the records, the end marker
-    posts = post_records(rs, start)
+    posts, shifts = post_records(rs, start.objects[0], start.size), letter_shifts(rs, start)
     points = [0, 3] + [6 + 10 * r + k for r in range(start.size) for k in (4, 7)]        # the x of each point
-    for at in start.objects:
+    for at, shift in zip(start.objects, shifts):
         words = list(struct.unpack_from(f"<{count}I", rs.polygons, 4 * at))
         for w in points:
+            corner = struct.unpack("<3f", struct.pack("<3I", *words[w:w + 3]))
+            words[w + 2] = struct.unpack("<I", struct.pack("<f", corner[2] + shift.get(corner, 0.0)))[0]
             x = struct.unpack("<f", struct.pack("<I", words[w]))[0]
             words[w] = struct.unpack("<I", struct.pack("<f", wide_x(x, post)))[0]
             y = struct.unpack("<f", struct.pack("<I", words[w + 1]))[0]
@@ -421,4 +443,23 @@ def install_wide_start_gantry(rs: RomSet, start: Installed, slot: int, post: flo
     lst += b"".join(struct.pack("<4I", w, start.tex, start.size, 0) for w in placed)
     write_program_blob(rs, address, lst)
     write_program_blob(rs, handler, wide_handler(post))
+    return tuple(placed)
+
+
+def install_solid_checkpoint(rs: RomSet) -> tuple[int, ...]:
+    """GitHub issue 12: the C.P. gantry SOLID_OBJECTS for the 32X courses, with one-sided posts, as the wide START gate has them. The
+    arcade's posts are two-sided, and a hidden dark side drew over the front of its post. Each frame is a copy of the arcade's in free
+    polygon ROM, and it reads the arcade's colours. The list goes to SOLID_LIST. The arcade's frames, which its own courses draw,
+    do not change. `rs` is written in place. Returns the polygon-ROM word addresses of the frames."""
+    recs, alloc, placed = frame_records(rs, SOLID_OBJECTS), Allocator(poly_free_runs(rs)), []
+    for poly, _, size in recs:
+        body = bytearray(frame_object(rs, (poly, 0, size), [])[0])
+        for r in post_records(rs, poly, size):
+            flags, = struct.unpack_from("<I", body, 4 * (6 + 10 * r))
+            struct.pack_into("<I", body, 4 * (6 + 10 * r), flags & ~0x4000)
+        placed.append(write_polygons(rs, bytes(body), alloc.alloc(len(body), align=4, unit="bytes")))
+    first = SOLID_LIST + 4 * FRAMES
+    lst = struct.pack(f"<{FRAMES}I", *(first + RECORD_BYTES * k for k in range(FRAMES)))
+    lst += b"".join(struct.pack("<4I", w, tex, size, 0) for w, (_, tex, size) in zip(placed, recs))
+    write_program_blob(rs, SOLID_LIST, lst)
     return tuple(placed)
