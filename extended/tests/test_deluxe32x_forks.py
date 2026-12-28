@@ -379,3 +379,17 @@ def test_the_building_of_sand_park_is_solid(roms):
     assert inside.sum() * 0.04 > 1500 and (inside & ~wall).sum() * 0.04 < 1.0 and (inside & floor).sum() * 0.04 < 3.0
     assert (~inside & ~floor & ~wall).sum() * 0.04 < 1.0                                    # no gap beside it
     assert len(conv.fork.tarmac) == len(conv.fork.credits) == len(conv.fork.reverse_credits)
+
+
+def test_a_flat_road_keeps_its_height_digit_for_digit():
+    """GitHub issue 12, found by the release check of 0.10.7: the Windows builder and the Linux builder wrote 91 other bytes for
+    Sand Park and Highland. The heights are in the middle between two 32-bit numbers, and `np.polyfit` moved them by some 1e-15."""
+    from vrtools.convert import ps2course as PC
+    for y in (36.3980464935302734, 6.6902344226837158, 4.5808594226837158):
+        for n in range(5, 90):
+            offs = np.arange(n) * 0.5 - 20.0
+            assert PC.line_through(offs, [y] * n, (offs[0] - 0.25, offs[-1] + 0.25)) == (y, y)
+    offs = np.arange(40) * 0.5 - 7.0                                    # a banked road: the best line, as before
+    heights = 3.0 + 0.12 * offs + 0.2 * np.sin(offs)
+    slope, base = np.polyfit(offs, heights, 1)
+    assert np.allclose(PC.line_through(offs, heights, (-7.25, 12.75)), (base - 7.25 * slope, base + 12.75 * slope), rtol=0, atol=1e-9)
