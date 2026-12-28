@@ -441,6 +441,9 @@ def racing_line(data: bytes, name: str) -> list[tuple[int, int, int]]:
     return [struct.unpack_from(">hhh", data, block + 6 * k) for k in range(sum(1 for k in range(len(centres)) if owner[k] == k))]
 
 
+# (arcade units) the player starts at point 0 of the line that the builder makes (`convert.lap.centreline`), and that point is the
+# middle of the first 10 units of its road: 4.1 units past the start of the line of the course on Highland, 6.6 on Sand Park.
+START_LEAD = 5.5
 LANE_NEAR = 60.0      # (arcade units, about metres) a left-out lane whose each polygon is this near the racing line joins the ground
 # The splits of a course (his report of 2026-12-08): where the road goes on both sides of an island, the sections of the
 # flagged branch (flag 2 of a polygon, with a main section for each), first and last. The builder makes one road band along
@@ -664,16 +667,17 @@ def long_road_faces(faces: list) -> set[int]:
     return out
 
 
-def split_line(polygons, section: int, timing: int) -> tuple[tuple[float, float], tuple[float, float]]:
+def split_line(polygons, section: int, timing: int, before: int | None = None) -> tuple[tuple[float, float], tuple[float, float]]:
     """The two ends (x, z in arcade units) of the split line `timing` of the game on the main route (GitHub issue 8, report 6):
     the edge between the road of `section`, the section with this timing number, and the road of the section before it. The game
     paints its yellow line along this edge, and a car crosses the split there. (Before, a C.P. gantry stood at the centre of
-    the section, 7 to 14 units past the line, and up to 19 degrees off it.)"""
+    the section, 7 to 14 units past the line, and up to 19 degrees off it.) `before`: the section before it (None: the number before)."""
     road = [p for p in polygons if p.surface in SURFACE_ROAD and p.layer == 0]
     here = [p for p in road if p.section == section and p.timing == timing]
-    before = [(c[0], c[2]) for p in road if p.section == section - 1 for c in p.corners]
+    last = section - 1 if before is None else before
+    ends = [(c[0], c[2]) for p in road if p.section == last for c in p.corners]
     shared = sorted({(c[0], c[2]) for p in here for c in p.corners
-                     if any(math.dist((c[0], c[2]), b) < SPLIT_JOIN * LOGIC_UNITS for b in before)})
+                     if any(math.dist((c[0], c[2]), b) < SPLIT_JOIN * LOGIC_UNITS for b in ends)})
     pairs = [(a, b) for k, a in enumerate(shared) for b in shared[k + 1:]]
     if not pairs:
         raise DeluxeError(f"the road of section {section} does not meet the road of the section before it")
@@ -741,7 +745,14 @@ def course_source(data: bytes, name: str):
     # sections are not a line to drive: where a pit lane joins, a centre is in the middle of the two roads.)
     centres, owner = course_sections(data, name)
     main = [k for k in range(len(centres)) if owner[k] == k]
-    line, fine = coursekit.round_line(np.array([(x, z) for x, z, _ in racing_line(data, name)]) / LOGIC_UNITS)
+    # Our player starts at the place of the 32X player (GitHub issue 12), on the yellow lines of the start: the first point of the
+    # line is START_LEAD before that place. Before, it was the first point of the racing line, and the race started 16 units past
+    # the place of the 32X player on Sand Park and 10 on Highland.
+    _, fine = coursekit.round_line(np.array([(x, z) for x, z, _ in racing_line(data, name)]) / LOGIC_UNITS)
+    x, _, z, _ = start_grid(data, name)[0]
+    at = int(np.argmin(np.hypot(fine[:, 0] - x / LOGIC_UNITS, fine[:, 1] - z / LOGIC_UNITS)))      # (`fine`: one point for each unit)
+    fine = np.roll(fine, -round(at - START_LEAD), axis=0)
+    line = fine[::int(coursekit.LINE_STEP)]
     # The ground: the polygons of the main route, and a second route (a flag of the polygon) only where the racing line
     # goes over it. Highland has such a lane beside its long straight. A pit lane joins only near the line (`_near_lanes`),
     # and the other route of a fork only as a split (`split_sections`).
@@ -789,6 +800,9 @@ def course_source(data: bytes, name: str):
     course.whole_faces = [(-(np.array([p[0], *p[:0:-1]]) - course.kit_origin), colours[entry], sort, sided) for p, entry, sort, sided in faces]
     # The two ends of each split line in the same frame: the C.P. gantries stand on them (`arcade.ps2entry.gantry_places`).
     course.gate_lines = [-(np.array([(x, course.kit_origin[1], z) for x, z in ends]) - course.kit_origin) for ends in gate_lines]
+    # The yellow lines of the start begin at the edge between the last main section and section 0 (`arcade.ps2entry.start_place`).
+    start = split_line(every, 0, TIMING_START, before=main[-1])
+    course.start_line = -(np.array([(x, course.kit_origin[1], z) for x, z in start]) - course.kit_origin)
     course.steady_middle = True          # (convert.ps2course.build_lap: the line of the builder is the racing line of the game)
     course.deluxe_props = turning_props(data, name)     # (arcade.ps2entry: frame objects, or the first frame in the cells)
     from vrtools import deluxe32x_sky

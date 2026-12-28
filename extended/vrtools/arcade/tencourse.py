@@ -953,7 +953,7 @@ START_GATE_NEAR = road_points(8)            # Phase 22o: a course whose Saturn S
 
 def spawn_list_for(rs: RomSet, host: int, line: list[tuple[float, float]], checkpoints: tuple[int, ...], height,
                    gantries: bool = True, start_gantry: bool = True, grid_boards: bool = True, start_gantry_list: int | None = None,
-                   road=None, places=None) -> list:
+                   road=None, places=None, start_at=None) -> list:
     """The host course's race furniture (minimap, start and checkpoint gantries, grid boards) re-placed on `line`. With
     `start_gantry_list` (Phase 26 stage 2, Task 11) the start gantry draws that object list (`gantry.install_start_gantry`)
     instead of the arcade's: the same handler, position and yaw."""
@@ -962,7 +962,7 @@ def spawn_list_for(rs: RomSet, host: int, line: list[tuple[float, float]], check
     host_line = road_centreline(road_lines(rs, course_entry_at(rs, COURSE_BANK[host]))[:1])
     ents = replace_entities(decode_spawn_list(rs, ORIGINALS[host].spawn_table), host_line, checkpoints_at(rs, ORIGINALS[host].template),
                             line, checkpoints, height, gantries=gantries, start_gantry=start_gantry, grid_boards=grid_boards,
-                            road=road, places=places)
+                            road=road, places=places, start_at=start_at)
     if start_gantry_list is not None:
         ents = [replace(e, objlist=start_gantry_list) if e.handler == START_GANTRY else e for e in ents]
     if len(ents) > MAX_ENTITIES:
@@ -1422,13 +1422,14 @@ def max_colour_entry(rs: RomSet) -> int:
     uploads the whole program ROM as the colour table, so the annex in the colour run must lie past this entry's word.
     Task 11: the frames of a converted entry's start gantry too (its spawn list's object list other than the arcade's)."""
     from vrtools.arcade.course import tile_table_at
-    from vrtools.arcade.gantry import START_GANTRY_OBJECTS, frame_records
+    from vrtools.arcade.gantry import START_GANTRY_OBJECTS, WIDE_BLOCK, frame_records
     from vrtools.arcade.polyrom import decode_object
     from vrtools.arcade.spawn import START_GANTRY
     top = 0
     d = decode_directory(rs)[3:]
     records = [(t.poly_adr, t.tex_adr, t.size) for tbl in sorted({e.tile_table for e in d}) for t in tile_table_at(rs, tbl)]
-    for objs in sorted({x.objlist for e in d for x in decode_spawn_list(rs, e.spawn_table) if x.handler == START_GANTRY}):
+    for objs in sorted({x.objlist for e in d for x in decode_spawn_list(rs, e.spawn_table)
+                        if x.handler == START_GANTRY or WIDE_BLOCK[0] <= x.handler < WIDE_BLOCK[1]}):
         if objs != START_GANTRY_OBJECTS:
             records += frame_records(rs, objs)
     for poly, tex, size in records:

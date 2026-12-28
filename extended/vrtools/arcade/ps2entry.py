@@ -89,6 +89,18 @@ def gantry_places(gate_lines, frame, line: list[tuple[float, float]], checkpoint
     return out
 
 
+START_POST_OUT = 3.1     # units from the edge of the road to a post of that gate (22.1 units from the middle on Sand Park)
+START_GATE_PAST = 3.3    # units from the start edge to the START gate of the 32X game (measured in a picture of it, GitHub issue 12)
+
+
+def start_place(start_line, frame, line: list[tuple[float, float]]) -> tuple:
+    """vr-complete (GitHub issue 12): the place of the START gate of a 32X course, as `gantry_places`: over the middle of the road at
+    the front of the yellow lines, square to them. `start_line`: the two ends of the edge where those lines begin, in the PS2
+    frame (`deluxe32x.course_source`). Before, the gate stood 13 units past the lines (Sand Park)."""
+    ((x, z), (dx, dz), half), = gantry_places([start_line], frame, line, (0, 0))
+    return (x + START_GATE_PAST * dx, z + START_GATE_PAST * dz), (dx, dz), half
+
+
 def conversion(course, plan, frame) -> PC.Ps2Conversion:
     """The course converted at the plan's detail, its covered stretches (tunnel lamps and faces over the road) in `tunnels`."""
     conv = PC.convert(course, frame, pit=plan.pit, far_cut=plan.far_cut, upright_keep=plan.upright_keep,
@@ -393,10 +405,23 @@ def waving_props(rs: RomSet, course, conv) -> tuple[list, list, list]:
     return conv.scenery[:-n], still, props
 
 
+def widen_start(ents, slot: int, half: float) -> tuple[list, tuple[int, float]]:
+    """GitHub issue 12: the spawn entities with the wide start gantry `slot` in the place of the arcade's, on a road `half` units wide
+    from its middle. The posts stand START_POST_OUT outside the road. Returns the entities and (slot, the posts' distance from the
+    middle), for `gantry.install_wide_start_gantry`."""
+    from vrtools.arcade.gantry import ARCADE_POST, wide_start_addresses
+    from vrtools.arcade.spawn import START_GANTRY
+    objects, handler = wide_start_addresses(slot)
+    ents = [replace(e, handler=handler, objlist=objects) if e.handler == START_GANTRY else e for e in ents]
+    return ents, (slot, max(ARCADE_POST, half + START_POST_OUT))
+
+
 def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None,
-                       avoid: frozenset[int] = frozenset()) -> tuple[RomSet, T.Converted]:
+                       avoid: frozenset[int] = frozenset(), wide_slot: int | None = None) -> tuple[RomSet, T.Converted]:
     """The PS2 course `course` (a `vrtools.ps2.course.Ps2Course`) into slot `k` (tile table, race blob and spawn list k) as the plan
-    says; `gantry_list`: the start gantry's list for the spawn list (None: the host's own). Returns the set and the Converted.
+    says; `gantry_list`: the start gantry's list for the spawn list (None: the host's own). `wide_slot` (GitHub issue 12): a course
+    with a `start_line` gets the wide start gantry of this slot, and the report's `wide_start` is (slot, the distance of its posts
+    from the middle) for `gantry.install_wide_start_gantry`. Returns the set and the Converted.
     `avoid` (vr-complete, M11): the header addresses of the courses before, which the header of this course does not take: two
     copies of one bank have the same free runs (`blob.place_blob`, `tencourse.check_backdrop_markers`)."""
     host = T.HOST_OF_BANK[plan.bank]
@@ -445,10 +470,14 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     deluxe = has_split_lines(course)
     # (report 4: the start gantry at the middle of the lap's tarmac, square to it. Report 6: each C.P. gantry on the yellow line of
     # its split, square to that line, with a list as wide as it)
-    lines = getattr(course, "gate_lines", None)
+    lines, start = getattr(course, "gate_lines", None), getattr(course, "start_line", None)
     ents = T.spawn_list_for(rs, host, cl, cps, conv.height, gantries=deluxe, start_gantry=True, grid_boards=False,
                             start_gantry_list=gantry_list, road=road_across(cl, tarmac[:first_fork]) if deluxe else None,
-                            places=gantry_places(lines, frame, cl, cps) if lines else None)
+                            places=gantry_places(lines, frame, cl, cps) if lines else None,
+                            start_at=start_place(start, frame, cl) if start is not None else None)
+    wide = None
+    if start is not None and wide_slot is not None:
+        ents, wide = widen_start(ents, wide_slot, start_place(start, frame, cl)[2])
     T.write_program_blob(out, spawn_list, T.encode_spawn_list(ents, spawn_list))
     if plan.frame_records is None or not plan.tiers:
         raise PatchError(f"{plan.name}: a PS2 plan grades its cells (`tiers` and `frame_records`)")
@@ -517,7 +546,7 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
               "time_factor": round(time_factor, 3),
               "gates": conv.gates, "tunnels": conv.tunnels, "cover": conv.tunnels, "tunnel_quads": sorted(tunnel), "backdrop": brep,
               "map_outline": map_obj, "map_shift": left, "pit_quad": conv.pit_quad, "pit_box": conv.pit.box if conv.pit else None,
-              "pit_line": conv.pit.line if conv.pit else None, "fork_lines": conv.fork.lines if conv.fork else [], "start_gantry": True, "start_gantry_list": gantry_list,
+              "pit_line": conv.pit.line if conv.pit else None, "fork_lines": conv.fork.lines if conv.fork else [], "start_gantry": True, "start_gantry_list": gantry_list, "wide_start": wide,
               "grid_boards": False, "lanes": None, "coverage": None, "hidden_gates": 0,
               "reverse_pit_quad": rpit.quad if rpit else None, "reverse_pit_box": rpit.box if rpit else None, "far_copies": far, "graded": graded, "thinned": conv.report.get("thinned", 0), "surface": list(col.surface),
               "centreline": [tuple(map(float, p)) for p in cl]}

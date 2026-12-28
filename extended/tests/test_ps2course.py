@@ -411,3 +411,63 @@ def test_beside_a_divider_every_ai_line_keeps_to_one_carriageway():
         sides = {math.hypot(t.lines[1][k].x, t.lines[1][k].z) > math.hypot(*pts[k])
                  for k, (x, z) in enumerate(pts) if 32 <= math.degrees(math.atan2(-z, -x)) % 360 <= 48}
         assert len(sides) == 1
+
+
+def _banked_ring(bank):
+    """The ring with a slope of `bank` across it: the road 20 units wide, a verge of 6 units each side, a wall at each end."""
+    out = []
+    for r0, r1, kind in ((R - HALF, R + HALF, 0), (R + HALF, R + HALF + 6, 2), (R - HALF - 6, R - HALF, 2)):
+        tris, attrs = _ring(r0, r1, kind)
+        tris[:, :, 1] = -bank * (np.hypot(tris[:, :, 0], tris[:, :, 2]) - R)            # (the frame turns y over)
+        out.append((tris, attrs))
+    road = vcp.CollisionSet((0, 0, 0, 0), 6.0, np.concatenate([t for t, _ in out]), np.concatenate([a for _, a in out]), 0)
+    walls = []
+    for r in (R - HALF - 6, R + HALF + 6):
+        w = _wall(r)
+        w[:, :, 1] = np.where(w[:, :, 1] > 0, 0.0, -6.0) - bank * (r - R)                   # (6 units high, from the ground there)
+        walls.append(w)
+    walls = np.concatenate(walls)
+    return road, vcp.CollisionSet((0, 0, 0, 0), 6.0, walls, np.ones(len(walls), np.uint32), 0)
+
+
+def test_the_scan_follows_a_banked_road_to_its_wall():
+    """GitHub issue 12: on a banked bend of Sand Park the scan compared the ground and the walls with the height of the road's
+    middle. The outer part of the road had no floor and no wall."""
+    frame = P.Frame(0.0, 0.0, 0.0)
+    road, walls = _banked_ring(0.5)                                                         # the edges: 5 units above and below
+    ground, wl = P.Ground([road], frame), P.Walls([walls], frame)
+    p, d = (R, 0.0), (0.0, 1.0)
+    old = P.scan(ground, wl, p, d, 0.0)
+    assert old.right - old.left < 18 and (old.wall_left is None or old.wall_right is None)
+    ground.follows = True
+    s = P.scan(ground, wl, p, d, 0.0)
+    assert abs(s.right - s.left - 2 * HALF) <= 1.0
+    assert abs(s.ground_right - s.ground_left - 2 * (HALF + 6)) <= 1.5
+    assert abs(abs(s.h_left - s.h_right) - 2 * HALF * 0.5) < 0.4
+    assert abs(abs(s.h_ground_left - s.h_ground_right) - 2 * (HALF + 6) * 0.5) < 0.6
+    assert abs(s.wall_left - (HALF + 6)) < 1.0 and abs(s.wall_right - (HALF + 6)) < 1.0
+
+
+def test_ground_that_ends_with_no_wall_gets_one():
+    """GitHub issue 12: Sand Park has flat ground that is wider than the scan. A car that went over its end had no floor."""
+    frame = P.Frame(0.0, 0.0, 0.0)
+    road, _ = _banked_ring(0.0)
+    far = P.Walls([vcp.CollisionSet((0, 0, 0, 0), 6.0, _wall(R + 90), np.ones(144, np.uint32), 0)], frame)
+    ground = P.Ground([road], frame)
+    assert P.scan(ground, far, (R, 0.0), (0.0, 1.0), 0.0).wall_left is None
+    ground.follows = True
+    s = P.scan(ground, far, (R, 0.0), (0.0, 1.0), 0.0)
+    assert abs(s.wall_left - (HALF + 6)) < 1.0 and abs(s.wall_right - (HALF + 6)) < 1.0
+
+
+def test_a_cut_verge_has_no_quad_with_no_area():
+    """GitHub issue 12: a part of a cut verge with five corners is two quads, and with three corners in one line the second one
+    had no area. The build of the set stopped there (`tgp.encode_quad`)."""
+    from vrtools.arcade.tgp import encode_quads
+    from vrtools.convert import ps2course as PC
+    from vrtools.arcade.tgp import Quad16
+    v = Quad16(((0.0, 0.0, 10.0), (10.0, 0.0, 10.0), (10.0, 0.0, 0.0), (0.0, 0.0, 0.0)), (5.0, 0.0, 5.0), 0)
+    part = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0), (0.0, 5.0)]             # (the last two and the first: one line)
+    quads = PC._verge_quads(v, [part])
+    assert encode_quads(quads)
+    assert sum(abs(PC._area_xz([(x, z) for x, _, z in q.corners])) for q in quads) == pytest.approx(100.0)

@@ -164,7 +164,7 @@ only. The game code does not see the moving props. So the race, the polygon budg
 | The frame sets | `extended/vrtools/convert/animated.py` | The props that move, by course: the first and the last mesh of each set (from the Saturn code, section 7.1), and the time of each frame. A placement of mesh m of a set starts on frame m - first. |
 | The scenery | `convert_tiles` | The cells get the course without the moving placements. Each moving placement becomes one object for each frame, in world space, in the cell of its first frame. The frames of one mesh share their colour entries. |
 | The polygon ROM | `convert_course` | It writes the frame objects after the cells. |
-| The table | Program ROM 0x32B000 (8 KB, and 20 KB from section 11, erased in the packs with program room) | Magic `VRPF`, then for each course: its tile table, its count of props, and for each prop: the cell, the first frame, the time of a frame, the count of frames, then the polygon and the colour address of each frame. `ten_course_set` writes it after all the courses. |
+| The table | Program ROM 0x32B000 (8 KB, 20 KB from section 11, and 18 KB from 2026-12-27, erased in the packs with program room) | Magic `VRPF`, then for each course: its tile table, its count of props, and for each prop: the cell, the first frame, the time of a frame, the count of frames, then the polygon and the colour address of each frame. `ten_course_set` writes it after all the courses. |
 | The program | `src/games/vr/gameplay.cpp` (`scenery_objects`) | When the game draws its scenery cells, the program adds the current frame of each prop in a drawn cell. The frame comes from the frame count of the machine that draws. |
 
 Only a build with program room (`shape.blocks_base`, the unified packs) uses the frame sets. Other builds bake the first frame
@@ -339,6 +339,9 @@ and the custom courses have only the arcade START banner, so they need no new fr
 The frames go to the table of section 8, with 2 video frames for each step. The table is larger now, so its block grew
 from 8 KB to 20 KB (program ROM 0x32B000 to 0x330000). **The program and the pack must agree on this size.** A program
 from before this change reads a table over 8 KB as empty, and then it draws no moving props.
+
+Since 2026-12-27 the block has 18 KB (0x32B000 to 0x32F800). The last 2 KB hold the wide START gates of the 32X courses
+(`gantry.WIDE_BLOCK`, GitHub issue 12). The largest table is 9.4 KB (the unified pack), so older packs and programs still agree.
 
 The first test pack had a fault: the C.P. banners of Mountain and Island were flat. That version measured the height of
 the cloth at the ends of the ropes. On these two courses only one rope reaches the outermost point. The pictures showed

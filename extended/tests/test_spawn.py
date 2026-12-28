@@ -113,3 +113,25 @@ def test_with_a_road_the_start_gantry_stands_at_the_middle_square_to_it(romset_z
     k, lateral, _, dyaw = _relative(start, line)
     assert abs(lateral - 11.5) < 0.5
     assert min(dyaw, 0x10000 - dyaw) < 0x40                                  # (square: under 0.4 degrees)
+
+
+def test_each_checkpoint_gantry_list_has_its_own_handler(romset_zip):
+    """GitHub issue 12: the handler of a checkpoint gantry places its two solid posts. A 32X gantry took the narrow list and kept
+    the host's handler, and a solid post that no one saw stood in the mouth of the Sand Park shortcut."""
+    from vrtools.arcade.spawn import CHECKPOINT_HANDLERS, CHECKPOINT_POSTS
+    assert set(CHECKPOINT_HANDLERS) == set(CHECKPOINT_POSTS) and sorted(CHECKPOINT_HANDLERS.values()) == sorted(CHECKPOINT_GANTRIES)
+    rs = RomSet.from_zip(romset_zip)
+    seen = set()
+    for k in range(3):                                            # the pairs of the arcade courses
+        for e in decode_spawn_list(rs, ORIGINALS[k].spawn_table):
+            if e.handler in CHECKPOINT_GANTRIES:
+                assert CHECKPOINT_HANDLERS[e.objlist] == e.handler
+                seen.add(e.objlist)
+    assert seen == set(CHECKPOINT_HANDLERS)
+    line = road_centreline(road_lines(rs, course_entry_at(rs, 1))[:1])
+    ents, cps = decode_spawn_list(rs, ORIGINALS[1].spawn_table), checkpoints(rs, 0)
+    points = (0, 50, 120, 200)[:len(cps)]
+    for half, want in ((8.0, 0xFDC133), (13.0, 0xFDC233), (15.0, 0xFDC0B3), (20.0, 0xFDC1B3)):
+        for more in ({"road": lambda k: (-half, half)}, {"places": [((0.0, 0.0), (0.0, 1.0), half)] * (len(cps) - 1)}):
+            out = [e for e in replace_entities(ents, line, cps, line, points, lambda x, z: 7.0, **more) if e.handler in CHECKPOINT_GANTRIES]
+            assert len(out) == len(cps) - 1 and all((e.objlist, e.handler) == (want, CHECKPOINT_HANDLERS[want]) for e in out)

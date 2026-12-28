@@ -215,3 +215,58 @@ def test_the_scenery_of_sand_park_is_unlit_and_keeps_the_hatched_line(sand_park)
             if 4 <= k <= 14 and 50 <= math.dist(line[k], (x, z)) <= 65:
                 hatched.append(q)
     assert len(hatched) >= 10
+
+
+@pytest.mark.parametrize("name", ["SAND PARK", "HIGHLAND"])
+@pytest.mark.parametrize("rom", ["Japan", "USA"])
+def test_the_race_starts_on_the_yellow_lines_and_the_start_gate_stands_over_them(name, rom):
+    """GitHub issue 12: the line of a 32X course started at the first point of the racing line. The player waited there, 16 units
+    past the yellow lines of Sand Park, and the START gate stood there too. In the 32X game the player waits on the lines, and
+    the gate stands at their front."""
+    from vrtools.arcade.ps2entry import start_place
+    from vrtools.arcade.tgp import encode_quads
+    from vrtools.convert import ps2course as PC
+    path = Path(os.environ.get("VR_32X_DIR", "")) / f"Virtua Racing Deluxe ({rom}).32x"
+    if not path.is_file():
+        pytest.skip("set VR_32X_DIR to a folder with the two ROMs of Virtua Racing Deluxe")
+    data = D.load(path)
+    course = D.course_source(data, name)
+    frame = course.arcade_frame(PC.Frame(0.0, 0.0, 0.0))
+    place = lambda p: np.array(frame.pts(np.atleast_2d(p)))[0][[0, 2]]
+    conv = PC.convert(course, frame)
+    encode_quads(conv.collision.quads)                            # (it refuses a quad with no area: the cut of a verge made some)
+    line = conv.centreline                                        # (the player starts at its point 0)
+    (x, z), way, half = start_place(course.start_line, frame, line)
+    way, gate = np.array(way), np.array((x, z))
+    lines = []                                                    # the yellow lines: from their back to their front along the road
+    for corners, rgb, _, _ in course.whole_faces:
+        p = np.array(frame.pts(np.array(corners)))[:, [0, 2]] - gate
+        if rgb[0] > 200 and rgb[1] > 120 and rgb[2] < 110 and np.abs(p @ way).max() < 14 and np.ptp(p @ [way[1], -way[0]]) > 20:
+            lines.append(((p @ way).min(), (p @ way).max()))
+    back, front = min(a for a, _ in lines), max(b for _, b in lines)
+    assert -1.2 < front < 1.6                                     # the gate: at the front line (Highland has other lines in the USA ROM)
+    x, _, z, _ = D.start_grid(data, name)[0]
+    grid = place(-(np.array((x / D.LOGIC_UNITS, course.kit_origin[1], z / D.LOGIC_UNITS)) - course.kit_origin))
+    start = np.array(line[0])
+    assert np.abs((grid - start) @ way) < 2.0, (grid - start) @ way         # our start: the place of the 32X player along the road
+    assert back - 2.0 < (start - gate) @ way < front + 2.0                  # ... on the yellow lines (a car is 4.5 units long)
+    assert half == pytest.approx(19.0 if name == "SAND PARK" else 17.5, abs=1.0)
+    from vrtools.arcade.gantry import ARCADE_POST, wide_start_addresses
+    from vrtools.arcade.ps2entry import widen_start
+    from vrtools.arcade.spawn import MINIMAP, START_GANTRY, Entity
+    ents = [Entity(0.0, 0.0, 0.0, 0, 0, h, 0xFDC033) for h in (MINIMAP, START_GANTRY)]
+    new, (slot, post) = widen_start(ents, 1, half)
+    assert new[0] == ents[0] and (new[1].objlist, new[1].handler) == wide_start_addresses(1) and slot == 1
+    def ground(p):                                                # the tarmac quads under a point
+        out = []
+        for q, kind in zip(conv.collision.quads, conv.collision.surface):
+            c = np.array(q.corners)[:, [0, 2]]
+            e = np.roll(c, -1, 0) - c
+            s = e[:, 0] * (p - c)[:, 1] - e[:, 1] * (p - c)[:, 0]
+            s = s[np.hypot(*e.T) > 1e-6]
+            if kind & 15 == 1 and ((s > 0).all() or (s < 0).all()):
+                out.append(q)
+        return out
+    for side in (-1, 1):                                          # the arcade's posts would stand on the road, and the wide ones do not
+        across = side * np.array((way[1], -way[0]))
+        assert ground(gate + ARCADE_POST * across) and not ground(gate + post * across)
