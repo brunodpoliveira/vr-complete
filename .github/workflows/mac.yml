@@ -69,8 +69,11 @@ jobs:
           "$BUILDER" --help
           test -s "$P/START HERE.txt"
           test -s "$P/vrtools-builder-LICENSES.txt"
-          # no game data
-          test -z "$(find "$P" \( -iname '*.zip' -o -iname '*.32x' -o -iname '*.cue' -o -iname '*.iso' -o -iname '*.rom' \) -print)"
+          # no game data (base_library.zip is the standard library of the builder's Python: only .pyc files)
+          LIB=$(find "$P" -path '*/vrtools/_internal/base_library.zip')
+          test -n "$LIB"
+          test "$(unzip -Z1 "$LIB" | grep -vc '\.pyc$')" = 0
+          test -z "$(find "$P" ! -name base_library.zip \( -iname '*.zip' -o -iname '*.32x' -o -iname '*.cue' -o -iname '*.iso' -o -iname '*.rom' \) -print)"
           # the oldest macOS that each program file accepts (the newest of them is what the player needs)
           find "$APP" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \) -print0 | while IFS= read -r -d '' f; do
             vtool -show-build "$f" 2>/dev/null | awk '/minos/ { print $2 }'
