@@ -152,7 +152,7 @@ void model1::take_pack_skies(const model1 &source)
 // The rain's grey of a sky is such a change (extended/vrtools/arcade/weather/rain.py, grey_sky).
 bool model1::tint_sky(sky_art &a)
 {
-	uint64_t sig = 1469598103934665603ull ^ m_grade_gen;   // (a new colour grade builds the picture again)
+	uint64_t sig = 1469598103934665603ull ^ sky_grade_key();   // (a new colour grade builds the picture again)
 	for (int line : a.lines)
 		for (int i = 0; i < 16; i++) sig = (sig ^ m_pens[(line * 16 + i) & 0x1fff]) * 1099511628211ull;
 	if (sig == a.pen_sig && !a.px.empty()) {
@@ -255,7 +255,7 @@ bool model1::load_sky(const std::string &name, std::vector<uint32_t> px, int w, 
 bool model1::prepare_sky(sky_art &a)
 {
 	if (!a.original) return a.ref.empty() || tint_sky(a);
-	uint64_t sig = 1469598103934665603ull ^ m_grade_gen;   // (a new colour grade builds the picture again)
+	uint64_t sig = 1469598103934665603ull ^ sky_grade_key();   // (a new colour grade builds the picture again)
 	for (int line : a.lines)
 		for (int i = 0; i < 16; i++) sig = (sig ^ m_pens[(line * 16 + i) & 0x1fff]) * 1099511628211ull;
 	for (uint32_t code : a.codes)                    // the tiles' pictures (a stage loads them over frames)
@@ -848,12 +848,34 @@ void model1::grade_sky_rows(sky_art &a) const
 			for (int y = 0; y < size; y++)
 				for (int x = 0; x < size; x++) put(cx * n + x, cy * n + y, level, level, level + 16, 1.0f);
 		}
-	// the moon: one disc in the panorama, with a faint halo
-	const float mx = 0.62f * float(a.w), my = 0.22f * float(a.h), radius = 5.0f * float(n);
-	for (int y = int(my - 4 * radius); y <= int(my + 4 * radius); y++)
-		for (int x = int(mx - 4 * radius); x <= int(mx + 4 * radius); x++) {
-			const float d = std::hypot(float(x) + 0.5f - mx, float(y) + 0.5f - my) / radius;
-			if (d < 1.0f) put(x, y, 230, 226, 200, std::clamp((1.0f - d) * radius, 0.0f, 1.0f));
-			else if (d < 4.0f) put(x, y, 20, 22, 30, (4.0f - d) / 3.0f * (4.0f - d) / 3.0f);
+	// The moon: one large full moon in the panorama, with dark seas and a halo (GitHub issue 7). The shadows of the ray
+	// tracer come from it (moon_light in model1_video.cpp).
+	const float mx = MOON_COLUMN / 2048.0f * float(a.w), my = 0.24f * float(a.h), radius = 15.0f * float(n);
+	// (In widescreen the game's own skies are stretched: the moon is narrower on the panorama then, and round on the screen.)
+	const float wide = sky_stretched() && !a.above ? float(SCREEN_W + 2 * m_ext) / float(SCREEN_W) : 1.0f;
+	// The moon shines through the clouds, not through the land: a cloud has blue sky below it in its column.
+	const auto moon_at = [&](int x, int y, float r, float g, float b, float k) {
+		if (x < 0 || x >= a.w || y < 0 || y >= a.h) return;
+		int low = a.h - 1;
+		while (low > y && mask[size_t(low) * a.w + x] < 0.5f) low--;
+		const float m = std::max(mask[size_t(y) * a.w + x], low > y ? 0.6f : 0.0f) * k;
+		uint32_t &p = a.px[size_t(y) * a.w + x];
+		p = (p & 0xff000000u) | uint32_t(std::min(255.0f, float(p >> 16 & 0xff) + r * m)) << 16 |
+			uint32_t(std::min(255.0f, float(p >> 8 & 0xff) + g * m)) << 8 | uint32_t(std::min(255.0f, float(p & 0xff) + b * m));
+	};
+	static constexpr float SEAS[][4] = { { -0.35f, -0.35f, 0.34f, 0.24f }, { 0.22f, -0.40f, 0.26f, 0.20f }, { 0.42f, -0.05f, 0.24f, 0.22f },
+		{ -0.48f, 0.12f, 0.30f, 0.20f }, { -0.10f, 0.42f, 0.22f, 0.14f }, { 0.68f, -0.32f, 0.12f, 0.18f } };   // x, y, size, depth
+	for (int y = int(my - 3 * radius); y <= int(my + 3 * radius); y++)
+		for (int x = int(mx - 3 * radius); x <= int(mx + 3 * radius); x++) {
+			const float dx = (float(x) + 0.5f - mx) * wide / radius, dy = (float(y) + 0.5f - my) / radius, d = std::hypot(dx, dy);
+			if (d < 1.0f) {
+				float light = 1.0f - 0.12f * d * d;
+				for (const auto &sea : SEAS) {
+					const float e = std::hypot(dx - sea[0], dy - sea[1]) / sea[2];
+					if (e < 1.0f) light -= sea[3] * std::min(1.0f, (1.0f - e) * 2.5f);
+				}
+				moon_at(x, y, 238 * light, 234 * light, 212 * light, std::clamp((1.0f - d) * radius, 0.0f, 1.0f));
+			}
+			else if (d < 3.0f) moon_at(x, y, 34, 38, 52, (3.0f - d) / 2.0f * (3.0f - d) / 2.0f);
 		}
 }

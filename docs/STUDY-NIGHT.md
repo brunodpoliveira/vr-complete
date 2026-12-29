@@ -291,3 +291,22 @@ Tests (script `/home/pc/vr-sets/tools/menu-fix-tests2.sh`), 2026-12-13, all pass
 - Strict lockstep at Night on Bay Bridge in 16:9, and with 20 cars: 2 of 2 races equal.
 
 Not tested: the attract screens other than the ranking over the race (the title, the SEGA logo), and the cup podium (phase 20). These keep the grade if they use the backdrop pens.
+
+## 13. A large moon that makes the shadows (2026-12-28)
+
+GitHub issue 7 (Disonantemus): "put a big full moon in the sky, that can make shadows". The work is in the worktree `wt-open`, on the branch `vr-open-issues`.
+
+| Item | Where | What it does |
+| --- | --- | --- |
+| The moon | `model1::grade_sky_rows` (`src/machine/model1_sky.cpp`) | One full moon with a radius of 15 columns of the panorama (before: 5), with dark areas and a halo. |
+| Clouds and land | the same function | The moon shines through a cloud, and not through land that is part of the backdrop picture. A cloud has sky below it in its column. The hills and objects of the 3D cover the moon. |
+| The shape | `sky_grade_key` (`src/machine/model1.h`) | In widescreen the program stretches the backdrops of the arcade. The moon is narrower on the panorama then, so it is round on the screen. A new screen shape builds the picture again. |
+| The shadows | `model1::moon_light` (`src/machine/model1_video.cpp`) | At night the light of the ray tracer comes from the column of the moon, at a height of 35 degrees. The shadows need **Display > Quality > Ray tracing**. A replay gets the same direction. |
+
+Pictures (`/home/pc/vr-sets/tools/moon-shots.sh`, and `logs/moon/`): Bay Bridge and Pacific Coast at Night, in 16:9 and 4:3. On Bay Bridge with the ray tracer, the shadow of a lamp post points away from the moon. The line of one shadow, made longer, meets the horizon at column 386 of the enlarged picture, and the centre of the moon is at column 385.
+
+Limits:
+
+- The moon does not move during a race. Each step would build the sky picture again, and the blocky tiles would show for about 10 frames.
+- The moon is drawn lower than 35 degrees, so that it shows above the road. The shadows are thus shorter than the picture of the moon says.
+- With the ray tracer off, the moon makes no shadows.
