@@ -18,6 +18,8 @@ from vrtools.arcade.patch import PatchError
 from vrtools.arcade.precompute import cached_step
 from vrtools.arcade.romset import RomSet
 from vrtools.convert import ps2course as PC
+from vrtools.convert.collision import SURFACE_WALL
+from vrtools.convert.drivers import fit_lines
 from vrtools.convert.geometry import ConvertError
 from vrtools.convert.lap import road_points
 from vrtools.convert.geometry import TILE_GRID, bin_quads, encode_cells
@@ -448,6 +450,14 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
     if forks:
         loop = first_fork
     rtables = reverse_tables(tables, tarmac, loop, credits=rcredits) if plan.reverse else None
+    if getattr(course, "steady_middle", False):
+        # vr-complete (GitHub issue 12): on a 32X course the lines of the other drivers keep the cars off the walls, each direction apart
+        solid = [q for q, s in zip(col.quads, col.surface) if s == SURFACE_WALL]
+        high = [conv.height(x, z) for x, z in cl]
+        tables = cached_step("driver-lines", PS2_MODULES, rs, (tables, tarmac, solid, high), lambda: fit_lines(tables, tarmac, solid, high))
+        if rtables:
+            back = reverse_points(high)
+            rtables = cached_step("driver-lines", PS2_MODULES, rs, (rtables, tarmac, solid, back), lambda: fit_lines(rtables, tarmac, solid, back))
     tunnel = tunnel_quads(tables.segments, conv.tunnels, len(tables.lines[0]))
     tables = with_tunnel_flags(tables, tunnel)
     rtables = with_tunnel_flags(rtables, tunnel) if plan.reverse else None

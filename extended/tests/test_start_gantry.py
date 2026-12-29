@@ -422,15 +422,13 @@ def test_the_wide_start_gantry_moves_the_posts_and_is_higher(romset_zip):
         assert struct.unpack("<f", arcade[3:7])[0] == g.ARCADE_POST and struct.unpack("<f", code[3:7])[0] == pytest.approx(post)
         new = [g.frame_quads(out, r) for r in g.frame_records(out, objects)]
         assert len(new) == g.FRAMES and all(len(f) == len(h) == 117 + 23 for f, h in zip(old, new))      # (with the copied letters)
-        sides = moved = 0
+        sides = 0
         for f, h in zip(old, new):
             for p, q in zip(f, h):
                 x0, x1 = np.array(p.p)[:, 0], np.array(q.p)[:, 0]
                 assert np.allclose(np.array(p.p)[:, 1] * g.WIDE_TALL, np.array(q.p)[:, 1], atol=1e-4)
-                dz = np.array(q.p)[:, 2] - np.array(p.p)[:, 2]
-                moved += abs(dz[0]) > 0.5
-                assert np.allclose(dz, dz[0], atol=1e-4) and p.tex_adr == q.tex_adr
-                assert min(abs(dz[0]), abs(abs(dz[0]) - g.WIDE_LETTERS)) < 1e-4
+                # (GitHub issue 12: the letters stay on the banner. The renderer keeps them in front of it, `tests/face_order_test.cpp`)
+                assert np.allclose(np.array(q.p)[:, 2], np.array(p.p)[:, 2], atol=1e-4) and p.tex_adr == q.tex_adr
                 post_face = np.abs(x0).min() >= g.WIDE_TO
                 assert q.flags == (p.flags & ~0x4000 if post_face else p.flags)
                 if post_face:                                       # one-sided, and it draws from outside the box of its post
@@ -446,8 +444,6 @@ def test_the_wide_start_gantry_moves_the_posts_and_is_higher(romset_zip):
                     assert np.allclose(np.abs(x1) - np.abs(x0), post - g.ARCADE_POST, atol=1e-4)      # a post
                 else:
                     assert (np.abs(x1) >= np.abs(x0) - 1e-6).all() and np.abs(x1).max() < post + 0.3  # a strip between them
-        assert moved == g.FRAMES * 2 * 23                          # the letters and their copies, and nothing else
-        assert hidden_letters(new, parts) == 0
         assert sides == g.FRAMES * 2 * 16                          # each post: four pieces of four side faces
         high = np.array([p for q in new[0] for p in q.p if abs(p[0]) > post - 0.3])
         assert high[:, 1].max() == pytest.approx(19.4, abs=0.05) and high[:, 1].min() == pytest.approx(0.0, abs=0.01)

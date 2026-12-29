@@ -393,3 +393,78 @@ def test_a_flat_road_keeps_its_height_digit_for_digit():
     heights = 3.0 + 0.12 * offs + 0.2 * np.sin(offs)
     slope, base = np.polyfit(offs, heights, 1)
     assert np.allclose(PC.line_through(offs, heights, (-7.25, 12.75)), (base - 7.25 * slope, base + 12.75 * slope), rtol=0, atol=1e-9)
+
+
+def test_a_gap_between_the_walls_at_the_end_of_a_fork_gets_a_wall():
+    """GitHub issue 11: two wall strips in one line with a gap of 10 units between them, near the end of a fork, get a strip over the
+    gap and a floor before it. A gap with a road in it, a gap far from the forks and a gap that is too long stay open."""
+    from vrtools.convert import ps2course as PC
+    walls = [_strip(20.0, 20.0 + PC.WALL_STRIP, z0=-40.0, z1=-5.0), _strip(20.0, 20.0 + PC.WALL_STRIP, z0=5.0, z1=40.0)]
+    floor = [_strip(0.0, 20.0, z0=-40.0, z1=-5.0), _strip(0.0, 20.0, z0=5.0, z1=40.0)]
+    line = [(0.0, -100.0), (0.0, -50.0), (0.0, 0.0)]
+    strips, floors = PC.join_walls(walls, floor, [line])
+    assert len(strips) == len(floors) == 1
+    xs, zs = [p[0] for p in strips[0].corners], [p[2] for p in strips[0].corners]
+    assert (min(xs), max(xs), min(zs), max(zs)) == pytest.approx((20.0, 20.0 + PC.WALL_STRIP, -5.0, 5.0))
+    xs = [p[0] for p in floors[0].corners]
+    assert (min(xs), max(xs)) == pytest.approx((20.0 - PC.JOIN_FLOOR, 20.0))
+    assert PC.join_walls(walls, floor + [_strip(10.0, 40.0, z0=-5.0, z1=5.0)], [line]) == ([], [])      # the mouth of a road
+    assert PC.join_walls(walls, floor, [[(500.0, -100.0), (500.0, 0.0)]]) == ([], [])                    # far from the fork
+    assert PC.join_walls([walls[0], _strip(20.0, 20.0 + PC.WALL_STRIP, z0=15.0, z1=40.0)], floor, [line]) == ([], [])
+    assert PC.join_walls(walls, floor, []) == ([], [])
+
+
+@pytest.mark.parametrize("name, gaps", [("SAND PARK", 0), ("HIGHLAND", 1)])
+def test_the_walls_at_the_ends_of_the_forks_have_no_gap(roms, name, gaps, monkeypatch):
+    """GitHub issue 11: a car went through the gap at the river bend of Highland and drove on the water."""
+    from vrtools.convert import ps2course as PC
+    made, join = [], PC.join_walls
+    monkeypatch.setattr(PC, "join_walls", lambda *a: made.append(join(*a)) or made[-1])
+    course = D.course_source(roms["JAPAN"], name)
+    conv = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
+    assert len(made[0][0]) == gaps
+    walls = [q for q, s in zip(conv.collision.quads, conv.collision.surface) if s == 5]
+    for q in made[0][0]:
+        assert any(np.hypot(w.centre[0] - q.centre[0], w.centre[2] - q.centre[2]) < 5.0 for w in walls)
+
+
+def _pair(x0, x1, z0, z1, y=0.0):
+    """The rectangle as two ground triangles."""
+    a, b, c, d = (x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)
+    return [(a, b, c), (a, c, d)]
+
+
+def _under(quads, x, z):
+    from vrtools.convert.collision import _point_in_xz
+    return any(_point_in_xz(q.corners, x, z) for q in quads)
+
+
+def test_a_side_road_that_ends_is_open_up_to_its_end():
+    """GitHub issue 11: the lap runs along z. A side road of the slow class goes off at its right side, and a wall strip of the lap lies
+    across its mouth. The side road gets a floor, the wall goes away, and walls stand along its sides and at its end."""
+    from vrtools.convert import ps2course as PC
+    lap = [_strip(-10.0, 10.0, z0=-60.0, z1=60.0)]
+    wall = [_strip(10.0, 10.0 + PC.WALL_STRIP, z0=a, z1=a + 20.0) for a in range(-60, 60, 20)]
+    tris = np.array(_pair(-10, 10, -60, 60) + _pair(10, 60, -20, 0), float)
+    road = np.array([True, True, False, False])
+    floors, walls = PC.side_roads(tris, road, lap, lap, wall)
+    assert all(_under(floors, x, z) for x in (12, 35, 58) for z in (-18, -10, -2))
+    assert not any(_under(walls, x, z) for x in (11, 13, 35, 58) for z in (-18, -10, -2))
+    assert _under(walls, 61, -10) and all(_under(walls, 35, z) for z in (-20.5, 0.5))           # its end and its two sides
+    assert all(_under(walls, 12, z) for z in (-50, -30, 10, 30, 50))                            # the walls of the lap
+    # a small one, and a group with road in it (another street of the course), stay closed
+    small = np.array(_pair(-10, 10, -60, 60) + _pair(10, 30, -20, 0), float)
+    assert PC.side_roads(small, road, lap, lap, wall) == ([], wall)
+    assert PC.side_roads(tris, np.array([True, True, False, True]), lap, lap, wall) == ([], wall)
+
+
+def test_the_side_road_of_highland_is_open(roms):
+    """GitHub issue 11: in reverse, a car on the drawn side road after the start crashed into nothing."""
+    from vrtools.convert import ps2course as PC
+    course = D.course_source(roms["JAPAN"], "HIGHLAND")
+    col = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0))).collision
+    walls = [q for q, s in zip(col.quads, col.surface) if s == 5]
+    floor = [q for q, s in zip(col.quads, col.surface) if s != 5]
+    for x, z in ((-235.0, -300.0), (-215.0, -310.0), (-205.0, -330.0), (-185.0, -345.0)):
+        assert _under(floor, x, z) and not _under(walls, x, z)
+    assert _under(walls, -180.0, -355.0)                                                        # the striped barrier at its end
