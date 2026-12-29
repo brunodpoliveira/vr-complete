@@ -978,7 +978,7 @@ inline constexpr const char *UNIFIED = "unified";
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
-inline constexpr int UNIFIED_VERSION = 48;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
+inline constexpr int UNIFIED_VERSION = 49;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
                                             // 8: the lanes of the 32X courses join the ground as verges, report D6. 9: the sign
                                             // of Bay Bridge's pit, report 26. 10: the line and the brackets of that pit. 11: the
                                             // faces of the cars draw from one side and sort at their nearest corner, report 4.
@@ -1037,7 +1037,10 @@ inline constexpr int UNIFIED_VERSION = 48;  // (6: the start jingle by the level
                                             // the yellow lines with the START gate over them,
                                             // as wide and as high as on the 32X (GitHub issue 12). 48: all
                                             // letters of that gate in front of its banner, and no hidden
-                                            // side of a 32X C.P. post over its front (GitHub issue 12)
+                                            // side of a 32X C.P. post over its front (GitHub issue 12). 49: these
+                                            // letters on the banner again, a wall at the river bend of Highland,
+                                            // its side road open in reverse, and lines that keep the other drivers
+                                            // off the walls of the 32X courses (GitHub issues 11 and 12)
 // The custom pack's version file: 2 with " cars" when the build had the discs (batch 8: the cars of the unified pack).
 // 3: Bay Bridge's pit stop, and the pit lane of a track (report 12). 4: the sign of Bay Bridge's pit (report 26). 5: the
 // line and the brackets of that pit. 6: the fork of a track, and the lap credits of its road (report 24). 7: the faces of
@@ -1062,6 +1065,13 @@ inline constexpr const char *VERSION_FILE = "pack-version.txt";
 // The custom pack (docs/ROADMAP.md, M11): the arcade courses and the player's own tracks, built from the folders in
 // <data folder>/tracks (docs/CUSTOM-TRACKS.md).
 inline constexpr const char *CUSTOM = "custom";
+// The set of real circuits (his word of 2026-12-28: "we'll make a new pack with real world race tracks"): the arcade courses
+// and ten circuits, which come with the program as finished tracks (tools/games/vr/circuits, made by
+// tools/vr/custom/real_track.py). The builder makes it as a custom pack. The player starts the first build in Menu > Courses,
+// because ten tracks take much longer than the other sets. Its version file: 1, the first. Raise it when CUSTOM_VERSION
+// goes up, and when a circuit changes.
+inline constexpr const char *CIRCUITS = "circuits";
+inline constexpr int CIRCUITS_VERSION = 1;
 // The arcade and 32X pack (GitHub issue 3, 2026-12-03): the arcade courses with Highland and Sand Park, and the two cars of the
 // 32X ROM, for a player who has that ROM and no disc. The program builds it by itself when it finds the ROM in the ROM folder.
 // Its version file: 1, the first. 2: the time of Highland and Sand Park follows their length (docs/ROADMAP.md).
@@ -1087,9 +1097,11 @@ inline constexpr const char *CUSTOM = "custom";
 // issue 11). 25: a floor and a wall on the slopes of Sand Park, no verge across the road of a fork, and the
 // solid posts of a C.P. gantry at its drawn posts, solid walls at the building of Sand Park, and the start on the yellow lines, with the
 // START gate as wide and as high as on the 32X (GitHub issue 12). 26: all letters of that gate in front of its banner, and no hidden
-// side of a C.P. post over its front (GitHub issue 12).
+// side of a C.P. post over its front (GitHub issue 12). 27: these letters on the banner again (the renderer orders them now), and a
+// wall at the river bend of Highland, where a car went through a gap and drove on the water, its side road open in reverse, and lines
+// that keep the other drivers off the walls (GitHub issues 11 and 12).
 inline constexpr const char *ARCADE32X = "arcade32x";
-inline constexpr int ARCADE32X_VERSION = 26;
+inline constexpr int ARCADE32X_VERSION = 27;
 // The Saturn pack (his word of 2026-12-04: "Give the program's Saturn pack the extra ROM room; i've no intention of it being
 // a valid MAME rom"): the program builds it with the ROM room past the board's sizes (`--pack saturn-room`), so it has 40
 // cars, the time trial, the course vote and the cars of the Saturn disc. MAME does not run it. Its version file: 1, the
@@ -1111,7 +1123,7 @@ inline constexpr const char *SATURN = "saturn";
 inline constexpr const char *PS2 = "ps2";
 inline constexpr int PS2_VERSION = 3;
 inline constexpr int SATURN_VERSION = 11;
-inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", ARCADE32X, CUSTOM };
+inline constexpr const char *NAMES[] = { UNIFIED, "saturn", "ps2", ARCADE32X, CUSTOM, CIRCUITS };
 
 std::vector<std::string> built(const std::string &data)
 {
@@ -1131,7 +1143,7 @@ std::vector<std::string> courses_of(const std::string &data, const std::string &
 	std::error_code ec;
 	const fs::path folder = fs::path(data) / "packs" / name, zip = folder / "vr.zip", cache = folder / "courses.txt";
 	const std::string stamp = "set " + std::to_string(fs::file_size(zip, ec)) + " " +
-		std::to_string(fs::last_write_time(zip, ec).time_since_epoch().count());
+		std::to_string((long long)fs::last_write_time(zip, ec).time_since_epoch().count());   // (a 128-bit number in Clang's library: Mac, Android)
 	std::vector<std::string> names;
 	{
 		std::ifstream in(cache);
@@ -1259,13 +1271,26 @@ std::string add_deluxe_rom(const std::string &file, const std::string &roms)
 // The folder with the player's custom tracks: a folder for each track, with a track.obj in it.
 std::string tracks_folder(const std::string &data) { return (std::filesystem::path(data) / "tracks").string(); }
 
+// The folder with the real circuits that come with the program: VR_CIRCUITS_PATH, else the folder beside the program (a
+// download), else the one of the source tree (a development build). Empty: not found.
+std::string circuits_folder()
+{
+	std::error_code ec;
+	if (const char *e = getenv("VR_CIRCUITS_PATH"); e && *e) return e;
+	const char *base = SDL_GetBasePath();
+	const std::filesystem::path here = base ? base : "";
+	for (const std::filesystem::path &p : { here / "circuits", here / "../../tools/games/vr/circuits" })
+		if (std::filesystem::is_directory(p, ec)) return std::filesystem::weakly_canonical(p, ec).string();
+	return {};
+}
+
 // How many custom tracks the folder has, and when the newest file of them changed.
-int custom_tracks(const std::string &data, std::filesystem::file_time_type *newest = nullptr)
+int tracks_in(const std::string &folder, std::filesystem::file_time_type *newest = nullptr)
 {
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	int count = 0;
-	for (const fs::directory_entry &track : fs::directory_iterator(tracks_folder(data), ec)) {
+	for (const fs::directory_entry &track : fs::directory_iterator(folder, ec)) {
 		if (!track.is_directory(ec) || !fs::is_regular_file(track.path() / "track.obj", ec)) continue;
 		count++;
 		if (newest)
@@ -1273,6 +1298,22 @@ int custom_tracks(const std::string &data, std::filesystem::file_time_type *newe
 				if (file.is_regular_file(ec)) *newest = std::max(*newest, file.last_write_time(ec));
 	}
 	return count;
+}
+int custom_tracks(const std::string &data, std::filesystem::file_time_type *newest = nullptr) { return tracks_in(tracks_folder(data), newest); }
+
+// The set of real circuits is built again with no question when it is from an older version, or when it has no disc cars and
+// the discs are there now. (Not by file times, as the custom pack: a new download can have new times on the same tracks.)
+bool circuits_wanted(const std::string &data)
+{
+	std::error_code ec;
+	const std::filesystem::path pack = std::filesystem::path(data) / "packs" / CIRCUITS;
+	if (!std::filesystem::is_regular_file(pack / "vr.zip", ec) || !tracks_in(circuits_folder())) return false;
+	std::ifstream in(pack / VERSION_FILE);
+	int version = 0;
+	std::string with;
+	if (!(in >> version) || version < CIRCUITS_VERSION) return true;
+	in >> with;
+	return with != "cars" && all_built(data) && !disc_of(data, "saturn").empty() && !disc_of(data, "ps2").empty();
 }
 
 // The custom pack is built when the folder has a track and the pack is not there, or a file of a track is newer than it.
@@ -1531,10 +1572,10 @@ bool start(const std::string &data, const std::string &roms, const std::string &
 	namespace fs = std::filesystem;
 	std::error_code ec;
 	const bool ps2 = name == "ps2", unified = name == UNIFIED;   // (the unified pack: `disc` is the Saturn disc)
-	const bool custom = name == CUSTOM;                           // (the custom pack: `disc` is the folder of the tracks)
+	const bool custom = name == CUSTOM || name == CIRCUITS;       // (a pack of tracks: `disc` is the folder of the tracks)
 	const bool arcade32x = name == ARCADE32X;                     // (the arcade and 32X pack: `disc` is the 32X ROM)
 	if (!unified && !custom && !arcade32x && !find_pack(name)) {
-		error = "No such course pack: " + name + " (saturn, ps2, unified, arcade32x or custom).";
+		error = "No such course pack: " + name + " (saturn, ps2, unified, arcade32x, custom or circuits).";
 		return false;
 	}
 	if (custom && !fs::is_directory(disc, ec)) { error = "No such folder of tracks: " + disc; return false; }
@@ -1695,7 +1736,7 @@ int poll(job &j, bool wait, std::string &error)
 	// enough: a background process has none)
 	if (code != 0 || !fs::is_regular_file(j.work / "vr.zip", ec) || !fs::is_regular_file(j.work / "build-report.txt", ec)) {
 		const bool packed = !packed_builder().empty();
-		error = j.name == CUSTOM ? custom_failure_reason(j.log, packed) : failure_reason(j.log, packed);
+		error = j.name == CUSTOM || j.name == CIRCUITS ? custom_failure_reason(j.log, packed) : failure_reason(j.log, packed);
 		fprintf(stderr, "course pack %s: the builder failed (exit %d): %s\n", j.name.c_str(), code, error.c_str());
 		if (error == STOPPED_AT_START) {
 			// (for a report on GitHub: what else is in its report, such as an emulator's lines)
@@ -1724,6 +1765,10 @@ int poll(job &j, bool wait, std::string &error)
 	if (j.name == CUSTOM) {
 		std::ofstream out(j.pack / VERSION_FILE);
 		out << CUSTOM_VERSION << (j.cars ? " cars" : "") << "\n";
+	}
+	if (j.name == CIRCUITS) {
+		std::ofstream out(j.pack / VERSION_FILE);
+		out << CIRCUITS_VERSION << (j.cars ? " cars" : "") << "\n";
 	}
 	if (j.name == ARCADE32X) {
 		std::ofstream out(j.pack / VERSION_FILE);
@@ -1796,6 +1841,9 @@ std::string pick_disc(const pack_info &pack, SDL_Window *window)
 // (docs/ROADMAP.md, M2). The builds then run while the game starts with the arcade courses.
 void ask_first_discs()
 {
+#ifdef __ANDROID__
+	return;   // (no builder on a phone: the start screen imports a set that the desktop program built)
+#endif
 	if (getenv("M1_HIDDEN")) return;
 	session.asked = true;
 	for (const pack_info &pack : PACKS) {
@@ -1840,6 +1888,11 @@ void relaunch()
 	for (const std::string &w : session.relaunch) args.push_back(w.c_str());
 	args.push_back(nullptr);
 	if (session.relaunch.empty()) return;
+#ifdef __ANDROID__
+	// (an app cannot start itself as a new process: the start screen sees this file and starts the game again)
+	std::ofstream(std::string(SDL_GetAndroidInternalStoragePath()) + "/restart-game") << "1\n";
+	return;
+#endif
 	// (a hidden test run starts nothing: the next run would press the test's keys again)
 	if (getenv("M1_HIDDEN")) { fprintf(stderr, "course pack: (hidden: the program is not started again)\n"); return; }
 	SDL_Process *next = SDL_CreateProcess(args.data(), false);
@@ -3029,6 +3082,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			return course_packs::unified_has_deluxe(data_dir) ? "Arcade, Saturn, PS2 and 32X (15 courses)" : "Arcade, Saturn and PS2 (13 courses)";
 		if (name == course_packs::ARCADE32X) return "Arcade and 32X (5 courses)";
 		return name == course_packs::CUSTOM ? "Arcade and custom tracks" :
+			name == course_packs::CIRCUITS ? "Arcade and real circuits (13 courses)" :
 			name == "saturn" ? "Arcade and Saturn (10 courses)" : name == "ps2" ? "Arcade and PS2 (6 courses)" : "Arcade (3 courses)";
 	};
 	auto pack_choices = [&] {
@@ -3077,6 +3131,15 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 		pack_queue.push_back({ course_packs::CUSTOM, course_packs::tracks_folder(data_dir) });
 		start_next_pack();
 	};
+	// The set of real circuits follows the version of the program, after the player built it one time (circuits_wanted). A
+	// build that failed is not tried again in this run: Enter on its row in Menu > Courses tries it.
+	bool circuits_tried = false;
+	auto queue_circuits = [&] {
+		if (!has_course_packs || circuits_tried || pack_job.running() || !pack_queue.empty() || !course_packs::circuits_wanted(data_dir)) return;
+		circuits_tried = true;
+		pack_queue.push_back({ course_packs::CIRCUITS, course_packs::circuits_folder() });
+		start_next_pack();
+	};
 	// The unified pack follows the two packs with no question (the discs are the ones they were built from).
 	auto queue_unified = [&] {
 		if (!has_course_packs || pack_job.running() || !pack_queue.empty() || !course_packs::unified_wanted(data_dir, course_packs::session.roms)) return;
@@ -3118,6 +3181,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 	queue_unified();
 	queue_arcade32x();
 	queue_custom();
+	queue_circuits();
 	std::array<uint64_t, 5> next_picture{};
 	lan_picture_grace lan_picture_wait;
 	bool shape_restart = false;
@@ -3941,6 +4005,13 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			}};
 		set.below = [&]() -> std::string { return wanted_pack == current_pack ? "" : "Press Enter to start the game again with these courses."; };
 		page.items.push_back(std::move(set));
+#ifdef __ANDROID__
+		// The builder is a desktop program. A phone gets a set from it as a zip file.
+		page.items.push_back({"Add courses", "Build the set with the desktop program. Make a zip file of its folder in packs, and copy "
+			"the file to this device. Then quit the game and press Import course set on the start screen.",
+			[]() -> std::string { return "On the start screen"; }, {}, {}});
+		return page;
+#endif
 		page.items.push_back({"Add courses", "", {}, {}, {}, true, {}, true});
 		for (const course_packs::pack_info &pack : course_packs::PACKS) {
 			const std::string name = pack.name;
@@ -4034,6 +4105,42 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 						!course_packs::arcade32x_wanted(data_dir, course_packs::session.roms) && !rebuild_confirmed(name)) return;
 					arcade32x_tried = true;
 					pack_queue.push_back({ name, rom });
+					start_next_pack();
+					join_overlay.refresh();
+				}};
+			row.below = [&, name]() -> std::string {
+				if (pack_job.running() && pack_job.name == name) return course_packs::last_progress(pack_job.log);
+				if (const std::string ask = rebuild_question(name); !ask.empty()) return ask;
+				const auto why = pack_errors.find(name);
+				return why == pack_errors.end() ? "" : why->second;
+			};
+			page.items.push_back(std::move(row));
+		}
+		// The set of real circuits (docs/CUSTOM-TRACKS.md, "Real circuits"): the tracks come with the program.
+		{
+			const std::string name = course_packs::CIRCUITS;
+			menu_item row{"Real circuits",
+				"Ten real circuits with the arcade courses in one set: Interlagos, Monaco, Suzuka, Spa, Monza, Le Mans, COTA, Laguna "
+				"Seca, Fuji Speedway and Autopolis. This set needs no disc. Press Enter to build it while you play: it takes much "
+				"longer than the other sets. Map data (c) OpenStreetMap contributors, ODbL 1.0.",
+				[&, name]() -> std::string {
+					if (pack_job.running() && pack_job.name == name) return "Building: " + std::to_string(pack_job.minutes()) + " min";
+					for (const auto &waiting : pack_queue) if (waiting.first == name) return "Waiting";
+					if (!course_packs::tracks_in(course_packs::circuits_folder())) return "Not in this download";
+					const auto built = course_packs::built(data_dir);
+					const bool have = std::find(built.begin(), built.end(), name) != built.end();
+					return have && !course_packs::circuits_wanted(data_dir) ? "Added" : "Not built";
+				},
+				{},
+				[&, name] {
+					if (pack_job.running() || !pack_queue.empty()) { join_overlay.toast("A build is running."); return; }
+					const std::string folder = course_packs::circuits_folder();
+					if (!course_packs::tracks_in(folder)) { join_overlay.toast("The folder circuits is not beside the program."); return; }
+					const auto built = course_packs::built(data_dir);
+					if (std::find(built.begin(), built.end(), name) != built.end() && !course_packs::circuits_wanted(data_dir) &&
+						!rebuild_confirmed(name)) return;
+					circuits_tried = true;
+					pack_queue.push_back({ name, folder });
 					start_next_pack();
 					join_overlay.refresh();
 				}};
@@ -6712,7 +6819,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					const std::string &n = pack_job.name;
 					const std::string what = n == course_packs::UNIFIED ? "the Arcade, Saturn, PS2 and 32X set" : n == course_packs::ARCADE32X ?
 						"the Arcade and 32X set" : n == course_packs::CUSTOM ?
-						"your custom tracks" : n == "saturn" ? "the Saturn courses" : n == "ps2" ? "the PS2 courses" : "the courses";
+						"your custom tracks" : n == course_packs::CIRCUITS ? "the real circuits" : n == "saturn" ? "the Saturn courses" : n == "ps2" ? "the PS2 courses" : "the courses";
 					build_notice = "Building " + what + (step.empty() ? std::string("...") : ": " + step);
 				}
 				notice = build_notice;
@@ -6985,6 +7092,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (state == 0) tell_variants();   // (the Game page's course list has the new courses at once)
 			const bool unified = name == course_packs::UNIFIED;
 			const std::string title = unified ? "courses in one list" : name == course_packs::CUSTOM ? "custom tracks" :
+				name == course_packs::CIRCUITS ? "real circuits" :
 				name == course_packs::ARCADE32X ? "Arcade and 32X courses" :
 				course_packs::find_pack(name)->title;
 			if (state == 0 && unified && cabinets[0]->config.course_pack != "arcade") {
@@ -7003,6 +7111,7 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			if (state == 0 && !unified) queue_unified();
 			if (!pack_job.running()) queue_arcade32x();
 			if (!pack_job.running()) queue_custom();
+			if (!pack_job.running()) queue_circuits();
 			if (join_overlay.ready() && join_overlay.is_open() && (state >= 0 || now >= pack_refresh)) {
 				join_overlay.refresh();
 				pack_refresh = now + 5000000000ull;

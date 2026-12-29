@@ -649,6 +649,17 @@ def _records(bank: int, src: int, dst: int, nbytes: int, what: str = "copy", ban
     return out
 
 
+MORE_MARGIN = 0x1000                                     # erased bytes left after the last used byte (`more_room`)
+
+
+def more_room(data, bank: int, start: int) -> int:
+    """The window address where the course data goes on in `bank`: `start`, or a place after the last used byte of the bank when a
+    large custom track is past `start` (vr-complete, 2026-12-28: the set of ten real circuits)."""
+    part = bytes(data[bank * 0x100000:(bank + 1) * 0x100000])
+    used = len(part.rstrip(b"\xff"))
+    return max(start, _align(0x100000 + used + MORE_MARGIN, 0x100)) if 0x100000 + used > start else start
+
+
 def _put(rs_parts: dict, space: str, addr: int, blob: bytes) -> None:
     """Write `blob` at `addr` of `space` (program, boot, bank3, polygon) in the mutable copies `rs_parts`, checked erased."""
     if space.startswith("bank"):                        # (vr-complete, M6b: a data bank by its number, not only bank 3)
@@ -846,6 +857,7 @@ def build(rs: RomSet, modules: list[Module], table: list | None = None, test_loa
                 if a + len(blob) > cd_end and cd_bank == 3 and banks > COURSE_DATA_MORE[0]:
                     cd_end3 = a
                     cd_bank, a, cd_end = COURSE_DATA_MORE
+                    a = more_room(parts["data"], cd_bank, a)
                 if a + len(blob) > cd_end:
                     raise PatchError(f"the storm's course data do not fit their block at entry {e} {name}")
                 _put(parts, f"bank{cd_bank}", a, blob)

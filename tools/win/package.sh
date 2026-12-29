@@ -134,6 +134,7 @@ RC
 	release_assets $G "$P/assets"
 	cp $README_WIN "$P/README.txt"
 	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/START HERE.txt"   # (vr-complete: the guide for a new player, batch 7c)
+	[ "$G" != vr ] || cp -R tools/games/vr/circuits "$P/"   # (vr-complete: the ten real circuits, with their attribution in each file)
 	cp build/LICENSES.txt "$P/"
 	rm -f "$W/$ZIP"
 	(cd "$W" && zip -qr "$ZIP" "$EXE")

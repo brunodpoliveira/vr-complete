@@ -544,6 +544,7 @@ public:
 		int col = 0;
 		uint32_t obj = 0;      // the model it came from (its polygon data's address)
 		bool foreground = false;
+		bool flat_rule = false;     // vr-complete: a face of a 32X course with a sort rule (flat_face_depth)
 		uint16_t occlusion_group = 0;
 		uint32_t rt_source = UINT32_MAX;
 		bool rt_shadow = true;
@@ -1368,6 +1369,13 @@ private:
 	bool m_rt_reflections_half = false;
 	bool m_rt_shadows_half = false;
 	glm::vec3 rt_light(view_t *view) const;
+	// The light of the moon of the night skybox (GitHub issue 7), in the frame of view_t::light. False: not a night race, or
+	// the program does not know yet where the moon is.
+	static constexpr float MOON_COLUMN = 1270.0f;     // the moon's place on the panorama of 2048 columns
+	bool moon_light(glm::vec3 &light) const;
+	// what the grade of a sky picture depends on: the grade, and at night the shape of the screen (the moon stays round)
+	uint64_t sky_grade_key() const { return m_grade_gen + (night_sky() && sky_stretched() ? uint64_t(m_ext) << 32 : 0); }
+	mutable glm::vec3 m_moon_world{};                 // the direction to the moon in the world, level (zero: not known)
 	// The local lights of the ray tracer for the triangles of this batch: the emissive faces and the game's world_lights,
 	// the nearest max_local_lights.
 	std::vector<model1_raytrace::local_light> frame_lights(const view_t *view) const;
@@ -1422,6 +1430,7 @@ private:
 
 	void        sort_quads() const;
 	void        order_object_parts() const;
+	void        order_flat_faces() const;   // vr-complete: the 32X courses (face_order.h)
 	void        unsort_quads() const;
 	void        draw_quads(bitmap_rgb32 &bitmap, const rectangle &cliprect);
 	void        raster_quads(bitmap_rgb32 &bitmap, view_t *view, int count, const glm::vec3 *light_override = nullptr);   // draw_quads' drawing (the CPU's)

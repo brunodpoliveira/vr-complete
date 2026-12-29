@@ -1545,7 +1545,8 @@ private:
 	static const char *pack_words(const std::string &pack)
 	{
 		return pack == "unified" ? "the Arcade, Saturn, PS2 and 32X set" : pack == "saturn" ? "the Saturn courses" : pack == "ps2" ? "the PS2 courses" :
-			pack == "arcade32x" ? "the Arcade and 32X set" : pack == "custom" ? "the custom tracks" : "the arcade courses";
+			pack == "arcade32x" ? "the Arcade and 32X set" : pack == "custom" ? "the custom tracks" :
+			pack == "circuits" ? "the real circuits" : "the arcade courses";
 	}
 	void apply_course_choice()
 	{

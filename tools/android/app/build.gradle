@@ -50,7 +50,10 @@ def gameAssets = []
 games.each { id, game ->
     gameAssets << tasks.register("prepare${id.capitalize()}Assets", Sync) {
         into new File(generatedGameAssets, id)
-        into("assets/games/${id}") { from new File(repo, "assets/games/${id}/${id}_map.txt") }
+        into("assets/games/${id}") {
+            from new File(repo, "assets/games/${id}/${id}_map.txt")
+            if (id == 'vr') from new File(repo, 'assets/games/vr/vr_pack_map.txt')   // vr-complete: the course sets' own map
+        }
         into("assets/games/${id}/icon") { from new File(repo, "assets/games/${id}/icon/icon.png") }
     }
 }

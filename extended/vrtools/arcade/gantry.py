@@ -344,15 +344,15 @@ def install_start_lettering(rs: RomSet, address: int) -> Lettered:
 # copy is WIDE_TALL times the arcade's.
 # The faces of the posts are one-sided in the copy. A face sorts at its nearest corner, and the top of a post piece slants a little. So
 # the front face can have the same depth as the hidden side face beside it, and then the hidden one, which is dark, drew over the
-# front. A post is a closed box, so no hidden face has to draw. The letters stand WIDE_LETTERS units farther from the banner. The higher
-# banner leans more, and from a high camera a strip of it had a corner nearer than a letter in front of it, so it drew over the letter
-# (up to 26 % of the letters). The two SOLID posts come from the handler. It puts their distance from the
+# front. A post is a closed box, so no hidden face has to draw. The letters stay at their place on the banner. In 0.10.7 they stood 1.5
+# units farther from it, because a strip of the higher banner drew over them from a high camera. From the side they then floated beside
+# the banner. The renderer now compares the faces of one gate (`src/machine/face_order.h`), so the letters draw over the banner without
+# that distance. The two SOLID posts come from the handler. It puts their distance from the
 # middle in R0 and goes on at WIDE_COMMON, as the arcade's five gantry handlers do (0xffb07f to 0xffb0ab). So a course gets a handler
 # of its own too.
 ARCADE_POST = 16.5                # the distance of the start gantry's posts from its middle (the number in the handler 0xffb07f)
 WIDE_COMMON = 0xFFB0B3            # boot ROM: where the gantry handlers go on, with that distance in R0
 WIDE_TALL = 19.4 / 12.5           # each height of the wide gate, the arcade's = 1
-WIDE_LETTERS = 1.5                # the letters of the wide gate stand this much farther from the banner, on its two sides
 WIDE_FROM, WIDE_TO = 11.6, 16.25  # model units: the banner ends inside the first, and the posts begin at the second
 WIDE_BLOCK = (0x32F800, 0x330000) # program ROM, second megabyte: the end of the room of `propframes.PROP_FRAMES`
 WIDE_SLOT = LIST_BYTES + 16       # for each course: its list (32 pointers, 32 records), then its handler
@@ -390,19 +390,6 @@ def post_records(rs: RomSet, poly: int, size: int) -> list[int]:
     return out
 
 
-def letter_shifts(rs: RomSet, start: Installed) -> list[dict[tuple, float]]:
-    """For each frame of `start`: how far each corner of a letter goes along z, away from the banner: {corner: WIDE_LETTERS or its
-    negative}. The last `start.letters` quads of a frame are the copies behind the banner (`install_start_gantry`)."""
-    frames = [quads(decode_object(rs.polygons, at, start.size), start.tex) for at in start.objects]
-    parts = gantry_parts([f[:-start.letters] for f in frames])
-    out = []
-    for f in frames:
-        shift = {p: parts.front * WIDE_LETTERS for i in parts.letters for p in f[i].p}
-        shift.update({p: -parts.front * WIDE_LETTERS for q in f[-start.letters:] for p in q.p})
-        out.append(shift)
-    return out
-
-
 def wide_handler(post: float) -> bytes:
     from vrtools.arcade.v60asm import asm
     return asm("movf.s imm,reg", float(post), "r0") + asm("jmp abs", WIDE_COMMON)
@@ -417,13 +404,11 @@ def install_wide_start_gantry(rs: RomSet, start: Installed, slot: int, post: flo
     address, handler = wide_start_addresses(slot)
     alloc, placed = Allocator(poly_free_runs(rs)), []
     count = 6 + 10 * (start.size + 1)                              # words of a frame: two points, the records, the end marker
-    posts, shifts = post_records(rs, start.objects[0], start.size), letter_shifts(rs, start)
+    posts = post_records(rs, start.objects[0], start.size)
     points = [0, 3] + [6 + 10 * r + k for r in range(start.size) for k in (4, 7)]        # the x of each point
-    for at, shift in zip(start.objects, shifts):
+    for at in start.objects:
         words = list(struct.unpack_from(f"<{count}I", rs.polygons, 4 * at))
         for w in points:
-            corner = struct.unpack("<3f", struct.pack("<3I", *words[w:w + 3]))
-            words[w + 2] = struct.unpack("<I", struct.pack("<f", corner[2] + shift.get(corner, 0.0)))[0]
             x = struct.unpack("<f", struct.pack("<I", words[w]))[0]
             words[w] = struct.unpack("<I", struct.pack("<f", wide_x(x, post)))[0]
             y = struct.unpack("<f", struct.pack("<I", words[w + 1]))[0]

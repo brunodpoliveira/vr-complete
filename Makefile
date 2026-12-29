@@ -329,6 +329,13 @@ test-model1-sky: $(BIN)/model1_sky_test
 	$(BIN)/model1_sky_test
 .PHONY: test-model1-sky
 
+# The drawing order of the flat faces of a 32X course (src/machine/face_order.h). It needs no game data.
+$(BIN)/face_order_test: tests/face_order_test.cpp src/machine/face_order.h | $(BIN)
+	$(CXX) $(CXXFLAGS) $< -o $@
+test-face-order: $(BIN)/face_order_test
+	$(BIN)/face_order_test
+.PHONY: test-face-order
+
 $(BIN)/model1_video_test: $(OBJ)/tests/model1_video_test.o $(GAMES_LINK) $(call objs,$(RT) $(NATIVE)) $(REC_NONE) $(SLJIT_OBJ) $(CORO_OBJ)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)

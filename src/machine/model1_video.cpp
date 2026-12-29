@@ -1,3 +1,4 @@
+#include "face_order.h"
 #include "model1.h"
 #include "model1_raytrace.h"
 #include "android_frame_trace.h"
@@ -54,6 +55,8 @@ bool model1::sync_replay_render_settings(const model1 &source)
 		m_saturation = source.m_saturation;
 		rebuild_grade();
 	}
+	// (a replay camera turns the sky without the scroll of the game, so a replay takes the place of the moon from the race)
+	if (source.m_moon_world != glm::vec3(0)) m_moon_world = source.m_moon_world;
 	m_rt_shadows_setting = source.m_rt_shadows_setting;
 	m_rt_reflections_setting = source.m_rt_reflections_setting;
 	m_rt_shadows_half = source.m_rt_shadows_half;
@@ -799,6 +802,7 @@ void model1::sort_quads() const
 			return a->compare(b) < 0;
 		});
 		order_object_parts();
+		order_flat_faces();
 		return;
 	}
 	// Stable depth passes retain the original address order for equal depths.
@@ -839,6 +843,40 @@ void model1::sort_quads() const
 	}
 	for (int i = 0; i < count; i++) m_quadind[i] = &m_quadbase[from[i].index & 0x7fffffffu];
 	order_object_parts();
+	order_flat_faces();
+}
+
+// The faces of a 32X course that the sort rules of the 32X put in a wrong order (vr-complete, GitHub issues 11 and 12): face_order.h.
+void model1::order_flat_faces() const
+{
+	const int count = int(m_quadpt - m_quadbase);
+	static const bool off = getenv("M1_FLAT_ORDER") && !atoi(getenv("M1_FLAT_ORDER"));   // testing: the order of the 32X rules
+	if (off || std::none_of(m_quadind.get(), m_quadind.get() + count, [](const quad_t *q) { return q->flat_rule; })) return;
+	thread_local std::vector<face_order::face> faces;
+	thread_local std::vector<int> places;
+	thread_local std::vector<quad_t *> before;
+	faces.clear();
+	places.clear();
+	before.assign(m_quadind.get(), m_quadind.get() + count);
+	for (int i = 0; i < count; i++) {
+		const quad_t &q = *before[size_t(i)];
+		if (q.foreground || !q.p[0]) continue;
+		face_order::face f;
+		for (int k = 0; k < 4; k++) {
+			f.z[k] = q.p[k]->z;
+			f.sx[k] = q.p[k]->fx; f.sy[k] = q.p[k]->fy;
+		}
+		f.flat = q.flat_rule;
+		f.lies = (q.col & MOIRE) != 0;
+		f.object = q.flat_rule || q.occlusion_group || f.lies ? 0 : uint32_t(q.obj);   // (a car has an occlusion group)
+		f.index = uint32_t(i);
+		faces.push_back(f);
+		places.push_back(i);
+	}
+	const view_t &v = *m_view;
+	const face_order::lens lens{(v.xc + v.viewx + v.ext) * v.scale, (v.yc - v.viewy) * v.scale, v.zoomx * v.scale, -v.zoomy * v.scale};   // (project_point)
+	if (!face_order::order_faces(faces, lens)) return;
+	for (size_t i = 0; i < faces.size(); i++) m_quadind[size_t(places[i])] = before[faces[i].index];
 }
 
 void model1::order_object_parts() const
@@ -1200,10 +1238,37 @@ void model1::add_world_lights(const view_t *view, std::vector<model1_raytrace::l
 	}
 }
 
+// The panorama scrolls with the camera, so its scroll says where the moon is: its column, less the column at the middle of the
+// picture, is its angle from the way the camera looks. The world direction stays the same over a race: it is kept, and it
+// follows a new measure slowly, because the scroll has whole columns only and comes a little after the camera. The moon stands
+// 35 degrees high for the shadows. (On the panorama it is lower. Lower light makes shadows many times longer than a car.)
+bool model1::moon_light(glm::vec3 &light) const
+{
+	std::array<float, 12> c;
+	if (!night_sky()) { m_moon_world = {}; return false; }
+	if (!world_camera_now(c)) return false;
+	const glm::vec3 right(c[0], c[1], c[2]), up(c[3], c[4], c[5]), ahead(c[6], c[7], c[8]);   // the axes of the world in the view
+	if (m_sky_now && !m_replay_camera_active && !m_free_cam) {
+		const float turn = (MOON_COLUMN - float(m_sky_base) - SCREEN_W / 2.0f) * (6.283185307179586f / 2048.0f);
+		const glm::vec3 seen(std::sin(turn), 0.0f, std::cos(turn));                          // the view's own frame
+		glm::vec3 world(glm::dot(seen, right), 0.0f, glm::dot(seen, ahead));
+		const float length = glm::length(world);
+		if (length > 0.1f) {
+			world /= length;
+			m_moon_world = glm::dot(world, m_moon_world) < 0.98f ? world : glm::normalize(m_moon_world + (world - m_moon_world) * 0.02f);
+		}
+	}
+	if (m_moon_world == glm::vec3(0)) return false;
+	static constexpr float LEVEL = 0.8191520f, HIGH = 0.5735764f;                             // 35 degrees
+	light = -((m_moon_world.x * right + m_moon_world.z * ahead) * LEVEL + up * HIGH);
+	return true;
+}
+
 glm::vec3 model1::rt_light(view_t *view) const
 {
 	glm::vec3 light = view->light;
-	if (m_regions.replay_presentation && m_replaying && m_replay_world_turn &&
+	const bool moon = moon_light(light);
+	if (!moon && m_regions.replay_presentation && m_replaying && m_replay_world_turn &&
 		(!m_replay_older || m_replay_extra)) {
 		// The list's light is in its recorded camera frame; shadow casters are in the
 		// interpolated frame. Transport the light with them before changing replay views.
@@ -2441,8 +2506,10 @@ void model1::push_object(uint32_t tex_adr, uint32_t poly_adr, uint32_t size, flo
 		// colour word: 1 the average depth of its corners, 2 the nearest, 3 the farthest, 4, 5 and 6 the farthest plus 24, 16
 		// and 36 units (the road and the sand, so a line or a fence comes after them), 7 the farthest less 1/8 unit (a line on its
 		// road). 0: the z mode of the record, as above.
-		if (((surface.material >> 10) & 3) == 2 && (surface.material >> 12) & 7)
+		if (((surface.material >> 10) & 3) == 2 && (surface.material >> 12) & 7) {
 			cquad.z = flat_face_depth((surface.material >> 12) & 7, *old_p1, *old_p0, *p0, *p1);
+			cquad.flat_rule = true;
+		}
 		if (surface.depth_bias != 0) {
 			// Bias only the drawn face, leaving the inherited flat-depth register intact.
 			glm::vec3 offset = glm::normalize(vn_model) * surface.depth_bias;

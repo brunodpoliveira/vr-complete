@@ -1405,10 +1405,17 @@ def reverse_annex(rs: RomSet, count: int) -> dict[str, int]:
     rel["race"] = (rel["maps"] + LOAD_SIZE * count + 15) // 16 * 16
     rel["end"] = rel["race"] + RACE_BLOB_BYTES * count
     regions = annex_regions()
+    # vr-complete (2026-12-28, the set of ten real circuits): the storm's blocks in the colour run are written later, so they look
+    # erased here. 13 variants fitted in the run only over one of them (`weather.layout.check` stopped the build). 15 are too long
+    # for the run, and fewer end before the block, so no other set moves.
+    storm = []
+    if shape.blocks_base() is not None:
+        from vrtools.arcade.weather import layout as weather_layout
+        storm = [(b.start, b.start + b.size) for b in weather_layout.blocks() if b.space == "program"]
     for lo, hi in regions:
         for m in re.finditer(rb"\xff{%d,}" % (rel["end"] + 2 * ANNEX_MARGIN), rs.program[lo - V60_PROGRAM:hi - V60_PROGRAM]):
             load = (lo + m.start() + ANNEX_MARGIN + 15) // 16 * 16
-            if load + rel["end"] <= lo + m.end() - ANNEX_MARGIN:
+            if load + rel["end"] <= lo + m.end() - ANNEX_MARGIN and not any(a < load + rel["end"] and load < b for a, b in storm):
                 return {k: load + v for k, v in rel.items()}
     raise PatchError(f"no erased run of {rel['end']} bytes (+{ANNEX_MARGIN} at each end) in {', '.join(f'{lo:#x}..{hi:#x}' for lo, hi in regions)} "
                      f"for {count} reverse variants ({count} x {LOAD_SIZE}-byte load and maps records {maps_offset()} bytes apart, "

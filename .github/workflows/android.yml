@@ -1,0 +1,87 @@
+# vr-complete: the Android app (arm64), with the import of a course set. Start it by hand (Actions > Android package > Run
+# workflow). The result is a file of the run. It does not go to a release by itself: docs/RELEASE.md has the steps.
+# With the four signing secrets it is a release APK. Without them it is a debug APK with the key of that one run: an update
+# from another run then needs an uninstall first, and that removes the imported files.
+name: Android package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version that the app shows (vr-complete-vX.Y.Z)
+        required: false
+        default: ''
+  push:
+    branches: [vr-android]     # the test branch of this package
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Virtua Racing APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install the Android build tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+
+      - name: Test the course set import
+        run: sh tools/android/test/run.sh
+
+      - name: Build the APK
+        run: |
+          mkdir -p out
+          if [ -n "$VERSION" ]; then
+            ANDROID_VERSION_NAME=$VERSION
+          else
+            ANDROID_VERSION_NAME=$(git describe --tags --always)
+          fi
+          export ANDROID_VERSION_NAME ANDROID_VERSION_CODE=$GITHUB_RUN_NUMBER
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            ANDROID_GAMES=vr sh tools/android/package.sh
+            cp build/android-release/*.apk out/vr-complete-android.apk
+          else
+            sh tools/android/build.sh assembleVrDebug --max-workers=3
+            cp tools/android/app/build/outputs/apk/vr/debug/*.apk out/vr-complete-android-debug.apk
+          fi
+
+      - name: Check the APK
+        run: |
+          apk=$(ls out/*.apk)
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          unzip -l "$apk" > list.txt
+          for f in lib/arm64-v8a/libmain.so assets/assets/ui/menu.rml assets/assets/games/vr/vr_map.txt assets/assets/games/vr/vr_pack_map.txt; do
+            grep -q " $f$" list.txt || { echo "missing: $f"; exit 1; }
+          done
+          if grep -iE '(vr|model1io2?)\.zip|\.(32x|bin|iso|cue|chd)$' list.txt; then echo "game data in the APK"; exit 1; fi
+
+      - name: Store the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: vr-complete-android
+          path: out/*.apk
+          if-no-files-found: error

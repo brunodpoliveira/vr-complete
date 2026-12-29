@@ -587,6 +587,141 @@ def _strip_ends(w: Quad16, floor_c: np.ndarray) -> list[tuple[int, int]] | None:
     return [(a, e), (b, f)]
 
 
+JOIN_LEAST, JOIN_MOST = 1.0, 16.0    # vr-complete (GitHub issue 11): the width of a gap between two wall strips that `join_walls` closes
+JOIN_REACH = 40.0                   # ... within this of an end of a fork
+JOIN_FLOOR = 8.0                    # ... with a floor this far in from the new strip
+
+
+def join_walls(walls: list[Quad16], floor: list[Quad16], lines: list) -> tuple[list[Quad16], list[Quad16]]:
+    """vr-complete (GitHub issue 11): (the wall strips over the gaps in the walls at the ends of the forks, a floor before each).
+    The strips of the lap and the strips of a fork come from sections of their own, and where the fork joins the road a strip of
+    the one can end some units before the first strip of the other. On Highland a gap of 11 units was at the river bend, between
+    the bend and the bridge: a car went through it and drove on the water. Two free ends are joined when each strip goes on
+    towards the other end, and no `floor` lies between them (a gap with a road in it is the mouth of a road)."""
+    from vrtools.convert.collision import _point_in_xz
+    ends = np.array([e for line in lines for e in (line[0], line[-1])], float).reshape(-1, 2)
+    near = [w for w in walls if len(ends) and np.hypot(*(ends - (w.centre[0], w.centre[2])).T).min() < JOIN_REACH + WALL_STRIP]
+    if not near or not floor:
+        return [], []
+    edge = np.array([[(c[0], c[2]) for c in q.corners] for q in floor])
+    edge = np.concatenate([edge.reshape(-1, 2), ((edge + np.roll(edge, 1, 1)) / 2).reshape(-1, 2)])
+    free = []                                           # (strip, inner corner, outer corner, the way that the strip goes on)
+    for i, w in enumerate(near):
+        found = _strip_ends(w, edge)
+        for (a, b), (e, _) in ((found[0], found[1]), (found[1], found[0])) if found else ():
+            on = np.array(w.corners[a]) - np.array(w.corners[e])
+            free.append((i, np.array(w.corners[a]), np.array(w.corners[b]), on[[0, 2]]))
+    flat = np.array([f[1][[0, 2]] for f in free]).reshape(-1, 2)
+    own = np.array([f[0] for f in free])
+    lone = [k for k, f in enumerate(free) if np.hypot(*(flat[own != f[0]] - flat[k]).T).min(initial=99.0) > JOIN_LEAST]
+    pairs = []
+    for x, k in enumerate(lone):
+        for m in lone[x + 1:]:
+            (i, p, _, go), (j, q, _, back) = free[k], free[m]
+            gap = (q - p)[[0, 2]]
+            long = float(np.hypot(*gap))
+            if i != j and long <= JOIN_MOST and abs(p[1] - q[1]) < WIDE_LEVEL and go @ gap > 0 > back @ gap \
+                    and not any(_point_in_xz(t.corners, *(p + (q - p) * u)[[0, 2]]) for t in floor for u in (0.2, 0.5, 0.8)):
+                pairs.append((long, k, m))
+    strips, floors, used = [], [], set()
+    for _, k, m in sorted(pairs):
+        if k in used or m in used:
+            continue
+        used |= {k, m}
+        phi = -(near[free[k][0]].attr & 0xFFFF) * 2 * math.pi / 65536
+        d = (math.sin(phi), math.cos(phi))
+        gap = (free[m][1] - free[k][1])[[0, 2]]
+        a, b = (free[k], free[m]) if gap @ np.array(d) >= 0 else (free[m], free[k])
+        way = (b[1] - a[1])[[0, 2]]
+        way = tuple(way / np.hypot(*way))
+        point = lambda v: tuple(float(c) for c in v)
+        strips.append(_quad([point(b[1]), point(b[2]), point(a[2]), point(a[1])], way))
+        inner = [f[1] - (f[2] - f[1]) * (1, 0, 1) * JOIN_FLOOR / WALL_STRIP for f in (a, b)]
+        floors.append(_quad([point(inner[1]), point(b[1]), point(a[1]), point(inner[0])], way))
+    return strips, floors
+
+
+SIDE_LEAST = 500.0                  # vr-complete (GitHub issue 11, `side_roads`): square units of the smallest side road
+SIDE_LEVEL = 3.0                    # ... two surfaces with this difference of height are one ground
+
+
+def side_roads(tris: np.ndarray, road: np.ndarray, floor: list[Quad16], tarmac: list[Quad16],
+               walls: list[Quad16]) -> tuple[list[Quad16], list[Quad16]]:
+    """vr-complete (GitHub issue 11): (the floor of the side roads as grass quads, the walls with a side road open). The ground of a
+    32X course is each place where a car can drive. The scans across the lap and the forks do not reach a road that ends after some
+    distance. On Highland one goes off after the start of the reverse race, up to a striped barrier, and a wall lay across its
+    mouth on the drawn road: a car crashed into nothing. `tris`: the ground, `road`: True for each triangle of road. A side road
+    is a group of ground triangles with no `floor`, SIDE_LEAST square units or more, all of the slow class (a group with road in
+    it is another street of the course and stays closed). It gets its own ground as floor, no wall lies on it, and a wall
+    stands along each edge where the ground ends."""
+    from vrtools.convert.collision import _point_in_xz, tgp_height
+    quads = [_quad([tuple(map(float, c)) for c in (*t, t[2])], (0.0, 1.0)) for t in tris]
+    boxes, wall_boxes, own = _boxes(floor), _boxes(walls), _boxes(quads)
+
+    def near(q: Quad16, some: list[Quad16], bounds: np.ndarray, reach: float = 0.0) -> list[int]:
+        b = _boxes([q])[0]
+        hit = np.flatnonzero((bounds[:, 0] <= b[1] + reach) & (bounds[:, 1] >= b[0] - reach) & (bounds[:, 2] <= b[3] + reach) & (bounds[:, 3] >= b[2] - reach))
+        return [int(i) for i in hit if min(p[1] for p in some[i].corners) - SIDE_LEVEL < q.centre[1] < max(p[1] for p in some[i].corners) + SIDE_LEVEL]
+
+    bare = np.zeros(len(quads))                                     # the part of each triangle with no floor
+    for i, q in enumerate(quads):
+        area = abs(_area_xz([(c[0], c[2]) for c in q.corners]))
+        if area > CUT_LEAST:
+            beside, _ = _split_verge(q, [floor[k] for k in near(q, floor, boxes)])
+            bare[i] = sum(abs(_area_xz(part)) for part in beside) / area
+    left, groups = {int(i) for i in np.flatnonzero(bare > 0.5)}, []
+    while left:
+        group = [left.pop()]
+        for i in group:                                             # (the list grows while it is read)
+            more = [k for k in near(quads[i], quads, own) if k in left and not _apart(quads[i], quads[k], -0.05)]
+            left.difference_update(more)
+            group += more
+        area = sum(abs(_area_xz([(c[0], c[2]) for c in quads[i].corners])) for i in group)
+        if area >= SIDE_LEAST and not any(road[i] for i in group):
+            groups.append(group)
+    added: list[Quad16] = []
+    for group in groups:
+        group = group + sorted({k for i in group for k in near(quads[i], quads, own) if k not in group and not road[k] and bare[k] > 0.02
+                                and not _apart(quads[i], quads[k], -0.05)})
+        added += cut_verges([quads[i] for i in group], tarmac)
+        shut = {k for i in group for k in near(quads[i], walls, wall_boxes) if not _apart(quads[i], walls[k], 1.0)}
+        rim = set(group) | {k for w in shut for k in near(walls[w], quads, own) if not _apart(walls[w], quads[k], -0.2)}
+        gone = [walls[k] for k in shut]
+        walls = [w for k, w in enumerate(walls) if k not in shut]
+        ground_boxes = _boxes(floor + added)
+
+        def open_ground(x: float, z: float, y: float) -> bool:
+            at = np.flatnonzero((own[:, 0] <= x) & (own[:, 1] >= x) & (own[:, 2] <= z) & (own[:, 3] >= z))
+            return any(abs(tgp_height(quads[k].corners, x, z) - y) < SIDE_LEVEL and _point_in_xz(quads[k].corners, x, z) for k in at)
+        for i in sorted(rim):
+            t = tris[i]
+            for k in range(3):
+                a, b, c = t[k], t[(k + 1) % 3], t[(k + 2) % 3]
+                e = (b - a)[[0, 2]]
+                long = float(np.hypot(*e))
+                if long < 0.2:
+                    continue
+                n = np.array([e[1], -e[0]]) / long
+                n = -n if n @ (c - a)[[0, 2]] > 0 else n            # (out of the triangle)
+                out = [not open_ground(*(a + (b - a) * u)[[0, 2]] + 0.4 * n, float((a + (b - a) * u)[1])) for u in (0.1, 0.35, 0.65, 0.9)]
+                if not any(out):
+                    continue
+                for u, v in ([(0.0, 1.0)] if all(out) else [(j / 4, (j + 1) / 4) for j in range(4) if out[j]]):
+                    p, q = a + (b - a) * u, a + (b - a) * v
+                    m = (p + q) / 2
+                    if any(_point_in_xz(w.corners, m[0] + 0.5 * n[0], m[2] + 0.5 * n[1]) and abs(w.centre[1] - m[1]) < WIDE_LEVEL for w in walls):
+                        continue                                    # (a wall stands there)
+                    if i not in group and not any(_point_in_xz(w.corners, m[0] + 0.5 * n[0], m[2] + 0.5 * n[1]) for w in gone):
+                        continue                                    # (an edge of the lap that had no wall before)
+                    for width in (WALL_STRIP, 2.0, 1.0):            # (between two roads there is less room)
+                        strip = _quad([tuple(map(float, q)), (float(q[0] + width * n[0]), float(q[1]), float(q[2] + width * n[1])),
+                                       (float(p[0] + width * n[0]), float(p[1]), float(p[2] + width * n[1])), tuple(map(float, p))], tuple(e / long))
+                        if all(_apart(strip, (floor + added)[j], 0.3) for j in near(strip, floor + added, ground_boxes)):
+                            break
+                    walls.append(strip)
+    return added, walls
+
+
 def widen_walls(walls: list[Quad16], floor: list[Quad16]) -> list[Quad16]:
     """vr-complete: each wall strip of `walls` as wide as WIDE_STRIPS allows, outward from the road, where the wider strip covers
     no more of the `floor` (roads and verges at its level) and no wall of another direction. A hit starts a response of the game
@@ -1015,6 +1150,12 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
         if fork.clear:                        # (GitHub issue 12: a verge of the lap lay across the mouth of the Sand Park shortcut)
             verges, own = cut_verges(verges, fork.tarmac), cut_verges(own, tarmac)
         road, verges, walls = tarmac + fork.tarmac, verges + own, walls + fork.walls
+        if fork.clear:                        # (GitHub issue 11: a gap in the walls where a fork joins, and the floor before it)
+            strips, floors = join_walls(walls, road + verges + extra, fork.lines)
+            walls, verges = walls + strips, verges + cut_verges(floors, road + extra)
+            if fork.ground is not None:       # (the side roads that end after some distance)
+                slow, walls = side_roads(*fork.ground, road + verges + extra, road + extra, walls)
+                verges = verges + slow
         holes = fork_floor(road + verges + extra, walls, fork.lines)
         verges = verges + (cut_verges(holes, road) if fork.clear else holes)
         if fork.clear and fork.painted:
@@ -1334,6 +1475,7 @@ class ForkPieces:
     clear: bool = False                       # no verge lies across the road at the ends of the forks (`cut_verges`: a 32X course)
     painted: list[Quad16] = field(default_factory=list)     # the drawn road near the ends of the forks (`pave_verges`)
     buildings: list[Quad16] = field(default_factory=list)   # the blocks of the buildings on the islands (`island_buildings`)
+    ground: tuple[np.ndarray, np.ndarray] | None = None     # the ground of a 32X course: its triangles, True for road (`side_roads`)
 
 
 def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, secs: list[Section], pts) -> ForkPieces | None:
@@ -1386,6 +1528,7 @@ def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, s
             out.reverse_credits.append((n - (a + min(span, rear)) % n) % n)
         out.lines.append([tuple(map(float, p)) for p in line])
     if out.clear:
+        out.ground = (ground.tris, np.isin(ground.kinds, ROAD_KINDS + (FORK_KIND,)))
         ends = np.array([e for line in out.lines for e in (line[0], line[-1])])
         mid = ground.tris.mean(1)[:, [0, 2]]
         near = np.hypot(*(mid[:, None] - ends[None]).transpose(2, 0, 1)).min(1) < HOLE_REACH
@@ -2276,6 +2419,7 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
            "fork_quads": len(fork.tarmac) if fork else 0,
            "divided": sum(1 for a, b in zip(secs, secs[1:] + secs[:1]) if a.divider is not None or b.divider is not None),
            **{f"scenery_{k}": v for k, v in srep.items()}}
+    lanes = lane_scales(secs, pts, _racing_side(course, frame, secs), walls, taper=getattr(course, "steady_middle", False))
     return Ps2Conversion(course.name, frame, lap, secs, pts, col, cells, attitude(lap, secs, pts), height_fn(secs), quads,
                          gate_points(course, frame, pts), tunnel_stretches(course, frame, pts), rep,
-                         lane_scales(secs, pts, _racing_side(course, frame, secs), walls, taper=getattr(course, "steady_middle", False)), lane, pit_quad, fork)
+                         lanes, lane, pit_quad, fork)

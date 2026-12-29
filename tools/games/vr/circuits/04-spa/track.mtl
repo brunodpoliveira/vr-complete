@@ -1,0 +1,116 @@
+# Map data (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright. Heights: SRTM GL1 (NASA, USGS), public domain
+
+newmtl road
+Kd 0.360 0.360 0.380
+
+newmtl road_dark
+Kd 0.320 0.320 0.340
+
+newmtl road_line
+Kd 0.920 0.920 0.920
+
+newmtl kerb_red
+Kd 0.800 0.120 0.100
+
+newmtl kerb_white
+Kd 0.950 0.950 0.950
+
+newmtl paint_start
+Kd 0.970 0.970 0.970
+
+newmtl grass
+Kd 0.280 0.560 0.220
+
+newmtl grass_dark
+Kd 0.240 0.500 0.190
+
+newmtl barrier
+Kd 0.720 0.740 0.760
+
+newmtl barrier_red
+Kd 0.780 0.160 0.140
+
+newmtl land
+Kd 0.260 0.460 0.220
+
+newmtl land_light
+Kd 0.300 0.500 0.260
+
+newmtl tree
+Kd 0.100 0.380 0.150
+
+newmtl tree_dark
+Kd 0.070 0.300 0.120
+
+newmtl tree_light
+Kd 0.200 0.460 0.160
+
+newmtl building_cream
+Kd 0.860 0.800 0.660
+
+newmtl building_ochre
+Kd 0.820 0.620 0.380
+
+newmtl building_pink
+Kd 0.860 0.620 0.580
+
+newmtl building_white
+Kd 0.900 0.900 0.880
+
+newmtl building_grey
+Kd 0.620 0.630 0.660
+
+newmtl building_glass
+Kd 0.420 0.550 0.660
+
+newmtl roof
+Kd 0.460 0.240 0.180
+
+newmtl roof_flat
+Kd 0.500 0.500 0.520
+
+newmtl stand
+Kd 0.700 0.700 0.720
+
+newmtl stand_seats
+Kd 0.180 0.360 0.700
+
+newmtl stand_seats_red
+Kd 0.750 0.200 0.180
+
+newmtl stand_roof
+Kd 0.920 0.920 0.940
+
+newmtl pit_building
+Kd 0.880 0.880 0.900
+
+newmtl board_white
+Kd 0.960 0.960 0.960
+
+newmtl board_red
+Kd 0.840 0.100 0.100
+
+newmtl board_blue
+Kd 0.120 0.280 0.700
+
+newmtl board_yellow
+Kd 0.960 0.800 0.120
+
+newmtl board_green
+Kd 0.100 0.480 0.260
+
+newmtl board_orange
+Kd 0.940 0.480 0.100
+
+newmtl board_back
+Kd 0.450 0.460 0.480
+
+newmtl post
+Kd 0.400 0.410 0.430
+
+newmtl mountain
+Kd 0.460 0.520 0.440
+
+newmtl mountain_dark
+Kd 0.380 0.440 0.380
+

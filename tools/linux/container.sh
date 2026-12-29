@@ -65,6 +65,7 @@ for G in $GAMES; do
 	cp $R/$DIR.sh "$P/"
 	cp $README_LINUX "$P/README.txt"
 	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/START HERE.txt"   # (vr-complete: the guide for a new player, batch 7c)
+	[ "$G" != vr ] || cp -R tools/games/vr/circuits "$P/"   # (vr-complete: the ten real circuits, with their attribution in each file)
 	[ -z "$ROMS_README" ] || cp $ROMS_README "$P/roms/README.txt"
 	cp build/LICENSES.txt "$P/"
 	chmod +x "$P/$BINARY" "$P/$DIR.sh"

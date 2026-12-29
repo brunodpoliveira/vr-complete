@@ -301,9 +301,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			phase_seen = phase;
 			phase_frame = frame;
 		}
-		// VR_LOG_PLAYER=1 (docs/STUDY-PROPS.md, section 8): the player's place (x, z) and its tile cell each 20 race frames, to find
+		// VR_LOG_PLAYER=1 (docs/STUDY-PROPS.md, section 8): the player's place (x, z) and its tile cell each 20 race frames (N > 1: each N), to find
 		// the frames that pass a prop
-		if (getenv("VR_LOG_PLAYER") && phase == 0x14 && racing > 0 && racing % 20 == 0) {
+		if (getenv("VR_LOG_PLAYER") && phase == 0x14 && racing > 0 && racing % (atoi(getenv("VR_LOG_PLAYER")) > 1 ? atoi(getenv("VR_LOG_PLAYER")) : 20) == 0) {
 			const uint32_t own = m.read32(0x501320);
 			fprintf(stderr, "player: race frame %d x %+9.2f z %+9.2f cell %u yaw %04x quad direction %04x\n", racing,
 				std::bit_cast<float>(m.read32(own + 0x1e)), std::bit_cast<float>(m.read32(own + 0x26)), m.read16(own + 0x34),
@@ -432,13 +432,24 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		}
 		int wheel = chooser.wheel() >= 0 ? chooser.wheel() : 128;
 		int gas = chooser.accelerator() >= 0 ? chooser.accelerator() : phase == 0x14 ? 0xff : 0x30, brake = 0x30;
-		if (autopilot && phase == 0x14 && racing > 30) pilot.drive(m, racing, wheel, gas, brake);
+		static const bool parked = getenv("VR_TEST_PARK") != nullptr;   // (a study of the other drivers: the player's car stays on the grid)
+		if (autopilot && phase == 0x14 && racing > 30 && !parked) pilot.drive(m, racing, wheel, gas, brake);
+		if (parked && phase == 0x14) gas = 0, brake = 0xff;
 		if (swerve_at >= 0 && phase == 0x14 && racing >= swerve_at && racing < swerve_at + 40) wheel = 40;
 		// (VR_TEST_BRAKE_FOR=N: the brake only for N frames, to make one lap slow)
 		static const int brake_for = getenv("VR_TEST_BRAKE_FOR") ? atoi(getenv("VR_TEST_BRAKE_FOR")) : -1;
 		if (brake_at >= 0 && phase == 0x14 && racing >= brake_at && (brake_for < 0 || racing < brake_at + brake_for)) { gas = 0x30; brake = brake_pedal; }
 		if (!m.set_analog_input(0, uint8_t(wheel)) || !m.set_analog_input(1, uint8_t(gas)) ||
 			!m.set_analog_input(2, uint8_t(brake))) { fprintf(stderr, "missing I/O board\n"); return false; }
+		// (pictures of race frames only: the drawing is on for the 40 frames before each one, which the sky and the smooth motion
+		// need. The frames before the race and between the pictures are then 10 to 100 times faster.)
+		static const bool sparse = getenv("VR_SHOT_RACE") && !getenv("VR_SHOT_AFTER") && !getenv("VR_SHOT_FRAMES") && !getenv("VR_LOG_CAR_OBJECTS") && !getenv("VR_DRAW_ALL");
+		if (sparse) {
+			bool near = false;
+			for (const char *c = getenv("VR_SHOT_RACE"); c && *c; c = strchr(c, ',') ? strchr(c, ',') + 1 : "")
+				near |= phase == 0x14 && racing <= atoi(c) + 1 && racing + 40 >= atoi(c);
+			m.set_drawing(near);
+		}
 		m.run_frame();
 		if (tyre_log && (m.work_ram()[0x1138] == 0x12 || m.work_ram()[0x1138] == 0x14)) {
 			// the race type (501105), the course's data index (501934), and of the player's car: the pit stops left (+1BF), the
@@ -560,7 +571,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 						const uint32_t other = 0x400d00 + uint32_t(k) * 0x280;
 						if (other == player) continue;
 						const int16_t yaw = int16_t(m.read8(other + 0x36) | m.read8(other + 0x37) << 8);
-						if (racing > 400) {
+						// (VR_LOG_SPINS and VR_LOG_STOPS look at the start of the race too: GitHub issue 12, a car near the grid)
+						static const int from = getenv("VR_LOG_SPINS") || getenv("VR_LOG_STOPS") ? 10 : 400;
+						if (racing > from) {
 							if ((m.read8(other + 0x14) | m.read8(other + 0x15) << 8) < 5) {
 								rivals_stopped++;
 								if (getenv("VR_LOG_STOPS") && racing % 60 == 0) {   // a study: where a driver stands
@@ -581,6 +594,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 								}
 							}
 						}
+						if (getenv("VR_LOG_CARS") && racing > 10)   // a study: the place, the direction (degrees) and the speed of each other driver
+							fprintf(stderr, "car: %d %d %.2f %.2f %.1f %d\n", racing, k, std::bit_cast<float>(m.read32(other + 0x1e)), std::bit_cast<float>(m.read32(other + 0x26)),
+								yaw * 360.0f / 65536.0f, m.read8(other + 0x14) | m.read8(other + 0x15) << 8);
 						rival_yaw[k] = yaw;
 					}
 				}

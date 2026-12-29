@@ -141,40 +141,58 @@ The custom pack does not need the Saturn disc or the PS2 disc. With `--ps2` and 
 
 ## Real circuits
 
-`tools/vr/custom/real_track.py` makes three real circuits as custom tracks: Interlagos, Monaco and Suzuka. The line of each circuit comes from OpenStreetMap, and the heights come from the SRTM elevation model.
+The program comes with ten real circuits as finished tracks, in the folder `circuits` beside the program (`tools/games/vr/circuits` in the repository). They make a course set of their own, apart from your custom tracks. The set has the three arcade courses and the ten circuits, and it needs no disc.
+
+1. Open **Menu > Courses** and press Enter on the row **Real circuits**. The build runs while you play. Ten tracks take much longer than the other sets.
+2. On the row **Course set**, choose **Arcade and real circuits** and press Enter.
+3. On **Menu > Game > Race clock**, choose **No time limit**. The laps are longer than the laps of the arcade courses, and the arcade clock ends the race in the first or second lap.
+
+| Track | Real lap | Lap in the game | Pit lane | Known by |
+| --- | --- | --- | --- | --- |
+| INTERLAGOS | 4,308 m | 4,301 m | Left | The hills, the grandstands of the start straight |
+| MONACO | 3,332 m | 5,271 m | Right | The harbour, the tunnel, the walls |
+| SUZUKA | 5,807 m | 5,210 m | Right | The bridge of the figure of eight, the big wheel |
+| SPA | 6,995 m | 5,989 m | Right | The climb after the first corner, the woods |
+| MONZA | 5,794 m | 4,735 m | Right | The gravel traps, the grandstands, the park |
+| LE MANS | 13,612 m | 4,543 m | Right | The tyre bridge, the long straights |
+| COTA | 5,502 m | 5,299 m | Left | The climb to the first corner, the tower |
+| LAGUNA SECA | 3,601 m | 3,593 m | Left | The drop of the corkscrew, the dry hills |
+| FUJI SPEEDWAY | 4,554 m | 4,545 m | Right | The long straight, the volcano |
+| AUTOPOLIS | 4,633 m | 4,623 m | Left | The gravel traps, the hills |
+
+The line of each circuit comes from OpenStreetMap, and the heights come from the SRTM elevation model. The objects beside the road come from OpenStreetMap too: the grandstands, the buildings, the woods and the gravel traps stand at their real places. The road of the game is wider than the real road, so an object near the road stands farther out. The distance boards, the arrow boards, the marshal posts and the billboards have no real places: the script puts them where a circuit has them. No object has a name or a mark of a company.
+
+Each track has a road of 28 to 30 metres (Monaco: 24 metres), kerbs in the corners, verges and a barrier at the edge. The real roads are 9 to 15 metres wide: in the game the cars did not have room to pass on them. Where two parts of a circuit come near each other, first the verge and then the road get narrower, down to the real width. Monaco has walls at the edge of the road, a tunnel and the harbour. Suzuka crosses itself on a bridge.
+
+Each track has a pit lane beside its start straight, on the side of the real pit lane, with the pit building behind it. A race gives two pit stops. The lane is not the real lane of the map data: the real lanes do not keep to the rules in "A pit lane".
+
+The map of the arcade game is 2,048 units wide, so a large circuit is smaller in the game:
+
+- Suzuka, Spa, Monza and COTA have a scale in their `track.ini`.
+- Le Mans has a real lap of 13.6 kilometres. The script keeps each corner, its direction and its order, and makes the straights shorter than the corners. So the shape on the map is not the exact shape of the circuit.
+- Monaco is 1.6 times larger than the real circuit (scale 0.625). At its real size, the other drivers stopped in its hairpins for half of the race.
+
+The maps of Laguna Seca, Fuji Speedway and Autopolis have no start line. The script puts it beside the middle of the pit lane.
+
+### Make the circuits again
+
+`tools/vr/custom/real_track.py` makes the ten folders. The names of the circuits are `interlagos`, `monaco`, `suzuka`, `spa`, `monza`, `le-mans`, `cota`, `laguna-seca`, `fuji` and `autopolis`.
 
 1. Download the data (about 1 minute for each circuit):
 
    ```
-   python3 tools/vr/custom/real_track.py fetch interlagos SOURCE_FOLDER
+   python3 tools/vr/custom/real_track.py fetch spa SOURCE_FOLDER
    ```
 
-   Do this for `monaco` and `suzuka` too.
-
-2. Make the three track folders in your tracks folder:
+2. Make one track, or all ten:
 
    ```
-   python3 tools/vr/custom/real_track.py all TRACKS_FOLDER SOURCE_FOLDER
+   python3 tools/vr/custom/real_track.py make spa OUT_FOLDER SOURCE_FOLDER
+   python3 tools/vr/custom/real_track.py all OUT_FOLDER SOURCE_FOLDER
    ```
 
-Each track has a road of 30 metres (Monaco: 24 metres), kerbs in the corners, verges, a barrier at the edge, stands, a pit building, buildings and trees. The real roads are 9 to 15 metres wide: in the game the cars did not have room to pass on them. Where two parts of a circuit come near each other, first the verge and then the road get narrower, down to the real width. For example, the two sides of the hairpin of Monaco keep the real width. Monaco has walls at the edge of the road, a tunnel and the harbour. Suzuka crosses itself on a bridge.
+A folder that the script makes is also a normal custom track: you can put it in your tracks folder and change it.
 
-Each track has a pit lane beside its start straight, on the side of the real pit lane, with the pit building behind it. A race gives two pit stops. The lane is not the real lane of the map data: the real lanes do not keep to the rules in "A pit lane" (the lane of Interlagos is 1,430 metres long and goes across the start line).
-
-Two tracks have a scale in their `track.ini`:
-
-- Suzuka is larger than 1,900 metres. Its scale of 1.113 makes the lap 5,210 metres in the game.
-- Monaco is 1.6 times larger than the real circuit (scale 0.625). At its real size, the other drivers stopped in its hairpins for half of the race.
-
-| Track | Real lap | Lap in the game | Size in the game | Triangles |
-| --- | --- | --- | --- | --- |
-| INTERLAGOS | 4,301 m | 4,301 m | 1,466 by 1,850 m | 9,726 |
-| MONACO | 3,294 m | 5,271 m | 1,880 by 1,880 m | 8,063 |
-| SUZUKA | 5,798 m | 5,210 m | 1,880 by 1,660 m | 12,732 |
-
-Known limits:
-
-- The laps are longer than the laps of the arcade courses, and the race clock of the arcade game is too short for them. The race ends in the first or second lap. Set the row **Race clock** to **No time limit** to drive the full race.
-- Monaco and Suzuka have the host `acropolis`. In a test, four large tracks with this host fitted in one pack, and five did not. When the builder stops with "no free run of N bytes in bank 5", give some tracks another host.
+A set has room for 12 tracks. The builder has two bank copies for the host `bay bridge` (4 and 7) and one for `acropolis` (5). In a test, four large tracks fitted in one bank copy, and five did not. Bank 7 takes two tracks at most, because the rain keeps its data in the upper half. So six large tracks fit on `bay bridge` and four on `acropolis`. When the builder stops with "no free run of N bytes in bank 5", give some tracks another host.
 
 The tracks contain map data from OpenStreetMap: © OpenStreetMap contributors, under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright. The heights are SRTM GL1 data of NASA and USGS, in the public domain. When you share a track folder, keep the attribution line in its files. `NOTICE.md` has the details.
