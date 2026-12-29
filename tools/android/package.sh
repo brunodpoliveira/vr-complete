@@ -21,9 +21,20 @@ cleanup() {
 trap cleanup EXIT
 printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$signing_dir/keystore"
 
-tools/android/build.sh assembleVrRelease assembleSwaRelease assembleWingwarRelease --max-workers=3
+# ANDROID_GAMES: the games to package (vr-complete's workflow builds vr only)
+games=${ANDROID_GAMES:-vr swa wingwar}
+tasks=
+for game in $games; do
+    case "$game" in
+        vr) tasks="$tasks assembleVrRelease" ;;
+        swa) tasks="$tasks assembleSwaRelease" ;;
+        wingwar) tasks="$tasks assembleWingwarRelease" ;;
+        *) echo "Unknown game: $game" >&2; exit 1 ;;
+    esac
+done
+sh tools/android/build.sh $tasks --max-workers=3
 mkdir -p build/android-release
-for game in vr swa wingwar; do
+for game in $games; do
     case "$game" in
         vr) name=VirtuaRacingRecomp-android.apk ;;
         swa) name=StarWarsArcadeRecomp-android.apk ;;

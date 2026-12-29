@@ -3,6 +3,8 @@
 # ad-hoc signed: players right-click > Open the first time), README.txt and LICENSES.txt:
 #   tools/mac/package.sh [game ...]   ->  build/mac/<game>/<RELEASE_NAME>-mac.zip
 #                                         (VirtuaRacingRecomp-mac.zip)
+# vr-complete: M1_MAC_ARCHS=arm64 makes an app for Apple silicon only. The packed course builder of VR has one architecture,
+# that of the Mac that packed it, so the release of vr-complete uses this (.github/workflows/mac.yml).
 # With no game named, every game enabled in tools/release/games.sh is packaged (currently VR, SWA and Wing War;
 # settings: tools/games/<game>/release/game.sh). Nothing from the ROMs goes in them: the maps contain
 # addresses only, and each game asks for the player's own set at launch.
@@ -14,21 +16,24 @@ release_games "$@"
 release_deps
 tools/release/licenses.sh   # build/LICENSES.txt
 VERSION=${M1_VERSION:-$(git describe --tags --always 2>/dev/null || echo dev)}   # (M1_VERSION=v1.1.11 for a release)
+ARCHS=${M1_MAC_ARCHS:-arm64 x86_64}
+JOBS=${JOBS:-10}
+CMAKE_ARCHS=$(echo $ARCHS | tr ' ' ';')
 D=build/mac
 mkdir -p $D
 
 # SDL3 and FreeType (static, built into the program, both architectures), built once
 L=$PWD/$D/libs
 if [ ! -f $L/lib/libSDL3.a ]; then
-	cmake -S $SDL_SRC -B $D/sdl-build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+	cmake -S $SDL_SRC -B $D/sdl-build -DCMAKE_OSX_ARCHITECTURES="$CMAKE_ARCHS" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
 		-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$L" -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
-	cmake --build $D/sdl-build -j10 && cmake --install $D/sdl-build
+	cmake --build $D/sdl-build -j$JOBS && cmake --install $D/sdl-build
 fi
 if [ ! -f $L/lib/libfreetype.a ]; then
-	cmake -S $FT_SRC -B $D/ft-build -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+	cmake -S $FT_SRC -B $D/ft-build -DCMAKE_OSX_ARCHITECTURES="$CMAKE_ARCHS" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
 		-DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$L" -DBUILD_SHARED_LIBS=OFF \
 		-DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
-	cmake --build $D/ft-build -j10 && cmake --install $D/ft-build
+	cmake --build $D/ft-build -j$JOBS && cmake --install $D/ft-build
 fi
 FW="-Wl,-framework,CoreMedia -Wl,-framework,CoreVideo -Wl,-framework,Cocoa -Wl,-weak_framework,UniformTypeIdentifiers \
 -Wl,-framework,IOKit -Wl,-framework,ForceFeedback -Wl,-framework,Carbon -Wl,-framework,CoreAudio -Wl,-framework,AudioToolbox \
@@ -43,7 +48,8 @@ for G in $GAMES; do
 	W=$D/$G
 
 	# the game, for each architecture, joined into one universal program
-	for A in arm64 x86_64; do
+	PROGS=
+	for A in $ARCHS; do
 		mkdir -p $W/$A/bin
 		cp -p build/bin/m68kmake $W/$A/bin/m68kmake
 		# an object whose dependency list names another path (built in a folder since moved) isn't
@@ -51,13 +57,14 @@ for G in $GAMES; do
 		find $W/$A/obj -name '*.d' 2>/dev/null | while read -r DEP; do
 			[ "$(head -n 1 "$DEP" | cut -d: -f1)" = "${DEP%.d}.o" ] || rm -f "$DEP" "${DEP%.d}.o"
 		done
-		make -s -j10 ARCH=$A OBJ=$W/$A/obj BIN=$W/$A/bin \
+		make -s -j$JOBS ARCH=$A OBJ=$W/$A/obj BIN=$W/$A/bin \
 			CC="clang -arch $A -mmacosx-version-min=11.0" CXX="clang++ -arch $A -mmacosx-version-min=11.0" \
 			SDL_CFLAGS="-I$L/include" SDL_LIBS="$L/lib/libSDL3.a $FW -liconv" \
 			FT_CFLAGS="-I$L/include/freetype2" FT_LIBS="$L/lib/libfreetype.a" \
 			$W/$A/bin/$PROG
+		PROGS="$PROGS $W/$A/bin/$PROG"
 	done
-	lipo -create $W/arm64/bin/$PROG $W/x86_64/bin/$PROG -output $W/$PROG
+	lipo -create $PROGS -output $W/$PROG
 	lipo -archs $W/$PROG
 
 	# the package: the folder the zip holds, the app and the two text files in it
@@ -70,6 +77,7 @@ for G in $GAMES; do
 	# VR's course builder with its own Python inside (docs/ROADMAP.md, M4), when it was made on a Mac
 	# (VR_BUILDER_OUT=build/mac tools/vr/builder/package.sh); the game looks beside its assets
 	[ "$G" != vr ] || [ ! -f build/mac/vrtools/vrtools-builder ] || cp -R build/mac/vrtools "$APP/Contents/Resources/"
+	[ "$G" != vr ] || cp -R tools/games/vr/circuits "$APP/Contents/Resources/"   # (vr-complete: the ten real circuits, with their attribution in each file)
 	ICON_KEY=
 	NETWORK_KEY=
 	if [ "$G" = vr ]; then
@@ -103,6 +111,8 @@ PLIST
 	codesign --force --deep -s - "$APP"
 	cp $README_MAC "$P/README.txt"
 	cp build/LICENSES.txt "$P/LICENSES.txt"
+	[ ! -f $R/VR-COMPLETE.txt ] || cp $R/VR-COMPLETE.txt "$P/START HERE.txt"   # (vr-complete: the guide for a new player)
+	[ "$G" != vr ] || [ ! -f $D/vrtools-builder-LICENSES.txt ] || cp $D/vrtools-builder-LICENSES.txt "$P/"
 	rm -f "$W/$ZIP"
 	(cd "$W" && ditto -c -k --norsrc --keepParent "$NAME" "$ZIP")
 	ls -la "$P" "$W/$ZIP"

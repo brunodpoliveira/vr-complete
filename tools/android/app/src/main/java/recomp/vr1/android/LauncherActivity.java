@@ -1,12 +1,17 @@
 package recomp.vr1.android;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.AssetManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -27,8 +32,12 @@ public class LauncherActivity extends Activity {
     private static final int PICK_GAME = 1;
     private static final int PICK_IO = 2;
     private static final int EXPORT_LOG = 3;
+    private static final int PICK_COURSES = 4;
+    // The game leaves this file when the player chose another course set (course_packs::relaunch in src/host/main.cpp).
+    private static final String RESTART = "restart-game";
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView status;
-    private Button gameButton, ioButton, playButton, exportButton;
+    private Button gameButton, ioButton, playButton, exportButton, coursesButton;
     private ScrollView setup;
     private boolean autoStarting, showSetupOnResume, resumed, pendingGameStart;
 
@@ -48,6 +57,9 @@ public class LauncherActivity extends Activity {
         layout.addView(status);
         gameButton = button(layout, "Import " + BuildConfig.GAME_ARCHIVE, () -> pick(PICK_GAME));
         ioButton = button(layout, "Import " + BuildConfig.IO_ARCHIVE, () -> pick(PICK_IO));
+        // (only Virtua Racing has course sets)
+        if (BuildConfig.GAME_ARCHIVE.equals("vr.zip"))
+            coursesButton = button(layout, "Import course set", () -> pick(PICK_COURSES));
         playButton = button(layout, "Play", this::play);
         playButton.setFocusableInTouchMode(true);
         button(layout, "Licences", () -> showLicenses("LICENSE", "LICENSES.txt"));
@@ -77,6 +89,9 @@ public class LauncherActivity extends Activity {
         if (pendingGameStart) {
             pendingGameStart = false;
             startGame();
+        } else {
+            File restart = new File(getFilesDir(), RESTART);
+            if (restart.exists() && restart.delete() && romsReady()) restartGame(50);
         }
     }
 
@@ -84,6 +99,20 @@ public class LauncherActivity extends Activity {
     protected void onPause() {
         resumed = false;
         super.onPause();
+    }
+
+    // Starts the game again when its old process is gone. That process ends itself, and would take a new game with it.
+    private void restartGame(int tries) {
+        ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        boolean running = false;
+        if (manager.getRunningAppProcesses() != null)
+            for (ActivityManager.RunningAppProcessInfo process : manager.getRunningAppProcesses())
+                running |= process.processName.equals(getPackageName() + ":game");
+        if (!running) {
+            if (resumed) play();
+        } else if (tries > 0) {
+            handler.postDelayed(() -> restartGame(tries - 1), 100);
+        }
     }
 
     private Button button(LinearLayout layout, String text, Runnable action) {
@@ -103,9 +132,13 @@ public class LauncherActivity extends Activity {
     }
 
     private void updateStatus() {
+        StringBuilder sets = new StringBuilder();
+        for (String name : CourseSetImporter.NAMES)
+            if (new File(getFilesDir(), "packs/" + name + "/vr.zip").isFile()) sets.append(sets.length() == 0 ? "" : ", ").append(name);
         status.setText("Use touch controls or connect a controller. Import your own MAME ROM archives.\n\n"
                 + BuildConfig.GAME_ARCHIVE + ": " + (rom(BuildConfig.GAME_ARCHIVE).isFile() ? "imported" : "missing") + "\n"
-                + BuildConfig.IO_ARCHIVE + ": " + (rom(BuildConfig.IO_ARCHIVE).isFile() ? "imported" : "missing"));
+                + BuildConfig.IO_ARCHIVE + ": " + (rom(BuildConfig.IO_ARCHIVE).isFile() ? "imported" : "missing")
+                + (coursesButton == null ? "" : "\nCourse sets: " + (sets.length() == 0 ? "none (only the arcade courses)" : sets)));
         boolean ready = romsReady();
         playButton.setEnabled(ready);
         if (ready) playButton.requestFocus();
@@ -141,7 +174,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if ((request != PICK_GAME && request != PICK_IO && request != EXPORT_LOG) || result != RESULT_OK) return;
+        if ((request != PICK_GAME && request != PICK_IO && request != EXPORT_LOG && request != PICK_COURSES) || result != RESULT_OK) return;
         Uri uri = data == null ? null : data.getData();
         if (uri == null) {
             showError("The document picker did not return a file.");
@@ -158,6 +191,19 @@ public class LauncherActivity extends Activity {
                     .setMessage("Diagnostic log exported.").setPositiveButton("OK", null).show());
             return;
         }
+        if (request == PICK_COURSES) {
+            String file = displayName(uri);
+            String[] set = new String[1];
+            runWork(() -> {
+                try (InputStream input = getContentResolver().openInputStream(uri)) {
+                    if (input == null) throw new IOException("Could not open the selected document.");
+                    set[0] = CourseSetImporter.run(input, file, new File(getFilesDir(), "packs"));
+                }
+            }, "Importing course set...", () -> new AlertDialog.Builder(this)
+                    .setMessage("The course set \"" + set[0] + "\" is ready. To change the set in the game: Menu > Courses > Course set.")
+                    .setPositiveButton("OK", null).show());
+            return;
+        }
         String name = request == PICK_GAME ? BuildConfig.GAME_ARCHIVE : BuildConfig.IO_ARCHIVE;
         runWork(() -> {
             try (InputStream input = getContentResolver().openInputStream(uri)) {
@@ -165,6 +211,15 @@ public class LauncherActivity extends Activity {
                 copy(input, rom(name));
             }
         }, "Importing archive...", null);
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) return cursor.getString(0);
+        } catch (RuntimeException e) {
+            android.util.Log.w("Model1Launcher", "No name for " + uri, e);
+        }
+        return "";
     }
 
     private void play() {
@@ -188,6 +243,7 @@ public class LauncherActivity extends Activity {
     private void runWork(Work work, String progress, Runnable onSuccess) {
         gameButton.setEnabled(false);
         ioButton.setEnabled(false);
+        if (coursesButton != null) coursesButton.setEnabled(false);
         playButton.setEnabled(false);
         exportButton.setEnabled(false);
         status.setText(progress);
@@ -197,6 +253,7 @@ public class LauncherActivity extends Activity {
                 runOnUiThread(() -> {
                     gameButton.setEnabled(true);
                     ioButton.setEnabled(true);
+                    if (coursesButton != null) coursesButton.setEnabled(true);
                     exportButton.setEnabled(true);
                     updateStatus();
                     if (onSuccess != null) onSuccess.run();
@@ -209,6 +266,7 @@ public class LauncherActivity extends Activity {
                     }
                     gameButton.setEnabled(true);
                     ioButton.setEnabled(true);
+                    if (coursesButton != null) coursesButton.setEnabled(true);
                     exportButton.setEnabled(true);
                     updateStatus();
                     showError(e.getMessage() == null ? e.toString() : e.getMessage());
