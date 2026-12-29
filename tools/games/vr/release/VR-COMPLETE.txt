@@ -27,7 +27,10 @@ Each of these adds more (you can add them later, one at a time):
 
 HOW TO PLAY
 -----------
-1. Windows: start VirtuaRacing.exe. Linux: start VirtuaRacing.sh.
+1. Windows: start VirtuaRacing.exe. Linux: start VirtuaRacing.sh. Mac (Apple silicon): move
+   "Virtua Racing Recomp" to Applications and start it. The first time, macOS stops it,
+   because Apple did not check it: open System Settings > Privacy & Security and choose
+   "Open Anyway".
 2. The program asks for vr.zip and model1io.zip. Choose them. It copies them, so you do this
    one time only.
 3. It asks for the Saturn disc, the PS2 disc and the 32X ROM. Choose the files that you have.
@@ -64,6 +67,26 @@ CUSTOM TRACKS
 -------------
 The program makes a course from a model of your own (an OBJ file). Menu > Courses > "Custom
 tracks" shows the folder for your tracks. The guide is docs/CUSTOM-TRACKS.md in the repository.
+
+
+REAL CIRCUITS
+-------------
+The folder "circuits" has ten real circuits: Interlagos, Monaco, Suzuka, Spa, Monza, Le Mans,
+COTA, Laguna Seca, Fuji Speedway and Autopolis. To play them:
+1. Press Enter on Menu > Courses > "Real circuits". The program builds the set while you play.
+2. On the row "Course set", choose "Arcade and real circuits".
+3. Set Menu > Game > "Race clock" to "No time limit". The laps are long.
+Map data (c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright
+
+
+ANDROID
+-------
+A phone cannot build a course set. Build it on a computer, then copy it to the phone:
+1. On the computer, open the data folder, then the folder "packs". It has one folder for each
+   set, for example "unified".
+2. Make a zip file of that folder, and copy the zip file to the phone.
+3. In the Android app, press "Import course set" and choose the zip file.
+4. In the game, choose the set on Menu > Courses > "Course set".
 
 
 THE STATE

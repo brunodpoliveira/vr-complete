@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from vrtools.ps2.course import Ps2Course
+
 LINE_STEP = 3.0            # the step of the course line that the builder gets
 LINE_ROUND = 26            # the length of line that makes one point of the rounded line
 WALL_STEP = 2.0            # the wall finder looks at the edge of a ground triangle in pieces of this length
@@ -82,6 +84,27 @@ def ground_walls(tris: np.ndarray, index) -> np.ndarray:
     return np.array(walls, dtype=float).reshape(-1, 3, 3)
 
 
+class PlainCourse(Ps2Course):
+    """A course of this module. (At the top of the module, not in `make_course`: the builder keeps the slow steps of a course in its
+    cache under the pickled course, `arcade.precompute.cached_step`, and pickle cannot keep a class of a function.)"""
+    plain_name = ""
+    kit_shift = (0.0, 0.0)
+    plain_pit = True                                     # (convert.ps2course: the rules for a pit lane of this module)
+
+    @property
+    def name(self) -> str:
+        return self.plain_name
+
+    @property
+    def prefix(self) -> str:
+        return self.plain_name[:3]
+
+    def arcade_frame(self, frame):
+        """The frame for this course: the host's height, and the middle of the course's picture at the middle of the
+        arcade's map. A course can be larger than the room around the host's start (the map is 2048 units wide)."""
+        return type(frame)(self.kit_shift[0], frame.ty, self.kit_shift[1])
+
+
 def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, ground: np.ndarray, tarmac: np.ndarray,
                 line: np.ndarray, gates: list, start_height: float | None = None, sky=((70, 120, 200), (220, 230, 250)),
                 pit=None, one_sided: bool = False, forks=(), fork_ground=None):
@@ -109,7 +132,6 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
     The report of the course is its `source_report`."""
     from vrtools.convert.ps2course import _TriIndex
     from vrtools.ps2 import model, picture, vcp
-    from vrtools.ps2.course import Ps2Course
     if len(colours) > 256:
         raise CourseError(f"{name}: {len(colours)} colours, 256 at most")
     if not len(ground) or not len(scenery) or len(line) < 16:
@@ -164,23 +186,7 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
 
     low, high = scenery[:, :, [0, 2]].reshape(-1, 2).min(0), scenery[:, :, [0, 2]].reshape(-1, 2).max(0)
     middle = (low + high) / 2
-    course_name = name
 
-    class PlainCourse(Ps2Course):
-        @property
-        def name(self) -> str:
-            return course_name
-
-        @property
-        def prefix(self) -> str:
-            return course_name[:3]
-
-        plain_pit = True                                 # (convert.ps2course: the rules for a pit lane of this module)
-
-        def arcade_frame(self, frame):
-            """The frame for this course: the host's height, and the middle of the course's picture at the middle of the
-            arcade's map. A course can be larger than the room around the host's start (the map is 2048 units wide)."""
-            return type(frame)(float(origin[0] - middle[0]), frame.ty, float(origin[2] - middle[1]))
     # the checkpoints: a gate is two triangles whose middle is on the line
     gate_points = []
     for gx, gz in gates:
@@ -193,6 +199,8 @@ def make_course(name: str, scenery: np.ndarray, colour_of: np.ndarray, colours, 
     course = PlainCourse(index=0, road=[road], walls=[walls], paths=paths, checkpoints=gate_mesh, sections=[mesh], props=[],
                          tunnels=[], shadows=[], split_sections=[mesh], split_props=[], atlases={"cous00": atlas},
                          skies={"sky0a": sky_picture, "sky0b": sky_picture})
+    course.plain_name = name
+    course.kit_shift = (float(origin[0] - middle[0]), float(origin[2] - middle[1]))
     course.one_sided_scenery = one_sided
     course.kit_origin = origin                           # (arcade.ps2entry: a point of the source in the PS2 frame is -(p - origin))
     course.source_report = {"triangles": len(scenery), "ground_triangles": len(ground), "tarmac_triangles": int(tarmac.sum()),

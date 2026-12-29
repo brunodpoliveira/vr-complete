@@ -8,10 +8,15 @@ has walls, simple buildings, stands and trees, and the land. It has nothing from
     python3 tools/vr/custom/real_track.py make CIRCUIT OUT_FOLDER [SOURCE_FOLDER]
     python3 tools/vr/custom/real_track.py all OUT_FOLDER [SOURCE_FOLDER]
 
-CIRCUIT is a key of CIRCUITS (interlagos, monaco, suzuka). `fetch` downloads the data to SOURCE_FOLDER (the default is
+CIRCUIT is a key of CIRCUITS (interlagos, monaco, suzuka, spa, monza, le-mans, cota, laguna-seca, fuji, autopolis). `fetch` downloads the data to SOURCE_FOLDER (the default is
 /home/pc/vr-sets/tracks-src, or $VR_TRACKS_SRC): the circuit relation of OpenStreetMap from the Overpass API, and the
 heights from the OpenTopoData API (the dataset srtm30m). `make` writes the track folder from these files only. `all`
-writes the folder of each circuit in OUT_FOLDER, as 01-interlagos, 02-monaco and 03-suzuka.
+writes the folder of each circuit in OUT_FOLDER, as 01-interlagos, 02-monaco and so on.
+
+The objects beside the road (2026-12-28): the grandstands, the buildings, the woods and the gravel traps stand at their real
+places, from OpenStreetMap (`fetch` writes KEY-features.json). The road of the game is wider than the real road, so an object
+near the road moves outward. The distance boards, the arrow boards, the marshal posts and the billboards have no real places:
+the script puts them where a circuit has them. They have no names and no marks of a company.
 
 Each circuit has a pit lane beside its start straight, on the side of the real pit lane (report 24 of docs/ROADMAP.md),
 and the setting `pit` in its track.ini. The lane is not the real lane of OpenStreetMap: the real lanes do not keep to the
@@ -49,6 +54,9 @@ AGENT = "vr-complete-real-track/1.0"
 # The road: the arcade courses have a road (tarmac and kerbs) of about 30 metres, measured across the collision quads on
 # the line: Big Forest 33, Acropolis 27, Bay Bridge 25 (the medians). At the real widths of 9 to 15 metres the road was
 # 14 to 18 metres in the game, and the cars did not have room to pass. Monaco stays narrower than the other two.
+# way: the circuit is one closed way of OpenStreetMap, with no relation. start ("pit", way): the place on the line beside the
+# middle of that pit lane, for a circuit whose map has no start line (so the place is not exact). warp: the straights are made
+# shorter than the corners, until the circuit fits (Le Mans has 13.6 km). landmark: (kind, way or (latitude, longitude)).
 # The four checkpoints give the race clock of the arcade game a little more time (an extension at each checkpoint).
 CIRCUITS = {
     "interlagos": dict(
@@ -65,12 +73,48 @@ CIRCUITS = {
         relation=284570, ahead=183391665, start=(183391665, 0.55), name="SUZUKA", host="acropolis", level="expert", laps=3,
         pit=(1, -260.0, -190.0, 120.0, 190.0),
         width=13.0, road=30.0, verge=11.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="100 140 195 210 220 238",
-        land=(0.30, 0.50, 0.24), town=0.25, trees=1.0),
+        land=(0.30, 0.50, 0.24), town=0.25, trees=1.0, landmark=("wheel", (34.8465, 136.5383))),
+    "spa": dict(
+        relation=284560, ahead=178964809, start=258602622, name="SPA", host="bay bridge", level="expert", laps=3,
+        pit=(1, -200.0, -140.0, 90.0, 150.0),
+        width=12.0, road=30.0, verge=11.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="120 150 185 215 222 232",
+        land=(0.26, 0.46, 0.22), town=0.2, trees=1.0),
+    "monza": dict(
+        relation=284565, ahead=19842206, start=1828499259, name="MONZA", host="bay bridge", level="medium", laps=3,
+        pit=(1, -260.0, -190.0, 120.0, 190.0),
+        width=12.0, road=30.0, verge=11.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="95 145 205 210 225 240",
+        land=(0.30, 0.50, 0.22), town=0.2, trees=1.0),
+    "le-mans": dict(
+        relation=2126739, ahead=773623629, start=3599294865, name="LE MANS", host="acropolis", level="expert", laps=2,
+        pit=(1, -230.0, -170.0, 110.0, 170.0), warp=True,
+        width=13.0, road=30.0, verge=10.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="105 145 200 215 222 235",
+        land=(0.32, 0.50, 0.24), town=0.25, trees=1.0, landmark=("arch", 773623626)),
+    "cota": dict(
+        relation=6537729, ahead=118258939, start=7909207460, name="COTA", host="bay bridge", level="medium", laps=3,
+        pit=(-1, -240.0, -170.0, 110.0, 180.0),
+        width=14.0, road=30.0, verge=11.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="80 130 205 215 222 232",
+        land=(0.50, 0.52, 0.28), town=0.2, trees=0.4, landmark=("tower", (30.1326, -97.6365))),
+    "laguna-seca": dict(
+        relation=21195763, ahead=10464852, start=("pit", 109859349), name="LAGUNA SECA", host="acropolis", level="expert", laps=4,
+        pit=(-1, -180.0, -120.0, 90.0, 150.0),
+        width=12.0, road=28.0, verge=10.0, walls=False, checkpoints="0.25, 0.5, 0.75", round=40, sky="90 140 205 225 225 225",
+        land=(0.66, 0.58, 0.34), town=0.1, trees=0.35),
+    "fuji": dict(
+        way=148622740, ahead=148622740, start=("pit", 148621414), name="FUJI SPEEDWAY", host="bay bridge", level="beginner", laps=4,
+        pit=(1, -260.0, -190.0, 120.0, 190.0),
+        width=15.0, road=30.0, verge=11.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="90 140 210 215 225 240",
+        land=(0.32, 0.50, 0.26), town=0.2, trees=0.8, landmark=("volcano", (35.3606, 138.7274))),
+    "autopolis": dict(
+        way=115069063, ahead=115069063, start=("pit", 825060569), name="AUTOPOLIS", host="bay bridge", level="medium", laps=4,
+        pit=(-1, -200.0, -140.0, 100.0, 160.0),
+        width=13.0, road=30.0, verge=10.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="100 145 205 212 224 238",
+        land=(0.34, 0.52, 0.26), town=0.1, trees=0.9),
 }
 EARTH = 6371008.8                  # metres, the mean radius
 LINE_SAMPLE = 20                   # metres of line between two height samples
 GRID_SAMPLE = 80.0                 # metres between two height samples of the land
 GRID_MARGIN = 450.0                # metres of land around the circuit with heights
+FEATURES_NEAR = 260.0              # metres from the line: the objects of the map farther away are left out
 GAP_MOST = 60.0                    # the largest gap between two ways of a relation that the chain closes
 
 
@@ -98,9 +142,18 @@ def fetch(key: str, src: Path) -> None:
     src.mkdir(parents=True, exist_ok=True)
     osm = src / f"{key}-relation.json"
     if not osm.is_file():         # (the public Overpass server is often busy: the script keeps a file that it has)
-        query = f"[out:json][timeout:90];relation({c['relation']})->.c;.c out body;way(r.c);out body geom;node(r.c);out body;"
+        query = f"[out:json][timeout:90];way({c['way']});out body geom;" if "way" in c else \
+            f"[out:json][timeout:90];relation({c['relation']})->.c;.c out body;way(r.c);out body geom;node(r.c);out body;"
         osm.write_bytes(_get(OVERPASS, {"data": query}, True))
         print(f"{osm}: {osm.stat().st_size} bytes")
+    near = src / f"{key}-features.json"
+    if not near.is_file():        # the objects beside the road
+        ways = f"way({c['way']})->.w;" if "way" in c else f"relation({c['relation']});way(r)->.w;"
+        a = f"(around.w:{FEATURES_NEAR:.0f})"
+        query = (f"[out:json][timeout:120];{ways}(way{a}[building];way{a}[landuse=forest];way{a}[natural~'^(wood|water|scrub|sand)$'];"
+                 f"way{a}[leisure=bleachers];way{a}[highway=raceway];node{a}[natural=tree];rel{a}[natural=wood];rel{a}[landuse=forest];);out body geom;")
+        near.write_bytes(_get(OVERPASS, {"data": query}, True))
+        print(f"{near}: {near.stat().st_size} bytes")
     line = centre_line(key, src)
     # heights: along the line, each LINE_SAMPLE metres, and on a grid of GRID_SAMPLE metres over the land
     lat0, lon0 = line["origin"]
@@ -142,11 +195,13 @@ def centre_line(key: str, src: Path) -> dict:
     one metre apart, "length": metres}. level: +1 on a bridge, -1 in a tunnel, else 0."""
     c = CIRCUITS[key]
     data = json.loads((src / f"{key}-relation.json").read_text())
-    rel = next(e for e in data["elements"] if e["type"] == "relation")
+    rel = next((e for e in data["elements"] if e["type"] == "relation"),
+               {"members": [{"type": "way", "ref": c.get("way"), "role": ""}]})
     ways = {e["id"]: e for e in data["elements"] if e["type"] == "way"}
     nodes = {e["id"]: e for e in data["elements"] if e["type"] == "node"}
     members = [ways[m["ref"]] for m in rel["members"] if m["type"] == "way" and m["role"] not in ("pit_lane", "pit lane")
                and m["ref"] in ways and "pit" not in ways[m["ref"]].get("tags", {}).get("name:en", "").lower()
+               and "pit" not in ways[m["ref"]].get("tags", {}).get("name", "").lower().split()
                and "stands" not in ways[m["ref"]].get("tags", {}).get("name", "").lower()]
     pieces = []                    # (node ids, coordinates, tags) of each way
     for w in members:
@@ -197,7 +252,10 @@ def centre_line(key: str, src: Path) -> dict:
             fine.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2], a[3] if (a[3] == b[3] or t < 0.5) else b[3], a[4]))
     # the start: the fine point nearest to the start node, or a part of a way
     start = c["start"]
-    if isinstance(start, tuple):
+    if isinstance(start, tuple) and start[0] == "pit":
+        lane = next(e for e in _features(key, src) if e["id"] == start[1])["geometry"]
+        sx, sz = _to_xz(lane[len(lane) // 2]["lat"], lane[len(lane) // 2]["lon"], lat0, lon0)
+    elif isinstance(start, tuple):
         way = ways[start[0]]
         g = way["geometry"]
         lengths = [0.0]
@@ -216,6 +274,12 @@ def centre_line(key: str, src: Path) -> dict:
     return {"origin": (lat0, lon0), "points": fine, "length": length}
 
 
+def _features(key: str, src: Path) -> list[dict]:
+    """The objects of the map near the circuit. A source folder from before 2026-12-28 has no file of them: none then."""
+    f = src / f"{key}-features.json"
+    return json.loads(f.read_text())["elements"] if f.is_file() else []
+
+
 def _metres(p, q) -> float:
     x, z = _to_xz(q[0], q[1], p[0], p[1])
     return math.hypot(x, z)
@@ -230,6 +294,9 @@ def _number(text, default: float) -> float:
 
 # ---------------------------------------------------------------------------------------------------------- the model
 
+WARP_START = 350                   # line points on each side of the start line that `_warp` keeps as long as a corner (the pits)
+ROWS_MOST = 480                    # cross sections of the road (20 to 28 triangles each)
+TRIANGLES = 13900                  # the importer accepts 14,000 at most
 SIZE_MOST = 1880.0                 # metres: the importer accepts 1,900 at most, after the scale
 KERB = 1.2                         # metres: the width of a kerb outside the road edge
 BARRIER_UP, BARRIER_DOWN = 1.0, 1.0    # the barrier at the outer edge: its height over the ground, and its skirt below
@@ -259,6 +326,9 @@ COLOURS = {
     "roof": (0.46, 0.24, 0.18), "roof_flat": (0.50, 0.50, 0.52),
     "stand": (0.70, 0.70, 0.72), "stand_seats": (0.18, 0.36, 0.70), "stand_seats_red": (0.75, 0.20, 0.18), "stand_roof": (0.92, 0.92, 0.94),
     "pit_building": (0.88, 0.88, 0.90), "pit_glass": (0.30, 0.42, 0.55), "boat": (0.97, 0.97, 0.97),
+    "gravel": (0.80, 0.72, 0.54), "gravel_dark": (0.75, 0.67, 0.49), "board_white": (0.96, 0.96, 0.96), "board_red": (0.84, 0.10, 0.10),
+    "board_blue": (0.12, 0.28, 0.70), "board_yellow": (0.96, 0.80, 0.12), "board_green": (0.10, 0.48, 0.26), "board_orange": (0.94, 0.48, 0.10),
+    "board_back": (0.45, 0.46, 0.48), "post": (0.40, 0.41, 0.43), "snow": (0.95, 0.96, 0.98), "volcano": (0.42, 0.47, 0.60),
     "mountain": (0.46, 0.52, 0.44), "mountain_dark": (0.38, 0.44, 0.38),
 }
 BUILDINGS = ("building_cream", "building_ochre", "building_pink", "building_white", "building_grey", "building_glass")
@@ -398,7 +468,21 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
     road = _smooth_closed(road, c.get("smooth", 40), 3)
     base = max(0.0, min(road) - 5.0)
     road = [h - base for h in road]
-    crossings = _crossings(xs, zs, [p[3] for p in pts])
+    levels = [p[3] for p in pts]
+    real_xs, real_zs = xs, zs                            # the line on the map, for the objects beside the road
+    of_real = list(range(n))                             # the line point of the model for each point of the map's line
+    if c.get("warp"):
+        xs, zs, source = _warp(xs, zs, SIZE_MOST - c["road"] - 2 * (KERB + c["verge"] + SHOULDER) - 30.0)
+        road = _smooth_closed([road[i] for i in source], 40, 2)
+        widths, tunnel, levels = [widths[i] for i in source], [tunnel[i] for i in source], [levels[i] for i in source]
+        of_real = [0] * n
+        j = 0
+        for i in range(n):
+            while j + 1 < len(source) and source[j + 1] <= i:
+                j += 1
+            of_real[i] = j
+        n = len(xs)
+    crossings = _crossings(xs, zs, levels)
     for upper, lower in crossings:
         need = road[lower] + CLEARANCE - road[upper]
         if need > 0:
@@ -416,13 +500,17 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
     # the road: c["road"] metres of the game wide at the median, so c["road"] * scale in the units of the model. Where
     # another part of the circuit is near, the verge and then the road are narrower (`_room`)
     near = Near(xs, zs)
+    beside = _Beside(_features(key, src), line["origin"], real_xs, real_zs, of_real, xs, zs)
     widths, verges = _room(xs, zs, crossings, widths, [w * c["road"] * scale / _median(widths) for w in widths], c["verge"], near)
     room = SIZE_MOST * scale
     margin_x, margin_z = min(400.0, (room - span_x) / 2), min(400.0, (room - span_z) / 2)
     box = (min(xs) - margin_x, max(xs) + margin_x, min(zs) - margin_z, max(zs) + margin_z)
 
     m = Model()
-    rows = _rows(xs, zs, widths)
+    rows, spacing = _rows(xs, zs), 1.0
+    while len(rows) > ROWS_MOST:                         # (a long lap: longer pieces of road, so the objects get triangles too)
+        spacing += 0.05
+        rows = _rows(xs, zs, spacing)
     half_reach = [w / 2 + KERB + v for w, v in zip(widths, verges)]
     sea = c.get("sea", False)
     arc = [0.0]
@@ -452,7 +540,11 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
 
     def land_height(x: float, z: float) -> float:
         """The land: SRTM, near the road a little under the road (the lowest road at a crossing)."""
-        h = heights.land(x, z) - base
+        if c.get("warp"):      # (the model does not keep the map's places: the land goes down a little from the road)
+            hits = near.within(x, z, 400.0)
+            h = road[min(hits)[1]] - 2.0 if hits else sum(road) / n - 6.0
+        else:
+            h = heights.land(x, z) - base
         # (a cell of the land is a plane between its corners, and each place of a cell is 85 metres or less from
         # its corners. So each corner within 90 metres of the road stays well under the road, and the land does not
         # come through the road between the corners.)
@@ -500,7 +592,9 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
         a, b = sections
         kerb = abs(curve[i]) > 1 / 250.0 or abs(curve[j]) > 1 / 250.0
         stripe = "kerb_red" if r % 2 else "kerb_white"
-        m.face(verge_name if r % 2 or c["walls"] else "grass_dark", [a[0], a[1], b[1], b[0]])
+        trap = [not c["walls"] and beside.gravel(i, side) for side in (-1, 1)]
+        green = lambda t: ("gravel" if r % 2 else "gravel_dark") if trap[t] else verge_name if r % 2 or c["walls"] else "grass_dark"
+        m.face(green(0), [a[0], a[1], b[1], b[0]])
         m.face(stripe if kerb else "road_line", [a[1], a[2], b[2], b[1]])
         m.face("road" if (r // 3) % 2 else "road_dark", [a[2], a[3], b[3], b[2]])
         if r == 0:      # the start line: a white band of START_BAND metres, a little over the road, a part of the picture only
@@ -508,7 +602,7 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
             lift = lambda p, q: (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t + 0.06, p[2] + (q[2] - p[2]) * t)
             m.face("paint_start", [(a[2][0], a[2][1] + 0.06, a[2][2]), (a[3][0], a[3][1] + 0.06, a[3][2]), lift(a[3], b[3]), lift(a[2], b[2])])
         m.face(stripe if kerb else "road_line", [a[3], a[4], b[4], b[3]])
-        m.face(verge_name if r % 2 or c["walls"] else "grass_dark", [a[4], a[5], b[5], b[4]])
+        m.face(green(1), [a[4], a[5], b[5], b[4]])
         # the barrier (a wall on a street circuit) with a skirt under it, and a bank of land from it down to the land
         up = 1.6 if c["walls"] else BARRIER_UP
         wall = ("wall_red" if (r // 6) % 2 else "wall") if c["walls"] else ("barrier_red" if (r // 8) % 2 else "barrier")
@@ -575,7 +669,12 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
                 near.nearest((gx[i] + gx[i + 1]) / 2, (gz[j] + gz[j + 1]) / 2, 30.0) > 30.0
             corner = lambda a, b: (gx[a], (min(lh[b][a], 0.0) if water else lh[b][a]), gz[b])
             name = ("sea" if (i + j) % 2 else "sea_light") if water else ("land" if (i + j) % 2 else "land_light")
-            m.face(name, [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)])
+            p, q, t, u = corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)
+            if abs(p[1] + t[1] - q[1] - u[1]) > 3.0:     # (a twisted cell on a steep hill: its two halves face different ways)
+                for half in ([p, q, t], [p, t, u]) if abs(p[1] - t[1]) < abs(q[1] - u[1]) else ([p, q, u], [q, t, u]):
+                    m.face(name, half)
+            else:
+                m.face(name, [p, q, t, u])
 
     def free(x: float, z: float, reach: float) -> bool:
         if not (box[0] + 5 < x < box[1] - 5 and box[2] + 5 < z < box[3] - 5):
@@ -598,9 +697,52 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
             _stand(m, xs, zs, k, d, road[k], rng)
     _pit_building(m, xs, zs, road, half_reach, lambda x, z, k: free(x, z, half_reach[k] + 4.0), pit[0] if pit else 1,
                   PIT_GAP + PIT_LANE + PIT_VERGE if pit else 0.0)
-    # 5. grandstands at the corners, buildings and trees, placed by chance, away from the road
+    # 5. the objects beside the road: from the map first, then by chance where the map has none
     placed = []
-    for k in range(0, n, 3):
+
+    def clear(x: float, z: float, reach: float) -> bool:
+        """True when a circle at (x, z) is free of the road, of the pit lane, of the water and of the objects placed before."""
+        if not (box[0] + reach + 5 < x < box[1] - reach - 5 and box[2] + reach + 5 < z < box[3] - reach - 5):
+            return False
+        if sea and base == 0.0 and heights.land(x, z) - base < 1.5:
+            return False
+        return all(d > half_reach[q] + reach + 2.0 for d, q in near.within(x, z, reach + max(half_reach) + 3.0)) and \
+            all(math.hypot(x - lx, z - lz) > half + PIT_VERGE + reach + 2.0 for lx, lz, half in lane_points) and \
+            all(math.hypot(x - px, z - pz) > ps + reach for px, pz, ps in placed)
+
+    real_stands, real_houses = beside.buildings()
+    stands = 0
+    for f in real_stands:
+        k, side, off = f["k"], f["side"], f["off"]
+        long = min(90.0, max(18.0, f["long"]))
+        rx, rz = _right(xs, zs, k)
+        for push in (0.0, 8.0, 18.0):
+            d = max(half_reach[k] + 6.0, off - 7.0) + push
+            spots = [(xs[k] + rx * side * (d + 7.0) + t * long * -rz, zs[k] + rz * side * (d + 7.0) + t * long * rx) for t in (-0.35, 0.0, 0.35)]
+            if all(clear(x, z, 7.5) for x, z in spots) and stands < 45:
+                _stand(m, xs, zs, k, side * d, road[k], rng, length=long)
+                placed += [(x, z, 8.0 + long * 0.1) for x, z in spots]
+                stands += 1
+                break
+    houses = 0
+    for f in real_houses:
+        if houses >= (150 if c["walls"] else 90):
+            break
+        k, side = f["k"], f["side"]
+        long, wide_ = min(60.0, f["long"]), min(40.0, f["wide"])
+        reach = math.hypot(long, wide_) / 2 * 0.8
+        rx, rz = _right(xs, zs, k)
+        d = max(half_reach[k] + reach + 4.0, f["off"])
+        x, z = xs[k] + rx * side * d, zs[k] + rz * side * d
+        if clear(x, z, reach):
+            placed.append((x, z, reach))
+            _building(m, x, z, long, wide_, f["tall"], land_height(x, z), math.atan2(-rz, rx) + f["turn"], rng)
+            houses += 1
+    _furniture(m, xs, zs, road, half_reach, curve, clear, placed, c, rng)
+    landmark = c.get("landmark")
+    if landmark:
+        _landmark(m, landmark, line, key, src, beside, xs, zs, road, half_reach, box, clear, placed, land_height, base)
+    for k in range(0, n, 3) if stands + houses < 12 else ():
         if rng.random() > 0.08:
             continue
         side = rng.choice((-1, 1))
@@ -619,9 +761,20 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
                 tall = rng.uniform(14.0, 48.0) if c["walls"] else rng.uniform(6.0, 22.0)
                 _building(m, x, z, size, rng.uniform(0.6, 1.0) * size, tall, land_height(x, z), math.atan2(rx, rz), rng)
     trees = 0
+    # the woods and the single trees of the map: the budget is the triangles that are left (a tree has 3)
+    room_left = max(0, (TRIANGLES - m.triangles() - 40) // 3)
+    spots = beside.woods(half_reach, rng) if beside.any_wood else []
+    for x, z in spots:
+        if trees >= room_left * 0.85:
+            break
+        if clear(x, z, 2.5):
+            _tree(m, x, z, land_height(x, z), rng)
+            trees += 1
     for _ in range(int(1500 * c["trees"])):
+        if trees >= room_left:
+            break
         x, z = rng.uniform(box[0], box[1]), rng.uniform(box[2], box[3])
-        if trees < 420 * c["trees"] and free(x, z, 22.0 if not c["walls"] else 14.0) and all(math.hypot(x - px, z - pz) > ps + 4 for px, pz, ps in placed):
+        if trees < (420 * c["trees"] if not spots else room_left) and free(x, z, 22.0 if not c["walls"] else 14.0) and all(math.hypot(x - px, z - pz) > ps + 4 for px, pz, ps in placed):
             _tree(m, x, z, land_height(x, z), rng)
             trees += 1
     if sea:
@@ -630,11 +783,12 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
             if heights.land(x, z) - base < 0.5 and near.nearest(x, z, 35.0) > 35.0 and box[0] + 20 < x < box[1] - 20 and box[2] + 20 < z < box[3] - 20:
                 _boat(m, x, z, rng)
     # 6. hills at the edge of the land
+    TOP = 0.45 if landmark and landmark[0] == "volcano" else 1.0
     cx, cz = (box[0] + box[1]) / 2, (box[2] + box[3]) / 2
     for k in range(16):
         a0, a1 = 2 * math.pi * k / 16, 2 * math.pi * (k + 1) / 16
         p = [_edge(box, cx, cz, a) for a in (a0, (a0 + a1) / 2, a1)]
-        top = (p[1][0] + (cx - p[1][0]) * 0.04, 40.0 + 30.0 * ((k * 7) % 3), p[1][1] + (cz - p[1][1]) * 0.04)
+        top = (p[1][0] + (cx - p[1][0]) * 0.04, (40.0 + 30.0 * ((k * 7) % 3)) * TOP, p[1][1] + (cz - p[1][1]) * 0.04)
         m.face("mountain" if k % 2 else "mountain_dark", [(p[0][0], 0.0, p[0][1]), (p[2][0], 0.0, p[2][1]), top], (cx - p[1][0], 0.0, cz - p[1][1]))
 
     # the files
@@ -664,16 +818,304 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
     with open(out / "track.ini", "w") as f:
         f.write(f"# {c['name'].title()} for vr-complete (docs/CUSTOM-TRACKS.md), made by tools/vr/custom/real_track.py\n"
                 f"# {ATTRIBUTION}\n"
-                f"# The real lap is {lap:.0f} metres. The scale makes it {lap / scale:.0f} metres in the game.\n"
+                f"# The real lap is {line['length']:.0f} metres. The model makes it {lap / scale:.0f} metres in the game.\n"
                 f"name = {c['name']}\nhost = {c['host']}\nlevel = {c['level']}\nlaps = {c['laps']}\nscale = {scale:.4f}\n"
                 f"checkpoints = {c['checkpoints']}\nsky = {c['sky']}\n" + (f"round = {int(c['round'])}\n" if "round" in c else "") +
                 (f"pit = {(pit[1] % lap_length) / lap_length:.4f} {pit[4] / lap_length:.4f} {'left' if pit[0] < 0 else 'right'}\n" if pit else ""))
     report = {"track": key, "triangles": m.triangles(), "materials": len(used), "scale": round(scale, 4),
-              "lap_real": round(lap), "lap_game": round(lap / scale), "size_game": (round((box[1] - box[0]) / scale), round((box[3] - box[2]) / scale)),
-              "road_game": (round(min(widths) / scale, 1), round(_median(widths) / scale, 1), round(max(widths) / scale, 1)), "crossings": len(crossings), "rows": len(rows), "base_height": round(base, 1),
+              "lap_real": round(line["length"]), "lap_game": round(lap / scale), "size_game": (round((box[1] - box[0]) / scale), round((box[3] - box[2]) / scale)),
+              "road_game": (round(min(widths) / scale, 1), round(_median(widths) / scale, 1), round(max(widths) / scale, 1)), "stands": stands, "houses": houses, "trees": trees, "crossings": len(crossings), "rows": len(rows), "base_height": round(base, 1),
               "road_heights": (round(min(road), 1), round(max(road), 1))}
     print(f"{out}: {report}")
     return report
+
+
+def _warp(xs, zs, most: float):
+    """A shorter line with the same corners in the same order: each piece of the line keeps its direction, and its length gets a
+    factor. A corner gets CORNER, and a straight gets less, as far as the line needs to fit in `most` metres. The two sums of
+    the pieces must stay zero, or the line does not close: the least change of the factors that does this (least squares).
+    Returns the new points, one metre apart, and the index of the old point for each one."""
+    n, piece, corner = len(xs), 20, 0.72
+    curve = _smooth_closed([abs(v) for v in _curvature(xs, zs, 10)], 30)
+    starts = list(range(0, n, piece))
+    vec = [(xs[(min(i + piece, n)) % n] - xs[i], zs[(min(i + piece, n)) % n] - zs[i]) for i in starts]
+    bend = [min(1.0, max(curve[i:i + piece]) * 260.0) if WARP_START < i < n - WARP_START else 1.0 for i in starts]
+    best = None
+    for low in [0.60 - 0.02 * t for t in range(26)]:
+        want = [low + (corner - low) * b for b in bend]
+        # f = want + a * vx + b * vz, with sum(f * v) = 0
+        xx = sum(v[0] * v[0] for v in vec); xz = sum(v[0] * v[1] for v in vec); zz = sum(v[1] * v[1] for v in vec)
+        gx = -sum(w * v[0] for w, v in zip(want, vec)); gz = -sum(w * v[1] for w, v in zip(want, vec))
+        det = xx * zz - xz * xz
+        a, b = (gx * zz - gz * xz) / det, (gz * xx - gx * xz) / det
+        f = [max(0.08, w + a * v[0] + b * v[1]) for w, v in zip(want, vec)]
+        f = _smooth_closed(f, 2)
+        px, pz = [0.0], [0.0]
+        for i in range(n):
+            g = f[i // piece]
+            px.append(px[-1] + (xs[(i + 1) % n] - xs[i]) * g)
+            pz.append(pz[-1] + (zs[(i + 1) % n] - zs[i]) * g)
+        ex, ez = px[-1], pz[-1]                            # (the small rest of the smoothing goes along the whole line)
+        px = [p - ex * i / n for i, p in enumerate(px)][:-1]
+        pz = [p - ez * i / n for i, p in enumerate(pz)][:-1]
+        best = px, pz
+        if max(max(px) - min(px), max(pz) - min(pz)) <= most:
+            break
+    px, pz = best
+    out_x, out_z, source, left = [], [], [], 0.0
+    for i in range(n):
+        dx, dz = px[(i + 1) % n] - px[i], pz[(i + 1) % n] - pz[i]
+        d = math.hypot(dx, dz)
+        while left < d:
+            out_x.append(px[i] + dx * left / d)
+            out_z.append(pz[i] + dz * left / d)
+            source.append(i)
+            left += 1.0
+        left -= d
+    return _smooth_closed(out_x, 7, 2), _smooth_closed(out_z, 7, 2), source
+
+
+class _Beside:
+    """The objects of the map beside the road, each one by its nearest line point, its side and its distance from the line. So
+    an object keeps its place beside the road where the model is not the map (a wider road, a shorter straight)."""
+
+    def __init__(self, elements, origin, real_xs, real_zs, of_real, xs, zs):
+        self.real_xs, self.real_zs, self.of_real, self.xs, self.zs = real_xs, real_zs, of_real, xs, zs
+        self.near = Near(real_xs, real_zs)
+        self.real_of = [0] * len(xs)
+        for i, k in enumerate(of_real):
+            self.real_of[min(k, len(xs) - 1)] = i
+        for k in range(1, len(xs)):
+            self.real_of[k] = self.real_of[k] or self.real_of[k - 1]
+        xz = lambda g: [_to_xz(p["lat"], p["lon"], *origin) for p in g if p]
+        self.sand, self.wood, self.trees, self.houses, self.ways = [], [], [], [], {}
+        for e in elements:
+            t = e.get("tags", {})
+            if e["type"] == "node":
+                if t.get("natural") == "tree":
+                    self.trees.append(_to_xz(e["lat"], e["lon"], *origin))
+                continue
+            rings = [xz(e["geometry"])] if e.get("geometry") else [xz(q["geometry"]) for q in e.get("members", ()) if q.get("role") == "outer" and q.get("geometry")]
+            for ring in rings:
+                if len(ring) < 3:
+                    continue
+                area = (min(p[0] for p in ring), max(p[0] for p in ring), min(p[1] for p in ring), max(p[1] for p in ring), ring)
+                if t.get("natural") == "sand":
+                    self.sand.append(area)
+                elif t.get("natural") == "wood" or t.get("landuse") == "forest":
+                    self.wood.append(area)
+                elif e["type"] == "way" and ("building" in t or t.get("leisure") == "bleachers"):
+                    self.houses.append((ring, t))
+        self.any_wood = bool(self.wood or self.trees)
+
+    @staticmethod
+    def _inside(areas, x: float, z: float) -> bool:
+        for x0, x1, z0, z1, ring in areas:
+            if x0 <= x <= x1 and z0 <= z <= z1:
+                hit = False
+                for (ax, az), (bx, bz) in zip(ring, ring[1:] + ring[:1]):
+                    if (az > z) != (bz > z) and x < (bx - ax) * (z - az) / (bz - az) + ax:
+                        hit = not hit
+                if hit:
+                    return True
+        return False
+
+    def place(self, x: float, z: float):
+        """(line point of the model, side, distance from the line, index on the map's line) of a place of the map, or None."""
+        hits = self.near.within(x, z, FEATURES_NEAR)
+        if not hits:
+            return None
+        d, i = min(hits)
+        rx, rz = _right(self.real_xs, self.real_zs, i)
+        side = 1 if (x - self.real_xs[i]) * rx + (z - self.real_zs[i]) * rz > 0 else -1
+        return self.of_real[i], side, d, i
+
+    def gravel(self, k: int, side: int) -> bool:
+        """True when the map has a gravel trap beside the road at line point k: 12 to 30 metres from the line."""
+        if not self.sand:
+            return False
+        i = self.real_of[k]
+        rx, rz = _right(self.real_xs, self.real_zs, i)
+        return any(self._inside(self.sand, self.real_xs[i] + rx * side * o, self.real_zs[i] + rz * side * o) for o in (12.0, 18.0, 25.0, 32.0))
+
+    def buildings(self):
+        """The grandstands and the other buildings, the nearest first, as rectangles."""
+        stands, houses = [], []
+        for ring, t in self.houses:
+            cx, cz = sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
+            at = self.place(cx, cz)
+            if not at:
+                continue
+            # the rectangle along the longest edge of the outline
+            edge = max(zip(ring, ring[1:]), key=lambda e: math.dist(*e), default=None)
+            if not edge or math.dist(*edge) < 1.0:
+                continue
+            h = math.atan2(edge[1][0] - edge[0][0], edge[1][1] - edge[0][1])
+            u = [p[0] * math.sin(h) + p[1] * math.cos(h) for p in ring]
+            v = [p[0] * math.cos(h) - p[1] * math.sin(h) for p in ring]
+            long, wide = max(u) - min(u), max(v) - min(v)
+            if long * wide < 40.0:
+                continue
+            k, side, d, i = at
+            rx, rz = _right(self.real_xs, self.real_zs, i)
+            tall = _number(t.get("height"), 0.0) or 3.3 * _number(t.get("building:levels"), 0.0) or min(16.0, 4.0 + math.sqrt(long * wide) / 5.0)
+            f = {"k": k, "side": side, "off": d, "long": long, "wide": wide, "tall": min(tall, 70.0), "turn": h - math.atan2(-rz, rx)}
+            (stands if t.get("building") == "grandstand" or t.get("leisure") == "bleachers" else houses).append(f)
+        big = lambda f: f["off"] - 0.6 * math.sqrt(f["long"] * f["wide"])
+        return sorted(stands, key=lambda f: (-f["long"] // 25, f["off"])), sorted(houses, key=big)
+
+    def woods(self, half_reach, rng):
+        """Places for trees in the woods of the map, in turns along the lap, and the single trees of the map."""
+        out = []
+        for x, z in self.trees:
+            at = self.place(x, z)
+            if at:
+                k, side, d, _ = at
+                rx, rz = _right(self.xs, self.zs, k)
+                d = max(d, half_reach[k] + 5.0)
+                out.append((self.xs[k] + rx * side * d, self.zs[k] + rz * side * d))
+        rng.shuffle(out)
+        out = out[:120]
+        rows = []
+        for k in range(0, len(self.xs), 5):
+            i = self.real_of[k]
+            rr, rn = _right(self.real_xs, self.real_zs, i), _right(self.xs, self.zs, k)
+            for side in (-1, 1):
+                d = half_reach[k] + 5.0 + 75.0 * rng.random() ** 1.8
+                if self._inside(self.wood, self.real_xs[i] + rr[0] * side * (d + 4.0), self.real_zs[i] + rr[1] * side * (d + 4.0)):
+                    rows.append((self.xs[k] + rn[0] * side * d, self.zs[k] + rn[1] * side * d))
+        rng.shuffle(rows)
+        return out + rows
+
+
+def _panel(m: Model, x, z, heading: float, wide: float, low: float, high: float, name: str) -> None:
+    """A flat board with its front toward a driver who comes in the direction `heading`."""
+    fx, fz = math.sin(heading), math.cos(heading)
+    p, q = (x - fz * wide / 2, z + fx * wide / 2), (x + fz * wide / 2, z - fx * wide / 2)
+    face = [(p[0], low, p[1]), (q[0], low, q[1]), (q[0], high, q[1]), (p[0], high, p[1])]
+    m.face(name, face, (-fx, 0.0, -fz))
+    m.face("board_back", face, (fx, 0.0, fz))
+
+
+def _furniture(m: Model, xs, zs, road, half_reach, curve, clear, placed, c, rng) -> None:
+    """The small objects of a race circuit, all outside the barrier: distance boards before the sharp corners, arrow boards
+    on their outside, marshal posts, and billboards along the straights."""
+    n = len(xs)
+    way = lambda k: math.atan2(xs[(k + 4) % n] - xs[k - 4], zs[(k + 4) % n] - zs[k - 4])
+
+    def at(k, side, out):
+        rx, rz = _right(xs, zs, k)
+        return xs[k] + rx * side * (half_reach[k] + out), zs[k] + rz * side * (half_reach[k] + out)
+
+    sharp = [abs(v) > 1 / 75.0 for v in _smooth_closed(curve, 8)]
+    corners, k = [], 0
+    while k < n:
+        if sharp[k]:
+            a = k
+            while k < n and (sharp[k] or any(sharp[(k + t) % n] for t in range(1, 25))):
+                k += 1
+            corners.append((a, k))
+        k += 1
+    for a, b in corners:
+        turn = sum(curve[i % n] for i in range(a, b))
+        outside = -1 if turn > 0 else 1
+        if not any(any(sharp[(a - t) % n] for t in range(20, 60)) for _ in (0,)):
+            for back, name in ((150, "board_white"), (100, "board_yellow"), (50, "board_red")):
+                x, z = at((a - back) % n, outside, 3.2)
+                if clear(x, z, 0.8):
+                    _panel(m, x, z, way((a - back) % n), 2.4, road[(a - back) % n] + 0.8, road[(a - back) % n] + 4.0, name)
+        middle = (a + b) // 2 % n
+        if abs(turn) > 0.8:
+            for t in range(-2, 3):
+                k2 = (middle + t * 6) % n
+                x, z = at(k2, outside, 3.0)
+                if clear(x, z, 0.8):
+                    rx, rz = _right(xs, zs, k2)
+                    _panel(m, x, z, math.atan2(rx * outside, rz * outside), 5.0, road[k2] + 1.2, road[k2] + 3.4, "board_red" if t % 2 else "board_white")
+    names = ("board_blue", "board_red", "board_yellow", "board_green", "board_white", "board_orange")
+    for number, k in enumerate(range(120, n - 60, 170)):
+        side = 1 if number % 2 else -1
+        if number % 3 == 0:                                # a marshal post
+            x, z = at(k, side, 5.5)
+            if clear(x, z, 2.5):
+                placed.append((x, z, 3.0))
+                _box(m, _rect(x, z, 3.6, 3.0, way(k)), road[k] - 2.0, road[k] + 3.4, "board_orange", "board_white")
+        elif abs(curve[k]) < 1 / 300.0 and not c["walls"]:   # a billboard: a coloured panel on a white one, turned toward the driver
+            x, z = at(k, side, 9.0)
+            if clear(x, z, 6.0):
+                placed.append((x, z, 7.0))
+                h, g = way(k) - side * 0.45, road[k]
+                _panel(m, x, z, h, 13.0, g + 2.2, g + 7.4, names[rng.randrange(len(names))])
+                _panel(m, x, z, h, 0.7, g - 3.0, g + 2.2, "post")
+
+
+def _landmark(m: Model, landmark, line, key, src, beside, xs, zs, road, half_reach, box, clear, placed, land_height, base) -> None:
+    kind, where = landmark
+    n = len(xs)
+    if kind == "arch":                                     # a bridge for people in the shape of a tyre, over the road
+        way = next(e for e in json.loads((src / f"{key}-relation.json").read_text())["elements"] if e["id"] == where)
+        end = way["geometry"][-1]
+        k = (beside.place(*_to_xz(end["lat"], end["lon"], *line["origin"]))[0] + 40) % n
+        rx, rz = _right(xs, zs, k)
+        fx, fz = -rz, rx
+        reach, g = half_reach[k] + 5.0, road[k]
+        ring = lambda size, t: (reach * size * math.cos(t), (reach * 0.62) * size * math.sin(t))
+        steps = [math.pi * i / 10 for i in range(11)]
+        for t0, t1 in zip(steps, steps[1:]):
+            (a0, h0), (a1, h1) = ring(1.0, t0), ring(1.0, t1)
+            (c0, j0), (c1, j1) = ring(1.28, t0), ring(1.28, t1)
+            spot = lambda a, h, d: (xs[k] + rx * a + fx * d, g - 1.0 + h, zs[k] + rz * a + fz * d)
+            for d, face in ((-3.0, -1.0), (3.0, 1.0)):
+                m.face("board_yellow", [spot(a0, h0, d), spot(a1, h1, d), spot(c1, j1, d), spot(c0, j0, d)], (fx * face, 0.0, fz * face))
+            m.face("post", [spot(a0, h0, -3.0), spot(a1, h1, -3.0), spot(a1, h1, 3.0), spot(a0, h0, 3.0)], (-rx * (a0 + a1), -(h0 + h1), -rz * (a0 + a1)))
+            m.face("board_yellow", [spot(c0, j0, -3.0), spot(c1, j1, -3.0), spot(c1, j1, 3.0), spot(c0, j0, 3.0)], (rx * (a0 + a1), h0 + h1, rz * (a0 + a1)))
+        return
+    x, z = _to_xz(*where, *line["origin"])
+    if kind == "volcano":                                  # far away: a wide cone on the edge of the land, in its real direction
+        cx, cz = (box[0] + box[1]) / 2, (box[2] + box[3]) / 2
+        a = math.atan2(z - cz, x - cx)
+        ex, ez = _edge(box, cx, cz, a)
+        sx, sz = -math.sin(a), math.cos(a)
+        ex, ez = ex + (cx - ex) * 0.03, ez + (cz - ez) * 0.03
+        lay = lambda s, h: (ex + sx * s, h, ez + sz * s)
+        m.face("volcano", [lay(-760.0, -10.0), lay(760.0, -10.0), lay(190.0, 215.0), lay(-190.0, 215.0)], (cx - ex, 0.0, cz - ez))
+        m.face("snow", [lay(-190.0, 215.0), lay(190.0, 215.0), lay(48.0, 300.0), lay(-48.0, 300.0)], (cx - ex, 0.0, cz - ez))
+        return
+    at = beside.place(x, z)
+    if at:                                                 # (the place beside the road, clear of the wider road)
+        k, side, d, _ = at
+        rx, rz = _right(xs, zs, k)
+        for push in range(0, 90, 10):
+            d2 = max(d, half_reach[k] + 26.0) + push
+            x, z = xs[k] + rx * side * d2, zs[k] + rz * side * d2
+            if clear(x, z, 20.0):
+                break
+        else:
+            return
+    elif not clear(x, z, 20.0):
+        return
+    g = land_height(x, z)
+    placed.append((x, z, 22.0))
+    if kind == "tower":                                    # a lookout tower with a red veil of tubes behind it
+        _box(m, _rect(x, z, 7.0, 7.0, 0.4), g - 2.0, g + 66.0, "building_white", "roof_flat")
+        _box(m, _rect(x, z, 15.0, 15.0, 0.4), g + 66.0, g + 71.0, "building_glass", "roof_flat")
+        for t in range(-2, 3):
+            _box(m, _rect(x + t * 3.2, z - 9.0 - abs(t), 1.2, 1.2, 0.4), g - 2.0, g + 74.0 - 9.0 * abs(t), "board_red", "board_red")
+    elif kind == "wheel":                                  # a big wheel
+        r, h = 24.0, 29.0
+        q = [(x + r * math.cos(2 * math.pi * i / 16), g + h + r * math.sin(2 * math.pi * i / 16)) for i in range(16)]
+        w = [(x + (r - 2.2) * math.cos(2 * math.pi * i / 16), g + h + (r - 2.2) * math.sin(2 * math.pi * i / 16)) for i in range(16)]
+        for i in range(16):
+            j = (i + 1) % 16
+            for toward in (-1.0, 1.0):
+                m.face("board_red" if i % 2 else "board_white", [(*q[i], z), (*q[j], z), (*w[j], z), (*w[i], z)], (0.0, 0.0, toward))
+                if i % 2 == 0:
+                    m.face("post", [(x - 0.3, g + h, z), (x + 0.3, g + h, z), (w[i][0] + 0.3, w[i][1], z), (w[i][0] - 0.3, w[i][1], z)], (0.0, 0.0, toward))
+            if i % 2:
+                _box(m, _rect(q[i][0], z, 3.0, 3.0, 0.0), q[i][1] - 3.4, q[i][1] - 0.4, BUILDINGS[i // 2 % 5], "board_white")
+        for t in (-1, 1):
+            for toward in (-1.0, 1.0):
+                m.face("post", [(x + t * 13.0 - 1, g - 2.0, z + 1), (x + t * 13.0 + 1, g - 2.0, z + 1), (x + 0.8, g + h, z + 1), (x - 0.8, g + h, z + 1)], (0.0, 0.0, toward))
 
 
 # Two parts of a circuit that come near each other (the two sides of a hairpin, two straights side by side): the verge
@@ -731,15 +1173,15 @@ def _curvature(xs, zs, reach: int = 6) -> list[float]:
     return out
 
 
-def _rows(xs, zs, widths) -> list[int]:
-    """The line points that get a cross section of the road: each 12 metres on a straight, closer in a corner."""
+def _rows(xs, zs, spacing: float = 1.0) -> list[int]:
+    """The line points that get a cross section of the road: each 12 metres on a straight, closer in a corner, times `spacing`."""
     n = len(xs)
     curve = _curvature(xs, zs)
     rows, run, turn = [0], 0.0, 0.0
     for k in range(1, n - 3):
         run += 1.0
         turn += abs(curve[k])
-        if run >= 12.0 or (run >= 3.0 and turn >= math.radians(9.0)):
+        if run >= 12.0 * spacing or (run >= 3.0 and turn >= math.radians(9.0 * spacing)):
             rows.append(k)
             run, turn = 0.0, 0.0
     return rows
@@ -853,7 +1295,9 @@ def _stand(m: Model, xs, zs, k: int, d: float, ground: float, rng, length: float
     g0, g1 = (back[0] - fx, ground - 2.0, back[1] - fz), (back[0] + fx, ground - 2.0, back[1] + fz)
     seats = rng.choice(("stand_seats", "stand_seats_red"))
     m.face(seats, [f0, f1, b1, b0], (-rx * side, 1.0, -rz * side))
-    m.face("stand", [g0, g1, b1, b0], (rx * side, 0.0, rz * side))
+    up = lambda p: (p[0], p[1] + 4.0, p[2])                 # (the back wall goes up to the roof, and holds it)
+    m.face("stand", [g0, g1, up(b1), up(b0)], (rx * side, 0.0, rz * side))
+    m.face("stand", [b0, b1, up(b1), up(b0)], (-rx * side, 0.0, -rz * side))
     m.face("stand", [(f0[0], ground - 2.0, f0[2]), f0, b0, g0], (-fx, 0.0, -fz))
     m.face("stand", [(f1[0], ground - 2.0, f1[2]), f1, b1, g1], (fx, 0.0, fz))
     m.face("stand", [(f0[0], ground - 2.0, f0[2]), (f1[0], ground - 2.0, f1[2]), f1, f0], (-rx * side, 0.0, -rz * side))

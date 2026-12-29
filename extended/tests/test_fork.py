@@ -160,7 +160,8 @@ def test_each_real_circuit_has_a_pit_lane_on_the_side_of_its_real_lane(tmp_path)
     It needs the map data of the circuits (`real_track.py fetch`, in $VR_TRACKS_SRC or /home/pc/vr-sets/tracks-src)."""
     import os
     src = Path(os.environ.get("VR_TRACKS_SRC", "/home/pc/vr-sets/tracks-src"))
-    sides = {"interlagos": "left", "monaco": "right", "suzuka": "right"}
+    sides = {"interlagos": "left", "monaco": "right", "suzuka": "right", "spa": "right", "monza": "right", "le-mans": "right",
+             "cota": "left", "laguna-seca": "left", "fuji": "right", "autopolis": "left"}
     if not all((src / f"{key}-relation.json").is_file() for key in sides):
         pytest.skip(f"no map data of the circuits in {src}")
     for key, side in sides.items():
@@ -170,6 +171,22 @@ def test_each_real_circuit_has_a_pit_lane_on_the_side_of_its_real_lane(tmp_path)
         course = custom.course_source(tmp_path / key)
         assert set(course.paths) == {"NORMAL", "PIT01", "PIT00"}, key
         assert course.custom_report["pit_lane_points"] >= 40, key           # 3 metres a point: 120 metres or more
+
+
+def test_the_circuits_of_the_release_are_ready_for_one_set():
+    """The ten real circuits that come with the program (tools/games/vr/circuits): the plan of one custom pack takes them all, with
+    four at most in one bank copy (five large tracks did not fit in bank 5), and each one keeps its attribution."""
+    from collections import Counter
+    from vrtools.arcade import pack
+    folder = REAL.parents[2] / "games" / "vr" / "circuits"
+    plan = pack.custom_pack(folder)
+    names = [s.name for s in plan.slots if not isinstance(s, pack.Hidden)]
+    assert names == ["INTERLAGOS", "MONACO", "SUZUKA", "SPA", "MONZA", "LE MANS", "COTA", "LAGUNA SECA", "FUJI SPEEDWAY", "AUTOPOLIS"]
+    banks = Counter(s.bank for s in plan.slots if not isinstance(s, pack.Hidden))
+    assert max(banks.values()) <= 4 and banks[7] <= 2              # (the rain keeps data in the upper half of bank 7)
+    for track in pack.custom_tracks(folder):
+        for name in ("track.obj", "track.ini", "line.txt"):
+            assert "OpenStreetMap contributors" in (track / name).read_text()[:2000], (track.name, name)
 
 
 def _fork_quads_off_their_line(conv) -> list:
@@ -199,3 +216,43 @@ def test_each_quad_of_a_fork_points_along_its_fork(tmp_path):
     assert _fork_quads_off_their_line(conv) == []
     widths = [np.hypot(q.corners[0][0] - q.corners[1][0], q.corners[0][2] - q.corners[1][2]) for q in conv.fork.tarmac]
     assert max(widths) <= PC.FORK_WIDE * float(np.median(widths)) + 2.0
+
+
+def test_a_custom_track_goes_to_the_cache(tmp_path):
+    """The builder keeps the slow steps of a course under the pickled course. A custom track could not be pickled, so each build
+    of a custom pack converted each track again."""
+    import pickle
+    subprocess.run([sys.executable, str(SAMPLE), str(tmp_path / "ring"), "RING", "2.4"], check=True, capture_output=True)
+    first, again = (pickle.dumps(custom.course_source(tmp_path / "ring")) for _ in range(2))
+    assert first == again and pickle.loads(first).name == "RING"
+
+
+def test_the_rain_data_starts_after_a_large_track():
+    """The course data of the rain goes on in the upper half of bank 7. A large track that is past the start of that half moves it."""
+    from vrtools.arcade.weather.carrier import COURSE_DATA_MORE, MORE_MARGIN, more_room
+    bank, start, _ = COURSE_DATA_MORE
+    data = bytearray(b"\xff" * 0x800000)
+    assert more_room(data, bank, start) == start                    # an empty bank, as in the released sets
+    data[bank * 0x100000 + 0x7ffff] = 0
+    assert more_room(data, bank, start) == start                    # the last byte before the half
+    data[bank * 0x100000 + 0x92345] = 0
+    assert more_room(data, bank, start) >= 0x192346 + MORE_MARGIN
+
+
+def test_the_reverse_block_keeps_off_the_storm_blocks():
+    """The set of ten real circuits has 13 reverse races. Their block fitted in the last free run of the colour table only over a
+    block of the storm, which a later step writes. It must go to the second megabyte then, as in the set with all courses."""
+    from types import SimpleNamespace
+    from vrtools.arcade import shape, tencourse
+    from vrtools.arcade.weather import layout
+    free = 0x2b7f10                                                # the end of the select pictures in that set
+    program = bytearray(b"\0" * 0x200000)
+    for lo, hi in ((free, 0x2c0000), (0x330000, 0x400000)):
+        program[lo - 0x200000:hi - 0x200000] = b"\xff" * (hi - lo)
+    with shape.using(13, blocks_base=0x300000):
+        storm = [(b.start, b.start + b.size) for b in layout.blocks() if b.space == "program"]
+        places = {count: tencourse.reverse_annex(SimpleNamespace(program=bytes(program)), count) for count in (8, 13)}
+    assert places[8]["load"] == 0x2b7f20                           # a set with fewer courses keeps its place
+    assert places[13]["load"] >= 0x330000
+    for at in places.values():
+        assert not any(lo < at["end"] and at["load"] < hi for lo, hi in storm)

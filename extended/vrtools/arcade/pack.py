@@ -256,7 +256,10 @@ PACKS = {"saturn": SATURN, "ps2": PS2, "mixed": MIXED, "unified": UNIFIED, "delu
 # this project, as the unified pack: its courses are in the copies of the data banks, and a linked race votes for them.
 CUSTOM_MAGIC = b"S-RAM CHECK OK CU\x00"
 CUSTOM_MOST = shape.MOST - shape.ORIGINALS            # 12: the TGP has slots for 12 new courses
-CUSTOM_BANKS = {0: (4, 7), 1: (5,), 2: (6,)}          # for each host (0 Bay Bridge, 1 Acropolis, 2 Big Forest): its bank copies
+# for each host (0 Bay Bridge, 1 Acropolis, 2 Big Forest) the bank copies of its tracks, in their order; a later track goes to the
+# last one. (Bank 7 takes two tracks at most: the rain keeps data of the courses in its upper half, `weather.carrier.
+# COURSE_DATA_MORE`, `more_room`.)
+CUSTOM_BANKS = {0: (4, 7, 4, 7, 4), 1: (5,), 2: (6,)}
 
 
 def custom_tracks(folder) -> list:
@@ -284,7 +287,7 @@ def custom_pack(folder) -> Pack:
         except (OSError, custom.CustomError) as e:
             raise PackError(f"custom: {e}") from None
         banks = CUSTOM_BANKS[t.host]
-        bank = banks[used[t.host] % len(banks)]
+        bank = banks[min(used[t.host], len(banks) - 1)]
         used[t.host] += 1
         slots.append(CustomPlan(0, t.name, bank, 3 + k, t.host, t.level, laps=t.laps, source=str(path), tiers=DELUXE_TIERS, pit=t.pit is not None,
                                 frame_records=6500, poly_budget=930000,
