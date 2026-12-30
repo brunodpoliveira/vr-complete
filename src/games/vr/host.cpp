@@ -7,6 +7,7 @@
 #include "../../host/raytrace_quality.h"
 #include "../../host/race_replay.h"
 #include "controls.h"
+#include "course_levels.h"
 #include "gameplay.h"
 #include "link.h"
 #include "opponent.h"
@@ -377,8 +378,19 @@ public:
 		// The same integer km/h telemetry used by the qualifying driver.
 		const float speed = float(machine.read32(0x400d14));
 		// (docs/ROADMAP.md, M10: on a course pack the cursor has one position for each course of its wheel)
-		return menu_wheel.update(entering_initials ? screen::initials : selecting_course ? screen::course : screen::none,
-			low, high, value, standard_steering && !in_course_selection(machine), speed, seconds, int(courses.size()), pack_total);
+		// (GitHub issue 15: Left and Right choose the level, and the gear lever chooses the course of that level)
+		menu_steering::level_choice by_level;
+		if (selecting_course && level_screen.installed()) {
+			by_level.levels = &level_screen.levels();
+			by_level.shown = level_screen.shown(machine);
+			by_level.gear_up = !(machine.m_inputs[1] & SHIFT_UP);
+			by_level.gear_down = !(machine.m_inputs[1] & SHIFT_DOWN);
+		}
+		const uint8_t wheel = menu_wheel.update(entering_initials ? screen::initials : selecting_course ? screen::course : screen::none,
+			low, high, value, standard_steering && !in_course_selection(machine), speed, seconds, int(courses.size()), pack_total, &by_level);
+		// (not while the course choice of the menu holds the wheel)
+		if (by_level.levels && (ctx->link_player || chooser.wheel() < 0)) level_screen.choose(machine, menu_wheel.chosen());
+		return wheel;
 	}
 
 	std::vector<std::string> variant_courses(const std::vector<uint8_t> &program) const override { return course_pack_names(program); }
@@ -588,6 +600,7 @@ public:
 		// and RELODY from the start, with no disc)
 		if (courses.empty()) courses = { "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" };
 		pack_total = int(pack_set_entries(context.machine.program_rom()));
+		level_screen.install(context.machine, pack_total, int(courses.size()));   // (before the recompiler reads the ROM)
 		cars = pack_cars(context.machine.program_rom());
 		apply_car();
 		apply_course_choice();
@@ -1031,6 +1044,7 @@ public:
 	void before_frame() override
 	{
 		championship_frame();
+		level_screen.frame(ctx->machine);
 		// after a change of pack from the Course row: Start, once, when the game shows its demo
 		if (autostart_pending && ctx->pc_mode && !ctx->link_player && game::vr::in_attract_mode(ctx->machine) && ctx->machine.frame_number() > 240) {
 			autostart_pending = false;
@@ -1504,7 +1518,7 @@ private:
 	bool in_race() const
 	{
 		const uint8_t phase = ctx->machine.work_ram()[0x1138];
-		return ctx->machine.past_boot() && !ctx->machine.in_test_menu_mode() && phase >= 0x11 && phase <= 0x1d;
+		return ctx->machine.past_boot() && !in_test_menu(ctx->machine) && phase >= 0x11 && phase <= 0x1d;
 	}
 	void apply_car(bool from_menu = false)
 	{
@@ -1519,6 +1533,7 @@ private:
 		set_rival_cars(ctx->machine, rival_cars);
 	}
 	course_chooser chooser;
+	course_levels level_screen;
 	// One course list for every built pack (docs/ROADMAP.md, M6a). A course of another pack makes
 	// the program start again with that pack when the menu closes, and then start the race itself.
 	std::string current_pack;                                                    // "arcade", or this run's pack

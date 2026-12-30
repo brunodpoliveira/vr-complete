@@ -3,8 +3,10 @@
 #pragma once
 #include "../../host/controls.h"
 #include "profile.h"
+#include <array>
 #include <cmath>
 #include <cstdlib>
+#include <vector>
 
 namespace game::vr {
 
@@ -92,10 +94,21 @@ public:
 
 	static constexpr float FRAME_SECONDS = 656.0f * 424.0f / 16000000.0f;
 
+	// The course screen by level (course_levels.h, GitHub issue 15): the level of each course, the course that each of the
+	// three places shows, and the gear lever.
+	struct level_choice
+	{
+		const std::vector<int> *levels = nullptr;   // null or empty: the screen has no levels
+		std::array<int, 3> shown{};
+		bool gear_up = false, gear_down = false;
+	};
+
 	// pack_shown, pack_total: the entries on the wheel of a course pack and the entries of its set (0: the arcade
-	// wheel with its 3 courses). The cursor then has one position for each course of the pack.
+	// wheel with its 3 courses). The cursor then has one position for each course of the pack. With by_level, Left and
+	// Right choose the level, and the gear lever chooses the course of that level.
 	uint8_t update(screen s, bool left, bool right, uint8_t analog, bool standard_steering = false,
-		float speed_kmh = 0, float seconds = FRAME_SECONDS, int pack_shown = 0, int pack_total = 0)
+		float speed_kmh = 0, float seconds = FRAME_SECONDS, int pack_shown = 0, int pack_total = 0,
+		const level_choice *by_level = nullptr)
 	{
 		if (s == screen::none) {
 			current = screen::none;
@@ -133,6 +146,9 @@ public:
 			current = s;
 			index = pack ? std::max(pack_entry(0x80, pack_shown, pack_total), 0) : choice(s, 0x80);
 			held = 0;
+			// (a gear key that is down when the screen starts does nothing)
+			gear_direction = by_level ? gear_of(*by_level) : 0;
+			gear_held = 1;
 		}
 		// The stick is directions here, not a position; its drift near the center is ignored.
 		if (!left && !right) {
@@ -140,23 +156,51 @@ public:
 			right = analog > 0xa0;
 		}
 		const int direction = left == right ? 0 : right ? 1 : -1;
+		const std::vector<int> *levels = pack && by_level && by_level->levels && int(by_level->levels->size()) == count ? by_level->levels : nullptr;
 		if (direction != held_direction) {
 			held_direction = direction;
 			held = 0;
 		}
 		if (direction) {
-			if (held == 0 || (held >= REPEAT_DELAY && (held - REPEAT_DELAY) % REPEAT_EVERY == 0))
-				index = std::clamp(index + direction, 0, count - 1);
+			if (step_now(held)) {
+				if (levels) index = by_level->shown[size_t(std::clamp((*levels)[size_t(index)] + direction, 0, 2))];
+				else index = std::clamp(index + direction, 0, count - 1);
+			}
 			held++;
+		} else if (levels) {
+			const int gear = gear_of(*by_level);
+			if (gear != gear_direction) {
+				gear_direction = gear;
+				gear_held = 0;
+			}
+			if (gear) {
+				if (step_now(gear_held)) index = next_of_level(*levels, index, gear);
+				gear_held++;
+			}
 		}
 		return pack ? pack_wheel(index, pack_shown, pack_total) : wheel_for(s, index);
 	}
 
+	int chosen() const { return index; }   // the choice of the cursor on the screen now
+	// The next (1) or the previous (-1) course of the same level, round and round.
+	static int next_of_level(const std::vector<int> &levels, int course, int direction)
+	{
+		const int count = int(levels.size());
+		for (int k = 1; k < count; k++) {
+			const int next = ((course + direction * k) % count + count) % count;
+			if (levels[size_t(next)] == levels[size_t(course)]) return next;
+		}
+		return course;
+	}
+
 private:
+	static bool step_now(int frames) { return frames == 0 || (frames >= REPEAT_DELAY && (frames - REPEAT_DELAY) % REPEAT_EVERY == 0); }
+	static int gear_of(const level_choice &c) { return c.gear_up == c.gear_down ? 0 : c.gear_up ? 1 : -1; }
+
 	float steering = 0;
 	bool digital_steering = false;
 	screen current = screen::none;
-	int index = 0, held = 0, held_direction = 0;
+	int index = 0, held = 0, held_direction = 0, gear_held = 0, gear_direction = 0;
 };
 
 inline const control_profile CONTROLS = [] {

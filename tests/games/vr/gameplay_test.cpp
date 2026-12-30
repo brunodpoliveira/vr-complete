@@ -42,8 +42,12 @@ static void local_join_screens()
 	machine.write32(camera_address, 0x502000);
 	assert(!game::vr::in_course_selection(machine));
 	machine.write32(camera_address, 0x502150);
+	// the mode byte can have the test menu's value in a game too (found 2026-12-30): only the byte of the test menu itself counts
 	machine.write8(*game::vr::PROFILE.mode_ram, game::vr::PROFILE.test_menu_mode);
+	assert(game::vr::in_course_selection(machine) && game::vr::in_course_wheel(machine));
+	machine.nvram()[0xdf00] = 0xff;
 	assert(!game::vr::in_course_selection(machine));
+	machine.nvram()[0xdf00] = 0;
 	machine.forget_camera();
 	assert(!game::vr::in_course_selection(machine));
 	machine.write32(camera_address, 0x502150);

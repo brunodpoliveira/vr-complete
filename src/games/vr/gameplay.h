@@ -198,6 +198,7 @@ bool set_link_player(model1 &machine, int player);
 bool set_standalone(model1 &machine);
 bool set_live_monitor(model1 &machine);
 bool in_attract_mode(model1 &machine);
+bool in_test_menu(model1 &machine);          // the game's test menu is open
 bool in_course_selection(model1 &machine);   // the whole select phase: the course, the direction and the weather screens
 // The course wheel only (not the COURSE DIRECTION and COURSE WEATHER screens, which the game reads as left or right of the
 // centre). His report of 2026-12-02: the course cursor on those screens kept the wheel on the band of the course.

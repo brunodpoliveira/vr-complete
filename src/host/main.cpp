@@ -5544,6 +5544,17 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 							!strcmp(name, "dpadleft") ? SDL_GAMEPAD_BUTTON_DPAD_LEFT :
 							!strcmp(name, "dpadright") ? SDL_GAMEPAD_BUTTON_DPAD_RIGHT :
 							!strcmp(name, "dpadup") ? SDL_GAMEPAD_BUTTON_DPAD_UP : SDL_GAMEPAD_BUTTON_DPAD_DOWN;
+					} else if (!strncmp(name, "hold-", 5) || !strncmp(name, "release-", 8)) {
+						// hold-dpright, release-dpright, hold-a: a button of the first test controller, by SDL's name for it. The game
+						// reads it as held (an injected key event does not change the state that the game reads).
+						const bool hold = name[0] == 'h';
+						const auto button = SDL_GetGamepadButtonFromString(name + (hold ? 5 : 8));
+						if (button == SDL_GAMEPAD_BUTTON_INVALID || !pads[0] ||
+							!SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(pads[0]), button, hold)) {
+							fprintf(stderr, "two cabinets: test button hold %s: %s\n", name, SDL_GetError());
+							return 1;
+						}
+						SDL_UpdateJoysticks();
 					} else if (!strcmp(name, "holdmenu1") || !strcmp(name, "upmenu1")) {
 						if (!pads[0] || !SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(pads[0]),
 							SDL_GAMEPAD_BUTTON_BACK, !strcmp(name, "holdmenu1"))) {
