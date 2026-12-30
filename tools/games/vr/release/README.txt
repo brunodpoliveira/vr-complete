@@ -13,7 +13,8 @@ can't steer or accelerate.
 
 On Steam Deck / Linux, put vr.zip and model1io.zip in the package's roms
 folder instead: Game Mode has no file picker. Then add VirtuaRacing.sh as a Non-Steam Game and set
-Start In to the extracted VirtuaRacing folder.
+Start In to the extracted VirtuaRacing folder. The Saturn disc, the PS2 disc and the 32X ROM can be
+in the roms folder too, also in folders inside it: Menu > Courses finds them there with no picker.
 
 Keep your ROMs in a folder of your own? Add  roms_folder = <your folder>  to settings.ini, or
 start the game with  --roms "<your folder>".

@@ -35,6 +35,9 @@ HOW TO PLAY
    one time only.
 3. It asks for the Saturn disc, the PS2 disc and the 32X ROM. Choose the files that you have.
    "Not now" is also an answer.
+   Steam Deck: Game Mode has no file picker. Copy the disc files and the .32x file into the
+   "roms" folder (a folder for each disc is good). The program finds them there. For a disc
+   that you add later: Menu > Courses, then press Enter on the row of that disc.
 4. Race on the arcade courses at once. The program builds the new courses while you play. A
    bar at the bottom of the window shows the build ("Building the Saturn courses: ...").
    A build takes 10 to 30 minutes. A notice tells you when the courses are ready.
