@@ -42,7 +42,7 @@ The state of each item comes from [docs/ROADMAP.md](docs/ROADMAP.md).
 | Race clock and race length in the menu | Works | The clock can follow your car or stand still. A race has 3 to 20 laps. |
 | Packages for Windows and Linux | Works | In the [releases](https://github.com/brunodpoliveira/vr-complete/releases), with a START HERE guide. The Windows package is tested under Wine only. |
 | Package for Android | Not tested on a phone | An APK in the [releases](https://github.com/brunodpoliveira/vr-complete/releases) from 0.11.0, for phones with a 64-bit ARM processor. No phone ran it yet. It cannot build the course sets: you build a set on a computer, make a zip file of its folder, and select **Import course set** in the app. To update the app, uninstall the old one first: this removes the imported files. |
-| Package for the Mac (Apple silicon) | Not tested by a player | In the [releases](https://github.com/brunodpoliveira/vr-complete/releases) from 0.11.0, with the course builder. A computer of GitHub builds it, and no person played it yet. |
+| Package for the Mac (Apple silicon) | Works on the Mac of one player | In the [releases](https://github.com/brunodpoliveira/vr-complete/releases) from 0.11.0, with the course builder. A computer of GitHub builds it. One player tested it on 2026-12-29: the game, all courses, all cars and the weather (issue 13). |
 
 The championship and RELODY work in each course set, also with the arcade courses only. The cars of the Saturn and PS2 versions come from the discs, so they need the Saturn disc and the PS2 disc. With the 32X ROM and no disc, the set **Arcade and 32X** has 5 courses (the arcade courses, Highland and Sand Park) and the two 32X cars.
 
