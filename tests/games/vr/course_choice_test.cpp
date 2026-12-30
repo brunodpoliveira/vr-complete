@@ -195,6 +195,8 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	// VR_TEST_LEVELS=1 (GitHub issue 15): the course screen by level, as in the program. VR_TEST_LEVELS=2: the cursor of the
 	// player also visits each course with Left, Right and the gear lever, and the test ends there.
 	// (before the recompiler reads the ROM)
+	game::vr::set_straight_starts(m, names);
+	if (reference) game::vr::set_straight_starts(*reference, names);
 	game::vr::course_levels level_screen, level_screen_reference;
 	const int level_test = getenv("VR_TEST_LEVELS") ? atoi(getenv("VR_TEST_LEVELS")) : 0;
 	const int pack_total = int(game::vr::pack_set_entries(m.program_rom()));
@@ -325,6 +327,24 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 				std::bit_cast<float>(m.read32(own + 0x1e)), std::bit_cast<float>(m.read32(own + 0x26)), m.read16(own + 0x34),
 				m.read8(own + 0x36) | m.read8(own + 0x37) << 8, m.read8(own + 0xeb) | m.read8(own + 0xec) << 8);
 		}
+		// VR_LOG_GRID=1 (GitHub issue 12): the heading fields of the player and of two other cars, from the grid to the start, at each change
+		if (getenv("VR_LOG_GRID") && phase >= 0x12 && phase <= 0x14 && racing < 40) {
+			if (atoi(getenv("VR_LOG_GRID")) > 1 && racing < 6) {   // (2: the whole record of the player)
+				fprintf(stderr, "record: %02x %d", phase, racing);
+				for (uint32_t at = 0; at < 0x280; at += 2) fprintf(stderr, " %04x", m.read16(m.read32(0x501320) + at));
+				fprintf(stderr, "\n");
+			}
+			static std::map<uint32_t, std::string> last;
+			for (uint32_t k : { 0u, 1u, 15u }) {
+				const uint32_t car = 0x400d00 + 0x280 * k;
+				char line[160];
+				snprintf(line, sizeof line, "car %u%s x %.2f z %.2f +2c %04x +36 %04x +4e %04x +6e %04x +eb %04x", k, car == m.read32(0x501320) ? " (player)" : "",
+					std::bit_cast<float>(m.read32(car + 0x1e)), std::bit_cast<float>(m.read32(car + 0x26)), m.read16(car + 0x2c), m.read16(car + 0x36),
+					m.read16(car + 0x4e), m.read16(car + 0x6e), m.read8(car + 0xeb) | m.read8(car + 0xec) << 8);
+				if (last[car] != line) fprintf(stderr, "grid: phase %02x race frame %d %s\n", phase, racing, line);
+				last[car] = line;
+			}
+		}
 		// VR_LOG_WRONG_WAY=1 (GitHub issue 8, report 4): each race frame where the game's wrong-way test holds for the player. The
 		// test (boot 0xff4c9e) shows its warning when the yaw (+0x36) is within 0x800 of the opposite of the direction of the car's
 		// quad, which the car keeps at +0xeb (turned half a turn in a reverse race)
@@ -451,7 +471,7 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		static const bool parked = getenv("VR_TEST_PARK") != nullptr;   // (a study of the other drivers: the player's car stays on the grid)
 		if (autopilot && phase == 0x14 && racing > 30 && !parked) pilot.drive(m, racing, wheel, gas, brake);
 		if (parked && phase == 0x14) gas = 0, brake = 0xff;
-		if (swerve_at >= 0 && phase == 0x14 && racing >= swerve_at && racing < swerve_at + 40) wheel = 40;
+		if (swerve_at >= 0 && phase == 0x14 && racing >= swerve_at && racing < swerve_at + 40) wheel = getenv("VR_TEST_SWERVE_TO") ? atoi(getenv("VR_TEST_SWERVE_TO")) : 40;
 		// (VR_TEST_BRAKE_FOR=N: the brake only for N frames, to make one lap slow)
 		static const int brake_for = getenv("VR_TEST_BRAKE_FOR") ? atoi(getenv("VR_TEST_BRAKE_FOR")) : -1;
 		if (brake_at >= 0 && phase == 0x14 && racing >= brake_at && (brake_for < 0 || racing < brake_at + brake_for)) { gas = 0x30; brake = brake_pedal; }
@@ -465,6 +485,19 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			for (const char *c = getenv("VR_SHOT_RACE"); c && *c; c = strchr(c, ',') ? strchr(c, ',') + 1 : "")
 				near |= phase == 0x14 && racing <= atoi(c) + 1 && racing + 40 >= atoi(c);
 			m.set_drawing(near);
+		}
+		// VR_TEST_FREE_CAM="x,y,z,yaw,pitch" (GitHub issue 11): the free camera in the race, moved from the camera of the view (degrees)
+		if (static const char *free_cam = getenv("VR_TEST_FREE_CAM"); free_cam && phase == 0x14 && racing == 40) {
+			model1::free_cam_pose pose;
+			sscanf(free_cam, "%f,%f,%f,%f,%f", &pose.position[0], &pose.position[1], &pose.position[2], &pose.yaw, &pose.pitch);
+			pose.yaw *= 3.14159265f / 180; pose.pitch *= 3.14159265f / 180;
+			m.set_free_cam(true);
+			m.set_free_cam_pose(pose);
+		}
+		static const bool old_walls = getenv("VR_TEST_OLD_WALLS") != nullptr;   // (a study: the walls with no help of the program)
+		if (!old_walls) {
+			if (game::vr::keep_inside_walls(m) && getenv("VR_LOG_WALL")) fprintf(stderr, "wall: race frame %d: put back\n", racing);
+			if (reference) game::vr::keep_inside_walls(*reference);
 		}
 		if (level_test) {
 			level_screen.frame(m);
@@ -693,6 +726,15 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 						brake_frames = racing - brake_at;
 						fprintf(stderr, "brake: from speed %d to a stop in %d race frames\n", brake_speed, brake_frames);
 					}
+				}
+				if (getenv("VR_LOG_WALL") && racing > 5) {   // (GitHub issue 11) each frame of a hit response: the place, the four wheels' ground, the timers
+					uint32_t wheels = 0xffff;
+					for (uint32_t w = 0; w < 4; w++) wheels &= m.read16(player + 0x142 + 2 * w);
+					if (m.read8(player + 0x124) || (wheels & 0x21) || m.read32(0x501160))
+						fprintf(stderr, "wall: race frame %d at (%.1f, %.1f, height %.1f) yaw %04x speed %d, response %02x, wheels %04x %04x %04x %04x all %04x, put-back %u\n", racing,
+							std::bit_cast<float>(m.read32(player + 0x1e)), std::bit_cast<float>(m.read32(player + 0x26)), std::bit_cast<float>(m.read32(player + 0x22)),
+							m.read16(player + 0x36), m.read8(player + 0x14) | m.read8(player + 0x15) << 8, m.read8(player + 0x124),
+							m.read16(player + 0x142), m.read16(player + 0x144), m.read16(player + 0x146), m.read16(player + 0x148), wheels, m.read32(0x501160));
 				}
 				if (damage_log) {   // VR_LOG_DAMAGE: each change of the damage bits (+1AB), the flags (+0) and the near model (+18)
 					const uint32_t now[7] = { m.read8(player + 0x1ab), m.read32(player), m.read32(player + 0x18), m.read32(player + 0xac),

@@ -1269,7 +1269,7 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		const size_t offset = 0x34 - 0x14;
 		return uint16_t(snapshot.race[offset] | uint16_t(snapshot.race[offset + 1]) << 8);
 	};
-	callbacks.frame_end = [&machine, state] {
+	callbacks.frame_end = [&machine, state, last_phase = uint8_t(0)]() mutable {
 		// The time of day and the saturation act only on screens that show the course: the course screen (phase 10) and
 		// the name entry (phase 1E) use the backdrop pens for their own art (docs/STUDY-NIGHT.md, section 12).
 		const uint8_t screen_phase = machine.work_ram()[0x1138];
@@ -1331,6 +1331,16 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		}
 		state->standings.frame(machine);   // (report 7: the list in place of the lap time box, before the screen is drawn)
 		ghost_frame(machine, *state);
+		// The grid (phases 12 and 13) and the first frame of the race: until there the game turns the car toward the racing line.
+		const uint8_t now = machine.work_ram()[0x1138];
+		const bool on_grid = now == 0x12 || now == 0x13 || (now == 0x14 && (last_phase == 0x12 || last_phase == 0x13));
+		last_phase = now;
+		if (const uint32_t player = machine.read32(0x501320); on_grid && state->straight_start[machine.read8(0x501940)] && car_record_index(player) >= 0) {
+			// (0, or half a turn in a reverse race. A car that points another way is not on the grid yet)
+			const uint16_t heading = machine.read16(player + 0x36), straight = uint16_t((heading + 0x4000) & 0x8000);
+			if (std::abs(int(int16_t(uint16_t(heading - straight)))) < 0x600)
+				for (const uint32_t field : { 0x2cu, 0x36u, 0x4eu, 0x6au }) machine.write16(player + field, straight);   // (+6A: the heading in the race)
+		}
 		state->cup.frame(machine);         // (report 2.4: the cup table on the RESULT screen)
 		if (state->attract_rank_pending) {
 			state->attract_rank_pending = false;
@@ -1547,7 +1557,41 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		}
 		return false;
 	};
-	callbacks.replay_camera_model = [&machine, state](uint32_t owner, uint32_t &texture, uint32_t &polygon, uint32_t &size) {
+	// The front of the car that the game draws in the cockpit view: the car's own object, or one of three others after a crash
+	// (GitHub issue 11: the replay did not know those three, and showed four wheels with no car).
+	const auto cockpit_object = [&machine](uint32_t owner, uint32_t polygon) {
+		const auto first = [&](uint32_t record) {
+			return record >= 0x200000 && record <= 0x7ffff0 && polygon == machine.read32(record);
+		};
+		if (first(machine.read32(owner + 0xa2))) return true;
+		for (uint32_t i = 0; i < 3; i++)
+			if (first(ARCADE_DAMAGED_COCKPITS[i]) || first(machine.read32(CAR_DAMAGED_CELLS + 4 * i))) return true;
+		return false;
+	};
+	// The player's car from outside, when the game draws it for the cockpit view: its body in place of the front. False: a part of
+	// the cockpit (the steering wheel, the gear lever, the hands, the arms, the dials), which is not drawn. The rest stays: the
+	// wheels, the shadow, and the sparks and the smoke, which have the car as their owner too.
+	const auto outside_model = [&machine, cockpit_object](uint32_t owner, uint32_t &texture, uint32_t &polygon, uint32_t &size) {
+		const uint32_t body = machine.read32(owner + 0x18);
+		if (body < 0x200000 || body > 0x7ffff0) return true;
+		if (cockpit_object(owner, polygon)) {
+			polygon = machine.read32(body);
+			texture = machine.read32(body + 4);
+			size = 0;
+			return true;
+		}
+		for (const uint32_t record : { 0x2e0740u, 0x2e91a0u, 0x2e07f0u, 0x2e0780u, 0x2e0790u, 0x2e07b0u })
+			if (polygon == machine.read32(record)) return false;
+		for (uint32_t hand = 0; hand < 14; hand++) {
+			const uint32_t record = machine.read32(0xfd49c1 + 4 * hand);
+			if (record >= 0x200000 && record <= 0x7ffff0 && polygon == machine.read32(record)) return false;
+		}
+		return true;
+	};
+	callbacks.replay_camera_model = [&machine, state, outside_model](uint32_t owner, uint32_t &texture, uint32_t &polygon, uint32_t &size) {
+		if (machine.free_cam())
+			return machine.read32(0x501a28) != 2 || car_record_index(owner) < 0 || owner != machine.read32(0x501320) ||
+				outside_model(owner, texture, polygon, size);
 		const auto &camera = machine.replay_camera_override();
 		if (!camera || car_record_index(owner) < 0) return true;
 		if (owner != machine.read32(0x501320)) {
@@ -1561,7 +1605,6 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			fprintf(stderr, "VR replay camera: invalid player model descriptors\n");
 			std::abort();
 		}
-		const bool is_nose = polygon == machine.read32(nose);
 		const bool is_body = polygon == machine.read32(body);
 		const bool cockpit = camera->cockpit && (!camera->owner || camera->owner == owner);
 		// (the shadow, 2E06A0, also in the table of FD4A19: callbacks.object hides it, so it keeps the car's lights)
@@ -1569,23 +1612,17 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			for (uint32_t i = 0; i < 8; ++i)
 				if (polygon == machine.read32(machine.read32(0xfd4a19 + i * 4))) return false;
 		}
-		if (!cockpit && machine.read32(0x501a28) == 2 && !is_nose && !is_body) {
-			const bool wheel = std::any_of(ROAD_WHEELS.begin(), ROAD_WHEELS.end(),
-				[&](uint32_t descriptor) { return polygon == machine.read32(descriptor); });
-			if (!wheel) return false;
-		}
-		if ((cockpit && is_body) || (!cockpit && is_nose)) {
-			const uint32_t descriptor = cockpit ? nose : body;
-			polygon = machine.read32(descriptor);
-			texture = machine.read32(descriptor + 4);
+		if (!cockpit) return outside_model(owner, texture, polygon, size);
+		if (is_body) {
+			polygon = machine.read32(nose);
+			texture = machine.read32(nose + 4);
 			size = 0;
 		}
 		return true;
 	};
-	callbacks.rear_view_model = [&machine](uint32_t owner, uint32_t &texture, uint32_t &polygon, uint32_t &size) {
+	callbacks.rear_view_model = [&machine, cockpit_object](uint32_t owner, uint32_t &texture, uint32_t &polygon, uint32_t &size) {
 		if (machine.read32(0x501a28) != 2 || car_record_index(owner) < 0 || owner != machine.read32(0x501320)) return;
-		const uint32_t nose = machine.read32(owner + 0xa2);
-		if (nose < 0x200000 || nose > 0x2ffff8 || polygon != machine.read32(nose)) return;
+		if (!cockpit_object(owner, polygon)) return;
 		const uint32_t body = machine.read32(owner + 0x18);
 		if (body < 0x200000 || body > 0x2ffff8) {
 			fprintf(stderr, "VR rear view: invalid player body descriptor %08x\n", body);
@@ -1916,7 +1953,10 @@ gameplay_callbacks create_gameplay(model1 &machine)
 			// the car's model has its own dashboard. The needle stays on the car's dial.
 			float dy, dz;
 			const bool own = own_cockpit(machine, *state, dy, dz);
-			if (cockpit_hide && (machine.read8(0x501d02) & 3) == 1) {
+			// (Not for a view from outside of a race in the cockpit view, the free camera or a replay: the car was not there.)
+			const auto &replay = machine.replay_camera_override();
+			const bool outside = machine.free_cam() || (replay && !(replay->cockpit && (!replay->owner || replay->owner == owner)));
+			if (cockpit_hide && !outside && (machine.read8(0x501d02) & 3) == 1) {
 				if (own)
 					for (const uint32_t record : ARCADE_DASHBOARD)
 						if (polygon == machine.read32(record)) effect.hidden = true;
@@ -2559,6 +2599,33 @@ bool in_attract_mode(model1 &machine)
 	const auto phase = machine.work_ram()[0x1138];
 	// The mode byte also reaches the test-menu value during attract; the test dispatcher owns DF00.
 	return machine.past_boot() && machine.nvram()[0xdf00] != 0xff && (phase == 0x03 || phase == 0x07);
+}
+
+// In the 32X ROM each car starts straight across the yellow lines (heading 0). The arcade game turns a car along the racing line:
+// 4.2 degrees on Sand Park (GitHub issue 12).
+void set_straight_starts(model1 &machine, const std::vector<std::string> &courses)
+{
+	const auto state = std::dynamic_pointer_cast<gameplay_state>(machine.game_state());
+	if (!state) return;
+	for (size_t k = 0; k < state->straight_start.size(); k++)
+		state->straight_start[k] = k < courses.size() && (courses[k] == "HIGHLAND" || courses[k] == "SAND PARK");
+}
+
+// After a hit the game turns the car for 16 steps (32 frames, the byte +124), and in that time it does not test the walls (FEBDBE).
+// At high speed the car goes through the wall strip in less time: on Highland it stood on the river, and on Sand Park in the
+// building. With all four wheels on a wall (0x20) or on no ground (1), the game has its own way to put the car back on the road
+// (FEBF4A). This ends the turn, so that the game does that in its next step. The arcade's courses keep the arcade's rule.
+bool keep_inside_walls(model1 &machine)
+{
+	constexpr uint32_t COURSE = 0x501940, PLAYER = 0x501320, TURNING = 0x124, WHEELS = 0x142;
+	if (machine.work_ram()[0x1138] != 0x14 || machine.read8(COURSE) < 3) return false;
+	const uint32_t player = machine.read32(PLAYER);
+	if (car_record_index(player) < 0 || !machine.read8(player + TURNING)) return false;
+	uint32_t ground = 0x21;
+	for (uint32_t wheel = 0; wheel < 4; wheel++) ground &= machine.read8(player + WHEELS + 2 * wheel);
+	if (!ground) return false;
+	machine.write8(player + TURNING, 0);
+	return true;
 }
 
 // The test menu is open. (The mode byte 503002 is not a safe sign: in a game it can also have the test menu's value, 18, on

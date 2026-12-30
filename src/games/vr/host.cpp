@@ -596,6 +596,7 @@ public:
 		set_extended_draw_distance(context.machine, extended);
 		set_lod(context.machine, lod);
 		courses = course_pack_names(context.machine.program_rom());
+		set_straight_starts(context.machine, courses);
 		// the arcade set: its three courses, for the course choice and the cups (his word of 2026-12-01: the championship
 		// and RELODY from the start, with no disc)
 		if (courses.empty()) courses = { "BIG FOREST", "BAY BRIDGE", "ACROPOLIS" };
@@ -1045,6 +1046,7 @@ public:
 	{
 		championship_frame();
 		level_screen.frame(ctx->machine);
+		keep_inside_walls(ctx->machine);
 		// after a change of pack from the Course row: Start, once, when the game shows its demo
 		if (autostart_pending && ctx->pc_mode && !ctx->link_player && game::vr::in_attract_mode(ctx->machine) && ctx->machine.frame_number() > 240) {
 			autostart_pending = false;

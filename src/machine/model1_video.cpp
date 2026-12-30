@@ -335,6 +335,10 @@ void model1::draw_hline_moired(bitmap_rgb32 &bitmap, int x1, int x2, int y, int 
 	}
 }
 
+// Also draw the rows where the two edges changed sides (the faces of the 32X courses only). The corners are whole pixels, so the edges
+// of a thin face can cross, and the arcade's filler then draws nothing: on Sand Park the sand showed through the road (GitHub issue 12).
+static thread_local bool t_crossed = false;
+
 void model1::fill_slope(bitmap_rgb32 &bitmap, view_t *view, int color, int32_t x1, int32_t x2, int32_t sl1, int32_t sl2, int32_t y1, int32_t y2, int32_t *nx1, int32_t *nx2) const
 {
 	if(y1 > view->y2)
@@ -384,6 +388,10 @@ void model1::fill_slope(bitmap_rgb32 &bitmap, view_t *view, int color, int32_t x
 		{
 			int xx1 = x1>>FRAC_SHIFT;
 			int xx2 = x2>>FRAC_SHIFT;
+			if(t_crossed && xx1 > xx2)
+			{
+				std::swap(xx1, xx2);
+			}
 			if(xx1 <= view->x2 || xx2 >= view->x1)
 			{
 				if(xx1 < view->x1)
@@ -628,6 +636,7 @@ void model1::fill_quad(bitmap_rgb32 &bitmap, view_t *view, const quad_t& q) cons
 		limy = view->y2;
 	}
 
+	t_crossed = q.flat_rule;
 	int ps1 = pmin+4;
 	int ps2 = pmin;
 
@@ -696,6 +705,10 @@ void model1::fill_quad(bitmap_rgb32 &bitmap, view_t *view, const quad_t& q) cons
 	}
 	if(cury == limy)
 	{
+		if(t_crossed && x1 > x2)
+		{
+			std::swap(x1, x2);
+		}
 		fill_line(bitmap, view, color, cury, x1, x2);
 	}
 }
@@ -2084,7 +2097,7 @@ void model1::push_object(uint32_t tex_adr, uint32_t poly_adr, uint32_t size, flo
 	if (world && m_gameplay.object_visible && !m_gameplay.object_visible(owner, poly_adr)) {
 		return;
 	}
-	if (world && m_replay_camera_active && m_gameplay.replay_camera_model &&
+	if (world && (m_replay_camera_active || m_free_cam) && m_gameplay.replay_camera_model &&
 		!m_gameplay.replay_camera_model(owner, tex_adr, poly_adr, size)) return;
 	if (m_replay_camera_active) rear = false;
 	rear = rear && !foreground;
