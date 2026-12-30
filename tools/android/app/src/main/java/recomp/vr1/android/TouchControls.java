@@ -12,14 +12,14 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 
+import recomp.vr1.android.TouchLayout.Control;
+
 import java.util.ArrayList;
 
 final class TouchControls extends View {
-    private static final int SOUTH = 0, EAST = 1, WEST = 2, NORTH = 3;
-    private static final int BACK = 4, START = 6, DPAD_UP = 11, DPAD_DOWN = 12;
-    private static final int DPAD_LEFT = 13, DPAD_RIGHT = 14;
-    private static final int STICK = -1, THROTTLE = -2, LEFT_TRIGGER = -3;
-    private static final int RIGHT_TRIGGER = -4;
+    private static final int DPAD_UP = 11, DPAD_DOWN = 12, DPAD_LEFT = 13, DPAD_RIGHT = 14;
+    private static final int STICK = TouchLayout.STICK, THROTTLE = TouchLayout.THROTTLE;
+    private static final int LEFT_TRIGGER = TouchLayout.LEFT_TRIGGER, RIGHT_TRIGGER = TouchLayout.RIGHT_TRIGGER;
     private static final String GAME = BuildConfig.GAME_ARCHIVE;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -28,27 +28,6 @@ final class TouchControls extends View {
     private boolean active, menu, replay, pcMode = true;
     private float throttle = GAME.equals("swa.zip") ? 0.5f : 0;
     private int insetLeft, insetTop, insetRight, insetBottom;
-
-    private static final class Control {
-        final String label;
-        final int action;
-        final float x, y, radius, height;
-
-        Control(String label, int action, float x, float y, float radius, float height) {
-            this.label = label;
-            this.action = action;
-            this.x = x;
-            this.y = y;
-            this.radius = radius;
-            this.height = height;
-        }
-
-        boolean contains(float px, float py) {
-            if (action == THROTTLE)
-                return Math.abs(px - x) <= radius && Math.abs(py - y) <= height / 2;
-            return Math.hypot(px - x, py - y) <= radius * (action == STICK ? 1.15f : 1.0f);
-        }
-    }
 
     private static final class Pointer {
         final Control control;
@@ -122,49 +101,11 @@ final class TouchControls extends View {
         return super.onApplyWindowInsets(insets);
     }
 
-    private void add(String label, int action, float x, float y, float radius) {
-        controls.add(new Control(label, action, x, y, radius, 0));
-    }
-
     private void layoutControls() {
         controls.clear();
-        float w = getWidth() - insetLeft - insetRight, h = getHeight() - insetTop - insetBottom;
-        if (menu || w == 0 || h == 0) return;
-        float left = insetLeft, right = left + w, top = insetTop;
-        float r = h * 0.065f;
-        add("STICK", STICK, left + h * (GAME.equals("vr.zip") ? 0.24f : 0.27f),
-                top + h * 0.78f, h * 0.17f);
-        float utilityRadius = r * 0.8f;
-        float utilityOffset = h * (pcMode ? 0.085f : 0.17f);
-        // centred on the screen, not the safe area: a one-sided camera cutout would shift the group
-        float centre = getWidth() * 0.5f;
-        add("START", START, centre - utilityOffset, top + h * 0.09f, utilityRadius);
-        if (!pcMode) add("COIN", DPAD_UP, centre, top + h * 0.09f, utilityRadius);
-        add("MENU", BACK, centre + utilityOffset, top + h * 0.09f, utilityRadius);
-        add("VIEW", NORTH, right - h * 0.12f, top + h * 0.30f, r);
-
-        if (GAME.equals("vr.zip")) {
-            action("GAS", RIGHT_TRIGGER, 0, 0, right, top, h, r);
-            action("BRAKE", LEFT_TRIGGER, 1, 0, right, top, h, r);
-            action("SHIFT+", SOUTH, 0, 1, right, top, h, r);
-            action("SHIFT-", EAST, 1, 1, right, top, h, r);
-        } else {
-            controls.add(new Control("THROTTLE", THROTTLE, right - h * 0.48f,
-                    top + h * 0.72f, h * 0.055f, h * 0.38f));
-            if (GAME.equals("swa.zip")) {
-                action("LASER", RIGHT_TRIGGER, 0, 0, right, top, h, r);
-                action("TORPEDO", LEFT_TRIGGER, 1, 0, right, top, h, r);
-            } else {
-                action("GUN", SOUTH, 0, 0, right, top, h, r);
-                action("MISSILE", EAST, 1, 0, right, top, h, r);
-                action("SMOKE", WEST, 0, 1, right, top, h, r);
-            }
-        }
-    }
-
-    private void action(String label, int output, int column, int row, float right, float top, float h, float radius) {
-        add(label, output, right - h * (0.12f + column * 0.15f),
-                top + h * (0.88f - row * 0.15f), radius);
+        if (menu) return;
+        controls.addAll(TouchLayout.build(GAME, pcMode, getWidth(), getHeight(),
+                insetLeft, insetTop, insetRight, insetBottom));
     }
 
     @Override
