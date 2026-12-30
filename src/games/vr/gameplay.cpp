@@ -2561,9 +2561,13 @@ bool in_attract_mode(model1 &machine)
 	return machine.past_boot() && machine.nvram()[0xdf00] != 0xff && (phase == 0x03 || phase == 0x07);
 }
 
+// The test menu is open. (The mode byte 503002 is not a safe sign: in a game it can also have the test menu's value, 18, on
+// the course screen. Then the cursor and the course choice of the menu did nothing. Found 2026-12-30.)
+bool in_test_menu(model1 &machine) { return machine.nvram()[0xdf00] == 0xff; }
+
 bool in_course_selection(model1 &machine)
 {
-	return machine.past_boot() && !machine.in_test_menu_mode() &&
+	return machine.past_boot() && !in_test_menu(machine) &&
 		machine.work_ram()[0x1138] == 0x10 && machine.camera() == 0x502150;
 }
 
@@ -2584,7 +2588,7 @@ void course_chooser::frame(model1 &machine)
 	m_wheel = m_accelerator = -1;
 	screen now = screen::none;
 	const bool standalone = machine.read8(0x40dc8c) == 0;   // (a linked cabinet has the arcade's own select)
-	if (m_entries >= 3 && standalone && machine.past_boot() && !machine.in_test_menu_mode() && machine.work_ram()[0x1138] == 0x10) {
+	if (m_entries >= 3 && standalone && machine.past_boot() && !in_test_menu(machine) && machine.work_ram()[0x1138] == 0x10) {
 		const uint8_t phase = machine.read8(0x502295);
 		now = phase == 1 ? screen::direction : phase == 3 ? screen::weather :
 			phase == 0 && machine.camera() == 0x502150 ? screen::course : screen::none;

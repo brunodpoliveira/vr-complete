@@ -9,6 +9,7 @@
 // must win (the course chooser puts it in), and its course cells are the reference: the time table, the checkpoint table, and the first points of the player's line.
 // VR_LINK_FRAMES: the race frames of the linked race (default 600).
 #include "../../../src/games/vr/controls.h"
+#include "../../../src/games/vr/course_levels.h"
 #include "../../../src/games/vr/gameplay.h"
 #include "../../../src/games/vr/opponent.h"
 #include "../../../src/games/vr/romset.h"
@@ -186,8 +187,11 @@ int main(int argc, char **argv)
 	if (!read_maps(map)) return 1;
 	std::array<std::unique_ptr<model1>, 2> machines;
 	std::array<rec::context, 2> runtimes;
+	std::array<game::vr::course_levels, 2> level_screens;
 	for (int p = 0; p < 2; p++) {
 		machines[p] = std::make_unique<model1>(model1::regions(loaded.regions));
+		// VR_TEST_LEVELS=1 (GitHub issue 15): the course screen by level, as in the program
+		if (getenv("VR_TEST_LEVELS") && !level_screens[p].install(*machines[p], total, entries)) { fprintf(stderr, "the course screen by level: not installed\n"); return 1; }
 		runtimes[p].attach(machines[p]->cpu(), "vr-pack-link");
 		if (!rec::build_native(machines[p]->program_rom(), map)) { fprintf(stderr, "cannot build native code\n"); return 1; }
 		machines[p]->run_cpu = [&, p](int n) { runtimes[p].run(n); };
@@ -227,6 +231,7 @@ int main(int argc, char **argv)
 		const bool start = (tick >= START_AT && tick < START_AT + 6) || (tick >= START_AT + 120 && tick < START_AT + 126);
 		for (int p = 0; p < 2; p++) {
 			model1 &m = *machines[p];
+			level_screens[size_t(p)].frame(m);
 			const uint8_t phase = m.work_ram()[0x1138];
 			const bool on_wheel = phase == 0x10 && m.camera() == 0x502150;
 			const int asked = p == 0 ? entry : second;

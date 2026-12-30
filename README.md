@@ -222,6 +222,9 @@ build/bin/vr-native --pack arcade     # the original set only
 | Start | 1 | Start |
 | Open the menu | Esc | View / Select |
 
+On the course screen, Left and Right choose the level: beginner, medium or expert. Shift up and Shift down choose the course
+of that level.
+
 Change the bindings in **Esc > Controls**.
 
 ### Tests and packages

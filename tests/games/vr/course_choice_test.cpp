@@ -14,6 +14,8 @@
 #include <bit>
 #include "../../../src/games/vr/autopilot.h"
 #include "../../../src/games/vr/championship.h"
+#include "../../../src/games/vr/controls.h"
+#include "../../../src/games/vr/course_levels.h"
 #include "../../../src/games/vr/cup_table.h"
 #include "../../../src/games/vr/gameplay.h"
 #include "../../../src/games/vr/opponent.h"
@@ -190,6 +192,17 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 		if (const char *e = getenv("VR_TEST_TRIAL_BEST"))
 			std::static_pointer_cast<game::vr::gameplay_state>(m.game_state())->standings.trial_best.lap = atoi(e);
 	}
+	// VR_TEST_LEVELS=1 (GitHub issue 15): the course screen by level, as in the program. VR_TEST_LEVELS=2: the cursor of the
+	// player also visits each course with Left, Right and the gear lever, and the test ends there.
+	// (before the recompiler reads the ROM)
+	game::vr::course_levels level_screen, level_screen_reference;
+	const int level_test = getenv("VR_TEST_LEVELS") ? atoi(getenv("VR_TEST_LEVELS")) : 0;
+	const int pack_total = int(game::vr::pack_set_entries(m.program_rom()));
+	if (level_test) {
+		const bool done = level_screen.install(m, pack_total, int(names.size())) &&
+			(!reference || level_screen_reference.install(*reference, pack_total, int(names.size())));
+		if (!done) { fprintf(stderr, "the course screen by level: not installed\n"); return false; }
+	}
 	rec::hints map;
 	if (!map.read("assets/games/vr/vr_map.txt") || !map.read("assets/games/vr/vr_pack_map.txt")) { fprintf(stderr, "cannot read the native maps\n"); return false; }
 	rec::attach(m.cpu(), "vr-course-choice-test");
@@ -230,8 +243,11 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 	tyre_worn_frames = 0;
 	tyre_highest = 0;
 	tyre_lowest = 2;
+	game::vr::menu_steering cursor;
+	std::vector<int> visited(names.size());
+	int cursor_frames = 0;
 	game::vr::course_chooser chooser;
-	chooser.set({ course, reverse, rain }, int(names.size()));
+	chooser.set({ level_test == 2 ? -1 : course, reverse, rain }, int(names.size()));
 	int racing = 0, selecting = 0;
 	stopped_frames = rivals_stopped = rivals_spinning = 0;
 	bool ok = true;
@@ -449,6 +465,69 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			for (const char *c = getenv("VR_SHOT_RACE"); c && *c; c = strchr(c, ',') ? strchr(c, ',') + 1 : "")
 				near |= phase == 0x14 && racing <= atoi(c) + 1 && racing + 40 >= atoi(c);
 			m.set_drawing(near);
+		}
+		if (level_test) {
+			level_screen.frame(m);
+			if (reference) level_screen_reference.frame(*reference);
+			static int last_seen = -1;
+			const int seen = m.read8(0x501940);
+			static int same = 0;
+			same = seen == last_seen ? same + 1 : 0;
+			const auto now = level_screen.shown(m);
+			if (game::vr::in_course_wheel(m) && same >= 5 && m.read8(0x501942) == seen && size_t(seen) < names.size() &&
+				now[size_t(level_screen.levels()[size_t(seen)])] != seen) {
+				fprintf(stderr, "the course screen by level: %s is not in the place of its level\n", names[size_t(seen)].c_str());
+				ok = false;
+			}
+			last_seen = seen;
+			if (level_test == 2 && game::vr::in_course_wheel(m)) {
+				// the mode byte 503002 can have the test menu's value on this screen: the cursor must work then too
+				uint8_t &mode = m.work_ram()[0x3002];
+				const uint8_t kept_mode = mode;
+				mode = 18;
+				if (!game::vr::in_course_wheel(m)) { fprintf(stderr, "the course screen by level: the mode byte 18 stops the cursor\n"); ok = false; }
+				mode = kept_mode;
+				// a tap each 12 frames: to Beginner, each course of the level with the gear lever, then the next level
+				static std::vector<std::pair<int, int>> taps;
+				if (!cursor_frames) {
+					taps.assign(2, { -1, 0 });
+					for (int l = 0; l < 3; l++) {
+						const auto &levels = level_screen.levels();
+						taps.insert(taps.end(), size_t(std::count(levels.begin(), levels.end(), l)), { 0, l == 1 ? -1 : 1 });
+						taps.push_back({ 1, 0 });
+					}
+				}
+				const size_t k = size_t(cursor_frames / 12);
+				const bool down = cursor_frames % 12 < 4 && k < taps.size();
+				game::vr::menu_steering::level_choice by_level{ &level_screen.levels(), now, down && taps[k].second > 0, down && taps[k].second < 0 };
+				wheel = cursor.update(game::vr::menu_steering::screen::course, down && taps[k].first < 0, down && taps[k].first > 0, 128, false, 0,
+					game::vr::menu_steering::FRAME_SECONDS, int(names.size()), pack_total, &by_level);
+				gas = 0x30;
+				level_screen.choose(m, cursor.chosen());
+				if (reference) level_screen_reference.choose(*reference, cursor.chosen());
+				m.set_analog_input(0, uint8_t(wheel));   // (the reference gets the same values below)
+				m.set_analog_input(1, uint8_t(gas));
+				if (cursor_frames % 12 == 11 && size_t(seen) < names.size()) {
+					visited[size_t(seen)]++;
+					// a level keeps its course while the cursor is on another level
+					static game::vr::course_levels::shown_courses kept{ -1, -1, -1 };
+					const auto places = level_screen.shown(m);
+					const int own = level_screen.levels()[size_t(seen)];
+					for (int l = 0; l < 3; l++) {
+						if (l != own && kept[size_t(l)] >= 0 && places[size_t(l)] != kept[size_t(l)]) {
+							fprintf(stderr, "the course screen by level: level %d lost its course\n", l);
+							ok = false;
+						}
+						kept[size_t(l)] = places[size_t(l)];
+					}
+					if (cursor_frames / 12 < int(taps.size())) fprintf(stderr, "cursor: %s (level %d)\n", names[size_t(seen)].c_str(), level_screen.levels()[size_t(seen)]);
+				}
+				if (++cursor_frames > int(taps.size() + 1) * 12) {
+					const bool all = std::count(visited.begin(), visited.end(), 0) == 0;
+					printf("the course screen by level: the cursor visited %s\n", all ? "each course" : "NOT each course");
+					return ok && all;
+				}
+			}
 		}
 		m.run_frame();
 		if (tyre_log && (m.work_ram()[0x1138] == 0x12 || m.work_ram()[0x1138] == 0x14)) {

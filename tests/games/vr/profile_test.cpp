@@ -428,6 +428,39 @@ int main(int argc, char **argv)
 	assert(course(false, true, 0x00) == 2);   // a new direction is a new tap; the D-pad wins
 	assert(course(false, false) == 2);
 
+	// a pack by level (GitHub issue 15): Left and Right choose the level, the gear lever the course of that level
+	{
+		const std::vector<int> levels{ 0, 1, 2, 1, 1, 0, 2, 2 };
+		wheel_t::level_choice by_level{ &levels, { 0, 1, 2 }, false, false };
+		wheel_t cursor;
+		const auto pick = [&](int direction, int gear) {
+			int entry = -1;
+			for (const bool down : { true, false }) {   // (a tap)
+				by_level.gear_up = down && gear > 0;
+				by_level.gear_down = down && gear < 0;
+				entry = wheel_t::pack_entry(cursor.update(screen::course, down && direction < 0, down && direction > 0, 128, false, 0,
+					wheel_t::FRAME_SECONDS, int(levels.size()), int(levels.size()), &by_level), int(levels.size()), int(levels.size()));
+				by_level.shown[size_t(levels[size_t(entry)])] = entry;   // (the game shows it in the place of its level)
+			}
+			return entry;
+		};
+		assert(pick(0, 0) == 4);
+		assert(pick(-1, 0) == 0);
+		assert(pick(-1, 0) == 0);   // no level before Beginner
+		assert(pick(0, 1) == 5 && pick(0, 1) == 0 && pick(0, -1) == 5);
+		assert(pick(1, 0) == 4);    // each level keeps its course
+		assert(pick(0, 1) == 1 && pick(0, 1) == 3);
+		assert(pick(1, 0) == 2 && pick(1, 0) == 2);
+		assert(pick(0, -1) == 7 && pick(0, -1) == 6);
+		assert(pick(-1, 0) == 3 && pick(-1, 0) == 5);
+		by_level.gear_up = true;    // a gear key that is down when the screen starts does nothing, and a held key repeats
+		wheel_t held;
+		const auto hold = [&] { return wheel_t::pack_entry(held.update(screen::course, false, false, 128, false, 0, wheel_t::FRAME_SECONDS,
+			int(levels.size()), int(levels.size()), &by_level), int(levels.size()), int(levels.size())); };
+		assert(hold() == 4);
+		for (int f = 1; f < wheel_t::REPEAT_DELAY - 1; f++) assert(hold() == 4);
+	}
+
 	// initials: a new screen starts at the centered stick's letter (P); holding repeats
 	auto letter = [&](bool left, bool right) { return wheel_t::letter(wheel.update(screen::initials, left, right, 128)); };
 	assert(wheel.update(screen::none, false, false, 128) == 128);
