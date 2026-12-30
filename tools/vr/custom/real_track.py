@@ -56,7 +56,13 @@ AGENT = "vr-complete-real-track/1.0"
 # 14 to 18 metres in the game, and the cars did not have room to pass. Monaco stays narrower than the other two.
 # way: the circuit is one closed way of OpenStreetMap, with no relation. start ("pit", way): the place on the line beside the
 # middle of that pit lane, for a circuit whose map has no start line (so the place is not exact). warp: the straights are made
-# shorter than the corners, until the circuit fits (Le Mans has 13.6 km). landmark: (kind, way or (latitude, longitude)).
+# shorter than the corners, until the circuit fits (Le Mans has 13.6 km). Three settings are for a circuit with warp only.
+# start_long (first, last, factor): the piece of the line around the start line, in metres of the map, that keeps its length
+# times the factor, so the pit lane has a straight. bend_least: the smallest radius of the line in metres. Below about half
+# the road, the kerb and the verge (26 metres), the inner edges of the road pieces cross each other. climb: the heights times
+# this factor, because a hill on a shorter line is steeper. open_land: no land below the road and its banks. The game draws
+# the far faces first, one depth for each face, so a large cell of land below the road can come over the road near the car.
+# landmark: (kind, way or (latitude, longitude)).
 # The four checkpoints give the race clock of the arcade game a little more time (an extension at each checkpoint).
 CIRCUITS = {
     "interlagos": dict(
@@ -86,7 +92,7 @@ CIRCUITS = {
         land=(0.30, 0.50, 0.22), town=0.2, trees=1.0),
     "le-mans": dict(
         relation=2126739, ahead=773623629, start=3599294865, name="LE MANS", host="acropolis", level="expert", laps=2,
-        pit=(1, -230.0, -170.0, 110.0, 170.0), warp=True,
+        pit=(1, -100.0, -40.0, 150.0, 215.0), warp=True, start_long=(-125, 235, 1.1), bend_least=36.0, climb=0.5, open_land=True,
         width=13.0, road=30.0, verge=10.0, walls=False, checkpoints="0.2, 0.4, 0.6, 0.8", round=40, sky="105 145 200 215 222 235",
         land=(0.32, 0.50, 0.24), town=0.25, trees=1.0, landmark=("arch", 773623626)),
     "cota": dict(
@@ -302,6 +308,7 @@ KERB = 1.2                         # metres: the width of a kerb outside the roa
 BARRIER_UP, BARRIER_DOWN = 1.0, 1.0    # the barrier at the outer edge: its height over the ground, and its skirt below
 SHOULDER = 24.0                    # metres: the bank of land beside the barrier, from the road height down to the land
 LAND_UNDER, LAND_RISE = 4.5, 0.05  # near the road, the land is LAND_UNDER metres under the road, and it rises 5 % at most
+LAND_PARTS = 5                     # a cell of the land beside the road is cut in this many parts each way (`open_land`)
 CLEARANCE = 8.0                    # metres between the two roads at a crossing
 TUNNEL_HEIGHT = 6.5
 START_BAND = 1.5                   # metres: the length of the white start line
@@ -472,8 +479,10 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
     real_xs, real_zs = xs, zs                            # the line on the map, for the objects beside the road
     of_real = list(range(n))                             # the line point of the model for each point of the map's line
     if c.get("warp"):
-        xs, zs, source = _warp(xs, zs, SIZE_MOST - c["road"] - 2 * (KERB + c["verge"] + SHOULDER) - 30.0)
-        road = _smooth_closed([road[i] for i in source], 40, 2)
+        xs, zs, source = _warp(xs, zs, SIZE_MOST - c["road"] - 2 * (KERB + c["verge"] + SHOULDER) - 30.0,
+                                c.get("start_long"), c.get("bend_least", 0.0))
+        climb = c.get("climb", 1.0)
+        road = _smooth_closed([road[i] * climb for i in source], 40 if climb == 1.0 else 60, 2 if climb == 1.0 else 3)
         widths, tunnel, levels = [widths[i] for i in source], [tunnel[i] for i in source], [levels[i] for i in source]
         of_real = [0] * n
         j = 0
@@ -536,6 +545,8 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
         out = w + (full - w) * min(1.0, max(0.0, t))
         return True, w, out, out + PIT_VERGE
 
+    bank = {-1: {}, 1: {}}                               # side: {line point: the width of the bank beside it}
+    laned = set()                                        # the line points beside a piece of the lane in the model
     lane_points = []                                     # (x, z, half width) along the middle of the lane, for `free`
 
     def land_height(x: float, z: float) -> float:
@@ -563,13 +574,34 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
     def shoulder(k: int, side: int) -> float:
         """The width of the bank beside the barrier at line point k: SHOULDER, or less when another part of the road is near."""
         rx, rz = _right(xs, zs, k)
-        for width in (SHOULDER, SHOULDER * 0.6, SHOULDER * 0.3):
+        most = SHOULDER
+        if c.get("open_land"):     # (on the inside of a tight corner, the pieces of a wide bank go over each other)
+            bend = max((curve[(k + t) % n] * side for t in range(-12, 13, 2)), default=0.0)
+            most = min(SHOULDER, max(6.0, 0.9 / bend - half_reach[k])) if bend > 0 else SHOULDER
+        for width in (most, most * 0.6, most * 0.3):
             o = side * (half_reach[k] + width)
             px, pz = xs[k] + rx * o, zs[k] + rz * o
             if all(dd > half_reach[q] + 3.0 for dd, q in near.within(px, pz, 40.0) if min(abs(q - k), n - abs(q - k)) > 60):
                 return width
         return 0.0
 
+    # the corners of the cells of the land (part 3), and its height in a cell between them
+    cell = 60.0
+    nx_, nz_ = int((box[1] - box[0]) / cell) + 1, int((box[3] - box[2]) / cell) + 1
+    gx = [box[0] + (box[1] - box[0]) * i / nx_ for i in range(nx_ + 1)]
+    gz = [box[2] + (box[3] - box[2]) * j / nz_ for j in range(nz_ + 1)]
+    raw = [[heights.land(x, z) - base for x in gx] for z in gz]
+    lh = [[land_height(x, z) for x in gx] for z in gz]
+
+    def surface(x: float, z: float) -> float:
+        fx, fz = (x - box[0]) / (box[1] - box[0]) * nx_, (z - box[2]) / (box[3] - box[2]) * nz_
+        i, j = min(max(int(fx), 0), nx_ - 1), min(max(int(fz), 0), nz_ - 1)
+        tx, tz = fx - i, fz - j
+        return (lh[j][i] * (1 - tx) + lh[j][i + 1] * tx) * (1 - tz) + (lh[j + 1][i] * (1 - tx) + lh[j + 1][i + 1] * tx) * tz
+
+    # (open_land: the bank ends on the land. With the land over the end of the bank, the view goes below the land.)
+    bank_end = surface if c.get("open_land") else land_height
+    slot = 0.0 if c.get("open_land") else 0.3            # (metres from the edge of the verge down to the bank: a slot shows the sky)
     # 1. the road, its kerbs and verges, and the barrier at the outer edge
     curve = _curvature(xs, zs)
     verge_name = "verge_pavement" if c["walls"] else "grass"
@@ -614,12 +646,19 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
                                     zs[k] + _right(xs, zs, k)[1] * pit[0] * (lane[1] + lane[2]) / 2, (lane[2] - lane[1]) / 2))
         if lanes[0] and lanes[1]:                      # the lane: road, grass outside the mouth, a barrier at its outer edge
             ring = []
+            laned.update((i + t) % n for t in range((j - i) % n + 1))
             for k, lane in ((i, lanes[0]), (j, lanes[1])):
                 rx, rz = _right(xs, zs, k)
                 ring.append([(xs[k] + rx * pit[0] * o, road[k], zs[k] + rz * pit[0] * o) for o in lane[1:]])
             (a0, a1, a2), (b0, b1, b2) = ring
             m.face("road" if (r // 3) % 2 else "road_dark", [a0, a1, b1, b0])
             m.face("grass", [a1, a2, b2, b1])
+            if c.get("open_land"):                     # a floor in the gap at the pit wall, a part of the picture only
+                e = 5 if pit[0] > 0 else 0
+                m.face("land", [a[e], a0, b0, b[e]])
+                foot = [(q[0], min(q[1] - BARRIER_DOWN, surface(q[0], q[2]) - 0.5), q[2]) for q in (a2, b2)]
+                rx, rz = _right(xs, zs, i)             # the outer side of the lane, down to the land
+                m.face("land", [a2, b2, foot[1], foot[0]], (rx * pit[0], 0.0, rz * pit[0]))
             rx, rz = _right(xs, zs, i)
             m.face("barrier", [(a2[0], a2[1] - BARRIER_DOWN, a2[2]), (b2[0], b2[1] - BARRIER_DOWN, b2[2]), (b2[0], b2[1] + BARRIER_UP, b2[2]),
                                (a2[0], a2[1] + BARRIER_UP, a2[2])], (-rx * pit[0], 0.0, -rz * pit[0]))
@@ -628,6 +667,10 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
                 continue                               # (no barrier across the mouth and the exit)
             rx, rz = _right(xs, zs, i)
             wide = 0.0 if bridge else min(shoulder(i, side), shoulder(j, side))
+            if c.get("open_land") and pit and side == pit[0] and lanes[0] and lanes[1]:
+                wide = 0.0                             # (no bank below the pit lane)
+            for t in range((j - i) % n + 1):           # (the bank as the model has it, for `cover`)
+                bank[side][(i + t) % n] = min(wide, bank[side].get((i + t) % n, wide))
             if bridge:
                 low_a, low_b = a[e][1] - 1.5, b[e][1] - 1.5
             elif wide:
@@ -639,11 +682,13 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
                    (-rx * side, 0.0, -rz * side))
             if wide:
                 ra, rb = _right(xs, zs, i), _right(xs, zs, j)
-                pa = (a[e][0] + ra[0] * side * wide, 0.0, a[e][2] + ra[1] * side * wide)
-                pb = (b[e][0] + rb[0] * side * wide, 0.0, b[e][2] + rb[1] * side * wide)
-                pa = (pa[0], min(a[e][1] - 0.3, land_height(pa[0], pa[2])), pa[2])
-                pb = (pb[0], min(b[e][1] - 0.3, land_height(pb[0], pb[2])), pb[2])
-                m.face("land", [(a[e][0], a[e][1] - 0.3, a[e][2]), (b[e][0], b[e][1] - 0.3, b[e][2]), pb, pa])
+                # (open_land: the same width as the next piece at their common edge. A step between two pieces shows the sky)
+                wa, wb = (shoulder(i, side), shoulder(j, side)) if c.get("open_land") else (wide, wide)
+                pa = (a[e][0] + ra[0] * side * wa, 0.0, a[e][2] + ra[1] * side * wa)
+                pb = (b[e][0] + rb[0] * side * wb, 0.0, b[e][2] + rb[1] * side * wb)
+                pa = (pa[0], min(a[e][1] - 0.3, bank_end(pa[0], pa[2])), pa[2])
+                pb = (pb[0], min(b[e][1] - 0.3, bank_end(pb[0], pb[2])), pb[2])
+                m.face("land", [(a[e][0], a[e][1] - slot, a[e][2]), (b[e][0], b[e][1] - slot, b[e][2]), pb, pa])
         if tunnel[i]:
             _tunnel_piece(m, a, b, _right(xs, zs, i), r)
     # 2. bridges: the underside of the upper road over a crossing
@@ -657,18 +702,72 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
                      (xs[k1] + rx1 * o1, road[k1] - 1.5, zs[k1] + rz1 * o1), (xs[k1] - rx1 * o1, road[k1] - 1.5, zs[k1] - rz1 * o1)]
             m.face("bridge", under, (0.0, -1.0, 0.0))
     # 3. the land, as a grid of cells (picture only); the sea where SRTM gives the sea
-    cell = 60.0
-    nx_, nz_ = int((box[1] - box[0]) / cell) + 1, int((box[3] - box[2]) / cell) + 1
-    gx = [box[0] + (box[1] - box[0]) * i / nx_ for i in range(nx_ + 1)]
-    gz = [box[2] + (box[3] - box[2]) * j / nz_ for j in range(nz_ + 1)]
-    raw = [[heights.land(x, z) - base for x in gx] for z in gz]
-    lh = [[land_height(x, z) for x in gx] for z in gz]
+
+    def cover(x: float, z: float) -> int:
+        """What hides the land at the place (x, z): 2 the road, 1 its verge, its bank or the pit lane, 0 nothing."""
+        hits = near.within(x, z, max(half_reach) + SHOULDER)
+        if not hits:
+            return 0
+        d, k = min(hits)
+        if d < widths[k] / 2 + KERB:
+            return 2
+        rx, rz = _right(xs, zs, k)
+        side = 1 if (x - xs[k]) * rx + (z - zs[k]) * rz > 0 else -1
+        if pit and side == pit[0] and any(pit_side((k + t) % n) for t in (-14, 0, 14)):
+            lane = pit_side(k) if k in laned else None
+            return int(d < lane[3] - 1.0) if lane else 0        # (the verge ends where the mouth starts)
+        return int(d < half_reach[k] + bank[side].get(k, 0.0) - 1.5)
+
+    def open_cell(i: int, j: int, name: str) -> bool:
+        """The cell (i, j) of the land in LAND_PARTS x LAND_PARTS parts without the hidden ones. False when no part is hidden."""
+        at = lambda u, v: (gx[i] + (gx[i + 1] - gx[i]) * u, gz[j] + (gz[j + 1] - gz[j]) * v)
+        tall = lambda u, v: (lh[j][i] * (1 - u) + lh[j][i + 1] * u) * (1 - v) + (lh[j + 1][i] * (1 - u) + lh[j + 1][i + 1] * u) * v
+
+        def over(u: float, v: float, size: float) -> list[int]:
+            return [cover(*at(u + size * a, v + size * b)) for a in (0.0, 0.5, 1.0) for b in (0.0, 0.5, 1.0)]
+
+        def rows(u0: float, v0: float, size: float, keep) -> None:
+            """The parts of a square of LAND_PARTS x LAND_PARTS parts that `keep` holds, as few faces as possible."""
+            left = set(keep)
+            while left:
+                b, a = min((b, a) for a, b in left)
+                e, f = a + 1, b + 1
+                while (e, b) in left:
+                    e += 1
+                while all((p, f) in left for p in range(a, e)):
+                    f += 1
+                left -= {(p, q) for p in range(a, e) for q in range(b, f)}
+                corners = ((a, b), (e, b), (e, f), (a, f))
+                m.face(name, [(at(u, v)[0], tall(u, v), at(u, v)[1]) for u, v in ((u0 + size * p, v0 + size * q) for p, q in corners)])
+
+        part = 1.0 / LAND_PARTS
+        whole, cut = set(), []
+        for b in range(LAND_PARTS):
+            for a in range(LAND_PARTS):
+                found = over(a * part, b * part, part)
+                if min(found):
+                    continue                           # (covered)
+                if max(found) == 2:
+                    cut.append((a, b))                 # (it goes below the road: only its open places stay)
+                else:
+                    whole.add((a, b))
+        if len(whole) == LAND_PARTS * LAND_PARTS:
+            return False
+        rows(0.0, 0.0, part, whole)
+        for a, b in cut:
+            small = part / LAND_PARTS
+            rows(a * part, b * part, small, {(p, q) for p in range(LAND_PARTS) for q in range(LAND_PARTS)
+                                             if not min(over(a * part + p * small, b * part + q * small, small))})
+        return True
+
     for j in range(nz_):
         for i in range(nx_):
             water = sea and max(raw[j][i], raw[j][i + 1], raw[j + 1][i], raw[j + 1][i + 1]) < 1.0 and \
                 near.nearest((gx[i] + gx[i + 1]) / 2, (gz[j] + gz[j + 1]) / 2, 30.0) > 30.0
             corner = lambda a, b: (gx[a], (min(lh[b][a], 0.0) if water else lh[b][a]), gz[b])
             name = ("sea" if (i + j) % 2 else "sea_light") if water else ("land" if (i + j) % 2 else "land_light")
+            if c.get("open_land") and not water and open_cell(i, j, name):
+                continue
             p, q, t, u = corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)
             if abs(p[1] + t[1] - q[1] - u[1]) > 3.0:     # (a twisted cell on a steep hill: its two halves face different ways)
                 for half in ([p, q, t], [p, t, u]) if abs(p[1] - t[1]) < abs(q[1] - u[1]) else ([p, q, u], [q, t, u]):
@@ -830,10 +929,48 @@ def make(key: str, out: Path, src: Path, overrides: dict | None = None) -> dict:
     return report
 
 
-def _warp(xs, zs, most: float):
+def _open_bends(xs, zs, least: float):
+    """The closed line with no radius below `least` metres: only the points of a tighter corner and near it move, each toward
+    the middle of its neighbours, in small steps. Returns the points one metre apart, and the index of the old point of each."""
+    n, source = len(xs), list(range(len(xs)))
+    for _ in range(4000):
+        n = len(xs)
+        tight = [abs(v) > 1.0 / least for v in _curvature(xs, zs)]
+        if not any(tight):
+            break
+        share = [0.0] * n
+        for k in range(n):
+            if tight[k]:
+                for t in range(-24, 25):
+                    share[(k + t) % n] = max(share[(k + t) % n], 1.0 - abs(t) / 25.0)
+        sx, sz = _smooth_closed(xs, 6), _smooth_closed(zs, 6)
+        xs, zs, old = _metre_apart([a + (b - a) * w for a, b, w in zip(xs, sx, share)], [a + (b - a) * w for a, b, w in zip(zs, sz, share)])
+        source = [source[i] for i in old]
+    else:
+        raise SystemExit(f"the line keeps a corner with a radius below {least} metres")
+    return xs, zs, source
+
+
+def _metre_apart(px, pz):
+    """The closed line px, pz with its points one metre apart, and the index of the old point of each new one."""
+    n, out_x, out_z, source, left = len(px), [], [], [], 0.0
+    for i in range(n):
+        dx, dz = px[(i + 1) % n] - px[i], pz[(i + 1) % n] - pz[i]
+        d = math.hypot(dx, dz)
+        while left < d:
+            out_x.append(px[i] + dx * left / d)
+            out_z.append(pz[i] + dz * left / d)
+            source.append(i)
+            left += 1.0
+        left -= d
+    return out_x, out_z, source
+
+
+def _warp(xs, zs, most: float, start_long=None, bend_least: float = 0.0):
     """A shorter line with the same corners in the same order: each piece of the line keeps its direction, and its length gets a
     factor. A corner gets CORNER, and a straight gets less, as far as the line needs to fit in `most` metres. The two sums of
     the pieces must stay zero, or the line does not close: the least change of the factors that does this (least squares).
+    `start_long`, `bend_least`: the settings of CIRCUITS.
     Returns the new points, one metre apart, and the index of the old point for each one."""
     n, piece, corner = len(xs), 20, 0.72
     curve = _smooth_closed([abs(v) for v in _curvature(xs, zs, 10)], 30)
@@ -843,6 +980,8 @@ def _warp(xs, zs, most: float):
     best = None
     for low in [0.60 - 0.02 * t for t in range(26)]:
         want = [low + (corner - low) * b for b in bend]
+        if start_long:
+            want = [start_long[2] if start_long[0] <= (i if i < n / 2 else i - n) < start_long[1] else w for i, w in zip(starts, want)]
         # f = want + a * vx + b * vz, with sum(f * v) = 0
         xx = sum(v[0] * v[0] for v in vec); xz = sum(v[0] * v[1] for v in vec); zz = sum(v[1] * v[1] for v in vec)
         gx = -sum(w * v[0] for w, v in zip(want, vec)); gz = -sum(w * v[1] for w, v in zip(want, vec))
@@ -861,18 +1000,12 @@ def _warp(xs, zs, most: float):
         best = px, pz
         if max(max(px) - min(px), max(pz) - min(pz)) <= most:
             break
-    px, pz = best
-    out_x, out_z, source, left = [], [], [], 0.0
-    for i in range(n):
-        dx, dz = px[(i + 1) % n] - px[i], pz[(i + 1) % n] - pz[i]
-        d = math.hypot(dx, dz)
-        while left < d:
-            out_x.append(px[i] + dx * left / d)
-            out_z.append(pz[i] + dz * left / d)
-            source.append(i)
-            left += 1.0
-        left -= d
-    return _smooth_closed(out_x, 7, 2), _smooth_closed(out_z, 7, 2), source
+    out_x, out_z, source = _metre_apart(*best)
+    out_x, out_z = _smooth_closed(out_x, 7, 2), _smooth_closed(out_z, 7, 2)
+    if bend_least:
+        out_x, out_z, old = _open_bends(out_x, out_z, bend_least)
+        source = [source[i] for i in old]
+    return out_x, out_z, source
 
 
 class _Beside:

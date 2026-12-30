@@ -1071,7 +1071,7 @@ inline constexpr const char *CUSTOM = "custom";
 // because ten tracks take much longer than the other sets. Its version file: 1, the first. Raise it when CUSTOM_VERSION
 // goes up, and when a circuit changes.
 inline constexpr const char *CIRCUITS = "circuits";
-inline constexpr int CIRCUITS_VERSION = 1;
+inline constexpr int CIRCUITS_VERSION = 2;   // (2: the new line, heights and pit lane of Le Mans)
 // The arcade and 32X pack (GitHub issue 3, 2026-12-03): the arcade courses with Highland and Sand Park, and the two cars of the
 // 32X ROM, for a player who has that ROM and no disc. The program builds it by itself when it finds the ROM in the ROM folder.
 // Its version file: 1, the first. 2: the time of Highland and Sand Park follows their length (docs/ROADMAP.md).

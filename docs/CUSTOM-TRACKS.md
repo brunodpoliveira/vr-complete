@@ -154,7 +154,7 @@ The program comes with ten real circuits as finished tracks, in the folder `circ
 | SUZUKA | 5,807 m | 5,210 m | Right | The bridge of the figure of eight, the big wheel |
 | SPA | 6,995 m | 5,989 m | Right | The climb after the first corner, the woods |
 | MONZA | 5,794 m | 4,735 m | Right | The gravel traps, the grandstands, the park |
-| LE MANS | 13,612 m | 4,543 m | Right | The tyre bridge, the long straights |
+| LE MANS | 13,612 m | 4,489 m | Right | The tyre bridge, the long straights |
 | COTA | 5,502 m | 5,299 m | Left | The climb to the first corner, the tower |
 | LAGUNA SECA | 3,601 m | 3,593 m | Left | The drop of the corkscrew, the dry hills |
 | FUJI SPEEDWAY | 4,554 m | 4,545 m | Right | The long straight, the volcano |
@@ -169,7 +169,7 @@ Each track has a pit lane beside its start straight, on the side of the real pit
 The map of the arcade game is 2,048 units wide, so a large circuit is smaller in the game:
 
 - Suzuka, Spa, Monza and COTA have a scale in their `track.ini`.
-- Le Mans has a real lap of 13.6 kilometres. The script keeps each corner, its direction and its order, and makes the straights shorter than the corners. So the shape on the map is not the exact shape of the circuit.
+- Le Mans has a real lap of 13.6 kilometres. The script keeps each corner, its direction and its order, and makes the straights shorter than the corners. So the shape on the map is not the exact shape of the circuit. The start straight keeps its length, so the pit lane has room. The tight corners are wider than the real ones, and the hills have half their height.
 - Monaco is 1.6 times larger than the real circuit (scale 0.625). At its real size, the other drivers stopped in its hairpins for half of the race.
 
 The maps of Laguna Seca, Fuji Speedway and Autopolis have no start line. The script puts it beside the middle of the pit lane.
