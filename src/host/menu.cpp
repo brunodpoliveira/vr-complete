@@ -782,6 +782,9 @@ void game_menu::show_help()
 	const std::string &h = m_sel < int(p.items.size()) && !p.items[m_sel].help.empty() ? p.items[m_sel].help : p.note;
 	const std::string text = rom_text(h, m->rom_descriptions, rom_font::description, &used_rom);
 	note->SetClass("rom-description", used_rom);
+#ifdef __ANDROID__
+	note->SetClass("short", m_stack.size() == 1);
+#endif
 	note->SetInnerRML(text);
 }
 
@@ -1024,6 +1027,15 @@ void game_menu::activate()
 		change(+1);
 }
 
+// The keys that end the wait for a key or a text. Android's Back button too: the touch controls are hidden behind the menu.
+static bool cancels_capture(SDL_Scancode code)
+{
+#ifdef __ANDROID__
+	if (code == SDL_SCANCODE_AC_BACK) return true;
+#endif
+	return code == SDL_SCANCODE_ESCAPE;
+}
+
 bool game_menu::handle_event(const SDL_Event &e)
 {
 	if (!m_open) return false;
@@ -1031,7 +1043,7 @@ bool game_menu::handle_event(const SDL_Event &e)
 		switch (e.type) {
 		case SDL_EVENT_KEY_DOWN:
 			if (e.key.repeat && !m_text_capture) return true;
-			if (e.key.scancode == SDL_SCANCODE_ESCAPE) { stop_text_capture(); m_capture = nullptr; if (auto c = std::exchange(m_capture_cancel, nullptr)) c(); build(); return true; }
+			if (cancels_capture(e.key.scancode)) { stop_text_capture(); m_capture = nullptr; if (auto c = std::exchange(m_capture_cancel, nullptr)) c(); build(); return true; }
 			[[fallthrough]];
 		case SDL_EVENT_TEXT_INPUT:
 		case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
@@ -1063,7 +1075,7 @@ bool game_menu::handle_event(const SDL_Event &e)
 		case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE:
 			if (!e.key.repeat) activate();
 			break;
-		case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE:
+		case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_BACKSPACE: case SDL_SCANCODE_AC_BACK:   // (AC_BACK: Android's Back button)
 			if (!e.key.repeat) pop();
 			break;
 		case SDL_SCANCODE_DELETE:

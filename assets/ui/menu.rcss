@@ -180,6 +180,8 @@ scrollbarvertical sliderbar { width: 100%; min-height: 28dp; background-color: #
 	font-weight: 500;
 	color: #8fa3d6;
 }
+/* Android's first page: room for the Close menu row, so that Quit needs no scroll bar */
+#note.short { height: 84dp; }
 #note.rom-description { line-height: 22dp; }
 
 #panel > #footer-spacer { flex: 1 1 0; }

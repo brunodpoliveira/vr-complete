@@ -342,6 +342,22 @@ static void check_menu_scrollbar(Rml::Element *rows, Rml::Colourb thumb_color)
 	assert(thumb && thumb->GetProperty<Rml::Colourb>("background-color") == thumb_color);
 }
 
+// Android's Back button: back one page, then the menu closes. A key that repeats does nothing.
+static void menu_back_checks(game_menu &menu)
+{
+	menu.open(menu_page{"Menu", "", {{"Display", ""}}});
+	menu.push(menu_page{"Display", "", {{"Quality", ""}}});
+	SDL_Event back{};
+	back.type = SDL_EVENT_KEY_DOWN;
+	back.key.scancode = SDL_SCANCODE_AC_BACK;
+	assert(menu.handle_event(back) && menu.is_open());
+	back.key.repeat = true;
+	assert(menu.handle_event(back) && menu.is_open());
+	back.key.repeat = false;
+	assert(menu.handle_event(back) && !menu.is_open());
+	assert(!menu.handle_event(back));
+}
+
 static void menu_scroll_checks(SDL_Window *window, game_menu &menu, Rml::ElementDocument *doc)
 {
 	menu_page page{"Bindings", "Select an action to change its binding.", {}};
@@ -446,6 +462,7 @@ static void menu_checks(SDL_Window *window, SDL_Renderer *renderer)
 	auto *toast = overlay->GetElementById("toast");
 	auto *fps = overlay->GetElementById("fps");
 	assert(toast && fps);
+	menu_back_checks(menu);
 	menu_scroll_checks(window, menu, doc);
 
 	menu.toast("GPU < CPU & driver", 0.2);

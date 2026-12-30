@@ -401,6 +401,14 @@ bool completed_race_replay_available(game_host &game)
 	return recording && !recording->frames.empty();
 }
 
+#ifdef __ANDROID__
+// Over the attract mode the menu has no Resume row, and a touch screen has no Esc key.
+menu_item close_menu_item(std::function<void()> action)
+{
+	return {"Close menu", "Close the menu and return to the game.", {}, {}, std::move(action)};
+}
+#endif
+
 menu_item quit_item(std::function<void()> action)
 {
 	menu_item item{"Quit", "Save and close the game.", {}, {}, std::move(action)};
@@ -4356,6 +4364,9 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				resume_requested = host_game().name == "vr" && cabinet_count == 1 && !network_cabinet.active();
 				join_overlay.close();
 			}});
+#ifdef __ANDROID__
+		else page.items.push_back(close_menu_item([&] { join_overlay.close(); }));
+#endif
 		if (solo_race && !cabinets[0]->machine.free_cam() &&
 			cabinets[0]->game->replay()->instant_replay_available() && race_replay_available(*cabinets[0]->game))
 			page.items.push_back({"Replay", "Watch the recorded race so far.", {}, {}, [&] {
@@ -9149,6 +9160,9 @@ int main(int argc, char **argv)
 				resume_requested = game_ctx.race_replay_enabled && !link_player;
 				menu.close();
 			} });
+#ifdef __ANDROID__
+		else p.items.push_back(close_menu_item([&] { menu.close(); }));
+#endif
 		if (solo_race && !m.free_cam() && game_part.replay()->instant_replay_available() && race_replay_available(game_part))
 			p.items.push_back({ "Replay", "Watch the recorded race so far.", {}, {}, [&] {
 				prepare_pause_replay = true;
