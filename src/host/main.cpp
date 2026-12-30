@@ -1071,7 +1071,7 @@ inline constexpr const char *CUSTOM = "custom";
 // because ten tracks take much longer than the other sets. Its version file: 1, the first. Raise it when CUSTOM_VERSION
 // goes up, and when a circuit changes.
 inline constexpr const char *CIRCUITS = "circuits";
-inline constexpr int CIRCUITS_VERSION = 1;
+inline constexpr int CIRCUITS_VERSION = 2;   // (2: the new line, heights and pit lane of Le Mans)
 // The arcade and 32X pack (GitHub issue 3, 2026-12-03): the arcade courses with Highland and Sand Park, and the two cars of the
 // 32X ROM, for a player who has that ROM and no disc. The program builds it by itself when it finds the ROM in the ROM folder.
 // Its version file: 1, the first. 2: the time of Highland and Sand Park follows their length (docs/ROADMAP.md).
@@ -1821,19 +1821,80 @@ bool build(const std::string &data, const std::string &roms, const std::string &
 	return poll(j, true, error) == 0;
 }
 
-// A file picker that waits for the player's choice. Empty: none chosen (or no picker here).
-// Hidden test runs never show one: VR_TEST_DISC stands in for the choice.
-std::string pick_disc(const pack_info &pack, SDL_Window *window)
+// The disc of a pack in the ROM folder or in a folder inside it (GitHub issue 13: Steam Deck Game Mode has no file picker).
+// Empty: none. A disc is known by its first data track: the Saturn header, or the name of the PS2 program.
+std::string disc_in_roms(const std::string &roms, const std::string &name)
 {
-	if (getenv("M1_HIDDEN")) { const char *t = getenv("VR_TEST_DISC"); return t ? t : ""; }
-	struct pick { std::atomic<bool> done{ false }; std::string file; } chosen;
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const bool saturn = name == "saturn";
+	if (roms.empty() || (!saturn && name != "ps2")) return "";
+	const auto lower = [](std::string text) { for (char &c : text) c = char(std::tolower(static_cast<unsigned char>(c))); return text; };
+	const auto is_disc = [&](const fs::path &image) {
+		std::ifstream in(image, std::ios::binary);
+		std::string head(1 << 20, '\0');
+		in.read(head.data(), std::streamsize(head.size()));
+		head.resize(size_t(in.gcount()));
+		if (!saturn) return head.find("SLPM_624.43") != std::string::npos;
+		const size_t at = head.find("SEGA SEGASATURN");
+		return at <= 16 && head.substr(at, 256).find("VIRTUA RACING") != std::string::npos;
+	};
+	std::vector<fs::path> cues, images;
+	const auto look = [&](const fs::path &folder) {
+		std::vector<fs::path> folders;
+		for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+			std::error_code no;
+			const std::string ext = lower(it->path().extension().string());
+			if (it->is_directory(no)) folders.push_back(it->path());
+			else if (ext == ".cue") cues.push_back(it->path());
+			else if (!saturn && (ext == ".bin" || ext == ".iso")) images.push_back(it->path());
+		}
+		return folders;
+	};
+	for (const fs::path &folder : look(roms)) look(folder);
+	std::sort(cues.begin(), cues.end());
+	std::sort(images.begin(), images.end());
+	for (const fs::path &cue : cues) {   // (the first FILE line names the data track)
+		std::ifstream in(cue);
+		for (std::string line; std::getline(in, line);) {
+			const size_t from = line.find('"'), to = line.rfind('"');
+			if (line.find("FILE") == std::string::npos || from == to) continue;
+			if (is_disc(cue.parent_path() / line.substr(from + 1, to - from - 1))) return cue.string();
+			break;
+		}
+	}
+	for (const fs::path &image : images) if (is_disc(image)) return image.string();
+	return "";
+}
+
+// The player's file for a pack: the disc in the ROM folder, else the choice in a file picker (this waits for it). Empty:
+// none chosen, or no picker here: then `why` tells the player what to do.
+// Hidden test runs never show a picker: VR_TEST_DISC stands in for the choice ("no-picker": a system with none).
+std::string pick_disc(const pack_info &pack, SDL_Window *window, std::string *why = nullptr)
+{
+	struct pick { std::atomic<bool> done{ false }; bool failed = false; std::string file; } chosen;
+	const auto no_picker = [&](const char *reason) {
+		fprintf(stderr, "no file picker: %s\n", reason);
+		if (why) *why = "This system shows no file picker. Copy the file, and for a disc all its files, into this folder. Then choose this again:\n" + session.roms;
+		return std::string();
+	};
+	const char *test = getenv("VR_TEST_DISC");
+	const bool hidden = getenv("M1_HIDDEN") != nullptr;
+	if (hidden && test && std::string(test) != "no-picker") return test;
+	if (const std::string found = disc_in_roms(session.roms, pack.name); !found.empty()) {
+		fprintf(stderr, "course pack %s: the disc in the ROM folder: %s\n", pack.name, found.c_str());
+		return found;
+	}
+	if (hidden) return test ? no_picker("a test") : "";
 	const SDL_DialogFileFilter filters[] = { { pack.filter_name, pack.filter } };
 	SDL_ShowOpenFileDialog([](void *ud, const char *const *list, int) {
 		auto *c = static_cast<pick *>(ud);
-		if (list && *list) c->file = *list;
+		if (!list) c->failed = true;
+		else if (*list) c->file = *list;
 		c->done.store(true, std::memory_order_release);
 	}, &chosen, window, filters, 1, nullptr, false);
 	while (!chosen.done.load(std::memory_order_acquire)) { SDL_PumpEvents(); SDL_Delay(10); }
+	if (chosen.failed) return no_picker(SDL_GetError());
 	return chosen.file;
 }
 
@@ -1846,6 +1907,12 @@ void ask_first_discs()
 #endif
 	if (getenv("M1_HIDDEN")) return;
 	session.asked = true;
+	const auto ask = [](const pack_info &pack) {   // (a system with no file picker: a message says where the file goes)
+		std::string why;
+		const std::string file = pick_disc(pack, nullptr, &why);
+		if (!why.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Virtua Racing: more courses", why.c_str(), nullptr);
+		return file;
+	};
 	for (const pack_info &pack : PACKS) {
 		const std::string text = std::string("Do you have the disc for the ") + pack.title + "?\n\n" + pack.disc_help +
 			"\n\nThe courses are built one time from your own disc, while you play. This takes 10 to 30 minutes. "
@@ -1857,7 +1924,7 @@ void ask_first_discs()
 		const SDL_MessageBoxData box{ SDL_MESSAGEBOX_INFORMATION, nullptr, "Virtua Racing: more courses", text.c_str(), 2, buttons, nullptr };
 		int button = 0;
 		if (!SDL_ShowMessageBox(&box, &button) || button != 1) continue;
-		const std::string disc = pick_disc(pack, nullptr);
+		const std::string disc = ask(pack);
 		if (!disc.empty()) session.first_discs.push_back({ pack.name, disc });
 	}
 	// The 32X ROM (issue 2 on GitHub): the program finds it in the ROM folder, and the first start says so and offers to copy
@@ -1874,7 +1941,7 @@ void ask_first_discs()
 	const SDL_MessageBoxData box{ SDL_MESSAGEBOX_INFORMATION, nullptr, "Virtua Racing: more courses", text.c_str(), 2, buttons, nullptr };
 	int button = 0;
 	if (!SDL_ShowMessageBox(&box, &button) || button != 1) return;
-	const std::string file = pick_disc(DELUXE_PICK, nullptr);
+	const std::string file = ask(DELUXE_PICK);
 	if (file.empty()) return;
 	const std::string error = add_deluxe_rom(file, session.roms);
 	fprintf(stderr, "the 32X ROM %s: %s\n", file.c_str(), error.empty() ? "copied to the ROM folder" : error.c_str());
@@ -4026,8 +4093,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 				{},
 				[&, name] {
 					if (pack_job.running() && pack_job.name == name) { join_overlay.toast("These courses are being built."); return; }
-					const std::string disc = course_packs::pick_disc(*course_packs::find_pack(name), cabinets[0]->display->window);
-					if (disc.empty()) return;
+					const std::string disc = course_packs::pick_disc(*course_packs::find_pack(name), cabinets[0]->display->window, &pack_errors[name]);
+					if (disc.empty()) { join_overlay.refresh(); return; }
 					pack_queue.push_back({ name, disc });
 					start_next_pack();
 					join_overlay.refresh();
@@ -4064,8 +4131,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 					// a pack added by an earlier version has no record of its disc: ask one time
 					for (const course_packs::pack_info &pack : course_packs::PACKS) {
 						if (!course_packs::disc_of(data_dir, pack.name).empty()) continue;
-						const std::string disc = course_packs::pick_disc(pack, cabinets[0]->display->window);
-						if (disc.empty()) return;
+						const std::string disc = course_packs::pick_disc(pack, cabinets[0]->display->window, &pack_errors[name]);
+						if (disc.empty()) { join_overlay.refresh(); return; }
 						course_packs::keep_disc(data_dir, pack.name, disc);
 					}
 					pack_queue.push_back({ name, course_packs::disc_of(data_dir, "saturn") });
@@ -4225,8 +4292,8 @@ int run_two_cabinets(model1::regions regions, const std::string &data_dir, const
 			},
 			{},
 			[&] {
-				const std::string file = course_packs::pick_disc(course_packs::DELUXE_PICK, nullptr);
-				if (file.empty()) return;
+				const std::string file = course_packs::pick_disc(course_packs::DELUXE_PICK, nullptr, &deluxe_error);
+				if (file.empty()) { join_overlay.refresh(); return; }
 				const std::string error = course_packs::add_deluxe_rom(file, course_packs::session.roms);
 				fprintf(stderr, "the 32X ROM %s: %s\n", file.c_str(), error.empty() ? "copied to the ROM folder" : error.c_str());
 				deluxe_error = error;   // (shown under the row at once: a notice waits until the menu closes)

@@ -96,9 +96,6 @@ Kd 0.960 0.960 0.960
 newmtl board_red
 Kd 0.840 0.100 0.100
 
-newmtl board_blue
-Kd 0.120 0.280 0.700
-
 newmtl board_yellow
 Kd 0.960 0.800 0.120
 

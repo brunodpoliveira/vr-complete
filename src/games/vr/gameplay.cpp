@@ -1136,6 +1136,12 @@ void ghost_frame(model1 &machine, gameplay_state &state)
 	state.ghost_on = state.time_trial_race && phase == 0x14 && !no_ghost && state.ghost_shown &&
 		state.ghost_index < state.ghost.poses.size();
 	if (!state.time_trial_race) return;
+	// The player always wins a time trial, so the podium scene with the staff names came after each one (GitHub issue 14).
+	// The end of phase 1A shows it when bit 30 of the record at 501330 is 1 (cup_table.cpp): with 0 the RESULT screen comes next.
+	if (phase == 0x19 || phase == 0x1a) {
+		const uint32_t record = machine.read32(0x501330), word = record >= 0x400000 && record < 0x540000 ? machine.read32(record) : 0;
+		if (word & 0x40000000) machine.write32(record, word & ~0x40000000u);
+	}
 	// The second car. With no ghost on this frame it is off, far from the course (its mark leaves the course map, and no
 	// car can touch it), and its road point is the lowest, so the rank sort puts it last. As the ghost it is on, so that the
 	// game draws it (FEFD90: a car that is on, in a cell that the camera sees), with the pose and the road point of the

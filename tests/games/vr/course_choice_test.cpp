@@ -721,7 +721,9 @@ static bool race(const model1::regions &regions, const std::vector<std::string> 
 			if (reference) reference->write32(0x50116c, 600);   // (the same write on the interpreter's machine, for --lockstep)
 		}
 		// VR_TEST_LAPS=N (report 11 of docs/ROADMAP.md): the race has N laps (the lap count cell, written on the grid)
-		if (const char *e = getenv("VR_TEST_LAPS"); e && m.work_ram()[0x1138] == 0x12) m.write32(0x5011a4, uint32_t(atoi(e)));
+		if (const char *e = getenv("VR_TEST_LAPS"); e && m.work_ram()[0x1138] == 0x12)
+			for (model1 *machine : { &m, reference.get() })   // (the interpreter's machine too, for --lockstep)
+				if (machine) machine->write32(0x5011a4, uint32_t(atoi(e)));
 		// VR_TEST_LINES (a study for RELODY): at race frame 100, each line table of the 16 cars against the player's line: how far
 		// to the side its points are (the mean, the least and the most), by the nearest point of the player's line
 		if (getenv("VR_TEST_LINES") && m.work_ram()[0x1138] == 0x14 && racing == 100) {

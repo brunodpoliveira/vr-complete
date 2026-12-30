@@ -189,6 +189,40 @@ def test_the_circuits_of_the_release_are_ready_for_one_set():
             assert "OpenStreetMap contributors" in (track / name).read_text()[:2000], (track.name, name)
 
 
+def test_the_road_of_le_mans_has_no_folded_face_and_no_steep_hill():
+    """His report of 2026-12-29 on Le Mans: gaps in the road before the tyre bridge, a broken pit entry, and barriers on the
+    road in two corners. The corners had a radius below the half road, so the inner edges of the road pieces crossed. Each
+    ground face of the finished track is now convex from above, each corner of the line has a radius of 34 metres or more,
+    the lane stands beside a straight, and the road climbs 7 % at most."""
+    import math
+    folder = REAL.parents[2] / "games" / "vr" / "circuits" / "06-le-mans"
+    points, faces, material = [], [], ""
+    for row in (folder / "track.obj").read_text().splitlines():
+        p = row.split()
+        if p[:1] == ["v"]:
+            points.append(tuple(map(float, p[1:4])))
+        elif p[:1] == ["usemtl"]:
+            material = p[1]
+        elif p[:1] == ["f"] and material.startswith(("road", "kerb", "grass", "gravel")):
+            faces.append((material, [points[int(i) - 1] for i in p[1:]]))
+    for name, f in faces:
+        n = len(f)
+        turn = [(f[(k + 1) % n][0] - f[k][0]) * (f[(k + 2) % n][2] - f[(k + 1) % n][2]) -
+                (f[(k + 1) % n][2] - f[k][2]) * (f[(k + 2) % n][0] - f[(k + 1) % n][0]) for k in range(n)]
+        assert min(turn) > -0.05 or max(turn) < 0.05, (name, f)
+        if name in ("road", "road_dark"):
+            for a, b in zip(f, f[1:] + f[:1]):
+                flat = math.hypot(a[0] - b[0], a[2] - b[2])
+                assert abs(a[1] - b[1]) <= 0.07 * flat + 0.02, (name, a, b)
+    line = [tuple(map(float, row.split())) for row in (folder / "line.txt").read_text().splitlines() if row[0] != "#"]
+    n = len(line)
+    ahead = [math.atan2(line[(k + 1) % n][0] - line[k][0], line[(k + 1) % n][1] - line[k][1]) for k in range(n)]
+    radius = [12.0 / max(1e-6, abs((ahead[k] - ahead[k - 1] + math.pi) % (2 * math.pi) - math.pi)) for k in range(n)]
+    assert min(radius) >= 34.0
+    start, end = [float(v) for v in next(r for r in (folder / "track.ini").read_text().splitlines() if r.startswith("pit =")).split()[2:4]]
+    assert all(r > 400.0 for k, r in enumerate(radius) if k >= start * n or k <= end * n)
+
+
 def _fork_quads_off_their_line(conv) -> list:
     """(quad, degrees) of each fork tarmac quad whose stored direction is more than 45 degrees off the line of its fork at its
     nearest point (GitHub issue 8, report 4: at the mouth of a fork of Highland a quad lay across the road of the course and
