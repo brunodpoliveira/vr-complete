@@ -60,6 +60,63 @@ static void local_join_screens()
 	assert(!game::vr::in_attract_mode(machine));
 }
 
+// A hit turns the car for 32 frames with no test of the walls. Past a wall, that turn ends at once on a course that is not the
+// arcade's (GitHub issues 11 and 12).
+static void walls_after_a_hit()
+{
+	model1::regions regions;
+	regions.title = game::id{ "vr" };
+	model1 machine(std::move(regions));
+	constexpr uint32_t player = 0x400d00;
+	machine.write32(0x501320, player);
+	const auto turns = [&](int course, uint8_t phase, std::array<uint8_t, 4> ground) {
+		machine.work_ram()[0x1138] = phase;
+		machine.write8(0x501940, uint8_t(course));
+		machine.write8(player + 0x124, 0x10);
+		for (uint32_t k = 0; k < 4; k++) machine.write8(player + 0x142 + 2 * k, ground[k]);
+		const bool ended = game::vr::keep_inside_walls(machine);
+		assert(ended == (machine.read8(player + 0x124) == 0));
+		return !ended;
+	};
+	assert(!turns(3, 0x14, { 0x20, 0x20, 0x20, 0x20 }));   // four wheels on a wall
+	assert(!turns(3, 0x14, { 1, 1, 1, 1 }));               // on no ground
+	assert(turns(3, 0x14, { 0x20, 0x20, 2, 0x20 }));       // one wheel on the road
+	assert(turns(3, 0x14, { 4, 4, 4, 4 }));                // on the grass
+	assert(turns(2, 0x14, { 0x20, 0x20, 0x20, 0x20 }));    // an arcade course
+	assert(turns(3, 0x12, { 0x20, 0x20, 0x20, 0x20 }));    // no race
+	machine.write8(player + 0x124, 0);
+	assert(!game::vr::keep_inside_walls(machine));
+}
+
+// On the courses of the 32X the player's car starts straight, also in a reverse race, until the first frame of the race (GitHub issue 12)
+static void straight_starts()
+{
+	model1::regions regions;
+	regions.title = game::id{ "vr" };
+	model1 machine(std::move(regions));
+	const auto callbacks = game::vr::create_gameplay(machine);
+	const auto state = std::dynamic_pointer_cast<game::vr::gameplay_state>(callbacks.state);
+	state->straight_start[3] = true;
+	constexpr uint32_t player = 0x400d00;
+	machine.write32(0x501320, player);
+	const auto heading = [&](int course, uint8_t phase, uint16_t from) {
+		machine.work_ram()[0x1138] = phase;
+		machine.write8(0x501940, uint8_t(course));
+		for (uint32_t field : { 0x2cu, 0x36u, 0x4eu, 0x6au }) machine.write16(player + field, from);
+		callbacks.frame_end();
+		for (uint32_t field : { 0x2cu, 0x4eu, 0x6au }) assert(machine.read16(player + field) == machine.read16(player + 0x36));
+		return machine.read16(player + 0x36);
+	};
+	assert(heading(3, 0x12, 0x02fd) == 0);
+	assert(heading(3, 0x12, 0xfd03) == 0);
+	assert(heading(3, 0x12, 0x82fd) == 0x8000);
+	assert(heading(3, 0x12, 0x4000) == 0x4000);   // not on the grid
+	assert(heading(3, 0x13, 0x0534) == 0);
+	assert(heading(3, 0x14, 0x0534) == 0);        // the first frame of the race
+	assert(heading(3, 0x14, 0x0534) == 0x0534);   // the player drives
+	assert(heading(4, 0x12, 0x02fd) == 0x02fd);   // another course
+}
+
 static void rom_attract_menu(const char *dir)
 {
 	model1 machine(load_regions(dir, game::vr::ID));
@@ -351,6 +408,8 @@ static void replay_cockpit_parts()
 	put(0x200008, 600);
 	put(0x20000c, 0x40200);
 	put(0x2e06a0, 700);
+	put(0x2e0740, 800);   // the steering wheel
+	for (uint32_t i = 0; i < 3; i++) put(0x2e1270 + 16 * i, 900 + i);   // the three cockpits after a crash (GitHub issue 11)
 	constexpr std::array<uint32_t, 4> wheel_descriptors{0x2e05d0, 0x2e05f0, 0x2e05c0, 0x2e05e0};
 	constexpr std::array<uint32_t, 4> wheel_polygons{0x128975, 0x128d37, 0x128794, 0x128b56};
 	for (size_t i = 0; i < wheel_descriptors.size(); ++i)
@@ -394,9 +453,31 @@ static void replay_cockpit_parts()
 		}
 		uint32_t texture = 0x40000, polygon = 800, size = 100;
 		assert(!callbacks.replay_camera_model(0x400d00, texture, polygon, size));
+		for (uint32_t stays : {700u, 1000u}) {   // the shadow, and an effect
+			polygon = stays;
+			assert(callbacks.replay_camera_model(0x400d00, texture, polygon, size) && polygon == stays);
+		}
+		for (uint32_t front : {500u, 900u, 901u, 902u}) {   // the front of the car, whole or damaged: the body in its place
+			texture = 0x40000, polygon = front, size = 100;
+			assert(callbacks.replay_camera_model(0x400d00, texture, polygon, size));
+			assert(texture == 0x40200 && polygon == 600 && size == 0);
+		}
 		assert(input_replay::ram_hash(machine) == ram);
 	}
 	assert(machine.set_replay_camera(std::nullopt));
+	// The free camera: the player's car from outside, only when the game draws the cockpit view (mode 2)
+	machine.set_free_cam(true);
+	for (uint32_t mode : {0u, 2u}) {
+		machine.write32(0x501a28, mode);
+		uint32_t texture = 0x40000, polygon = 901, size = 100;
+		assert(callbacks.replay_camera_model(0x400d00, texture, polygon, size) && polygon == (mode == 2 ? 600u : 901u));
+		polygon = 800;
+		assert(callbacks.replay_camera_model(0x400d00, texture, polygon, size) == (mode != 2));
+		polygon = 800;
+		assert(callbacks.replay_camera_model(0x400f80, texture, polygon, size) && polygon == 800);
+	}
+	machine.set_free_cam(false);
+	machine.write32(0x501a28, 2);
 	uint32_t texture = 0x40000, polygon = 800, size = 100;
 	assert(callbacks.replay_camera_model(0x400d00, texture, polygon, size));
 	puts("VR replay cockpit: player and rival tires retained without simulation writes");
@@ -2202,6 +2283,8 @@ int main(int argc, char **argv)
 	machine_settings(false);
 	machine_settings(true);
 	local_join_screens();
+	walls_after_a_hit();
+	straight_starts();
 	opponent_routine_switch();
 	rival_pass_through();
 	extended_time();

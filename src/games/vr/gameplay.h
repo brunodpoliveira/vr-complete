@@ -45,6 +45,7 @@ struct gameplay_state : game::gameplay_state
 	bool scenery_pending = false;
 	bool attract_rank_pending = false;
 	bool standalone_car_color = false;
+	std::array<bool, 256> straight_start{};   // (set_straight_starts) by the entry on the pack's wheel
 	int car = 0;   // the player's car: 0 the arcade's own, else an entry (from 1) of the pack's car directory
 	int cars = 0;  // how many cars the pack's directory has (0: none, and the wheel cell is never written)
 	int car_entry_bytes = 72;   // the size of an entry of that directory (its header says; an older pack: 72)
@@ -199,6 +200,12 @@ bool set_standalone(model1 &machine);
 bool set_live_monitor(model1 &machine);
 bool in_attract_mode(model1 &machine);
 bool in_test_menu(model1 &machine);          // the game's test menu is open
+// Call before each frame. On a course that is not one of the arcade's three: puts the player's car back at once when it is past a
+// wall after a hit (GitHub issues 11 and 12). True: it did.
+bool keep_inside_walls(model1 &machine);
+// The courses of the pack, by their names (course_pack_names): on the courses of the 32X the player's car starts straight across
+// the yellow lines (GitHub issue 12).
+void set_straight_starts(model1 &machine, const std::vector<std::string> &courses);
 bool in_course_selection(model1 &machine);   // the whole select phase: the course, the direction and the weather screens
 // The course wheel only (not the COURSE DIRECTION and COURSE WEATHER screens, which the game reads as left or right of the
 // centre). His report of 2026-12-02: the course cursor on those screens kept the wheel on the band of the course.
