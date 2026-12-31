@@ -312,6 +312,7 @@ def build_pack(rs, pack: Pack, ps2_disc=None, saturn_cue=None):
     `tencourse.build_all` builds it), the k-th behind tile table k (`tencourse.build_all`'s steps; a PS2 slot through
     `ps2entry.convert_ps2_course`, read from the disc image `ps2_disc`); then the start gantry the converted courses name (pack 1:
     the frames copied whole; pack 2: the arcade's frames with a lettering object each). Returns (set, converted)."""
+    import os
     from vrtools.arcade import tencourse as T
     from vrtools.arcade.gantry import install_start_gantry, install_start_lettering
     from vrtools.arcade.ps2entry import convert_ps2_course
@@ -325,6 +326,10 @@ def build_pack(rs, pack: Pack, ps2_disc=None, saturn_cue=None):
             raise PackError(f"{pack.name}: {saturn_plans[0].name} is a Saturn course and no Saturn disc was given (--saturn)")
         from vrtools.arcade.precompute import precompute               # the heavy steps of the Saturn courses, a process each
         precompute(out, saturn_cue, saturn_plans)
+    ahead = {}
+    if os.environ.get("VR_DELUXE_ROM"):
+        from vrtools.arcade.precompute import precompute_deluxe        # the heavy steps of the 32X courses, a process each
+        ahead = precompute_deluxe(out, os.environ["VR_DELUXE_ROM"], [p for p in pack.slots if isinstance(p, DeluxePlan)])
     for k, p in enumerate(pack.slots):
         if isinstance(p, Hidden):
             converted.append(_hidden(converted[p.of], p.of))
@@ -338,19 +343,19 @@ def build_pack(rs, pack: Pack, ps2_disc=None, saturn_cue=None):
         if not isinstance(p, Ps2Plan):
             raise PackError(f"{pack.name}: slot {k} is not a course ({type(p).__name__})")
         if isinstance(p, DeluxePlan):                                   # vr-complete (M13): a course of the 32X ROM
-            import os
             from vrtools import deluxe32x
             from vrtools.arcade.precompute import progress
             rom = os.environ.get("VR_DELUXE_ROM")
             if not rom:
                 raise PackError(f"{pack.name}: {p.name} is a course of the 32X ROM and no ROM was given (--deluxe)")
-            progress(f"converting the 32X course {p.name}")
+            course, heavy = ahead.pop(p.name, (None, None))
+            progress(f"{'writing' if course else 'converting'} the 32X course {p.name}")
             try:
-                course = deluxe32x.course_source(deluxe32x.load(rom), p.source)
+                course = course or deluxe32x.course_source(deluxe32x.load(rom), p.source)
             except (OSError, deluxe32x.DeluxeError) as e:
                 raise PackError(f"{pack.name}: {p.name} cannot be read from the 32X ROM: {e}") from None
             wide = sum(isinstance(q, DeluxePlan) for q in pack.slots[:k]) if pack.gantry == "frames" and len(out.program) > 0x100000 else None
-            out, c = convert_ps2_course(out, course, p, k, gantry_list, wide_slot=wide)      # (GitHub issue 12: a START gate as wide as
+            out, c = convert_ps2_course(out, course, p, k, gantry_list, wide_slot=wide, ahead=heavy)  # (GitHub issue 12: a START gate as wide as
             c.report["deluxe"] = course.deluxe_report                                        # the road, in a set with the program room)
             converted.append(c)
             continue

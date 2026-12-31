@@ -274,3 +274,36 @@ def precompute(rs, saturn_cue: Path, plans: list) -> None:
                 progress(f"{done} of {len(plans)} courses converted ({p.name})")
             except Exception as e:                       # left to the build's own conversion, which reports it properly
                 print(f"note: {p.name} was not converted ahead ({type(e).__name__}: {e}); the build converts it itself", file=sys.stderr, flush=True)
+
+
+def _deluxe_job(rom: str, plan) -> bytes:
+    # (the course and its steps in one pickle: they share objects. `height` is a function, which pickle cannot keep)
+    from vrtools import deluxe32x
+    from vrtools.arcade import ps2entry
+    course = deluxe32x.course_source(deluxe32x.load(rom), plan.source)
+    heavy = ps2entry.heavy_steps(_RS, course, plan, ps2entry.course_frame(_RS, course, plan))
+    heavy.conv.height = None
+    return pickle.dumps((course, heavy), protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def precompute_deluxe(rs, rom: str, plans: list) -> dict:
+    """vr-complete (GitHub issue 16): {plan name: (course, ps2entry.HeavyPs2)} for the 32X courses of `plans`, a process for each.
+    With one process or one course it is empty, and the build converts each course itself. It also does so for a course whose
+    steps fail here, and then reports the failure where it always did."""
+    jobs = jobs_for(len(plans))
+    if jobs < 2:
+        return {}
+    import multiprocessing
+    progress(f"converting {len(plans)} courses, {jobs} at a time")
+    made: dict = {}
+    with ProcessPoolExecutor(max_workers=jobs, mp_context=multiprocessing.get_context("spawn"),
+                             initializer=_start_worker, initargs=(rs,)) as pool:
+        futures = {pool.submit(_deluxe_job, rom, p): p for p in plans}
+        for future in as_completed(futures):
+            p = futures[future]
+            try:
+                made[p.name] = pickle.loads(future.result())
+                progress(f"{len(made)} of {len(plans)} courses converted ({p.name})")
+            except Exception as e:                       # left to the build's own conversion, which reports it properly
+                print(f"note: {p.name} was not converted ahead ({type(e).__name__}: {e}); the build converts it itself", file=sys.stderr, flush=True)
+    return made

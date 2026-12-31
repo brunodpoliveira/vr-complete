@@ -230,8 +230,8 @@ class RomSet:
         for i, name in enumerate(COPRO_LANES):
             files[name] = self.copro_data[i:COPRO_BOARD_BYTES:4]
         extra = self.copro_data[COPRO_BOARD_BYTES:]                   # vr-complete (M6b): what is past the board's 2 MB
-        while extra.endswith(b"\xff\xff\xff\xff"):                   # (whole erased words only: a word can end in 0xFF)
-            extra = extra[:-4]
+        erased = len(extra) - len(extra.rstrip(b"\xff"))             # (whole erased words only: a word can end in 0xFF. In one
+        extra = extra[:len(extra) - erased // 4 * 4]                 # step: a word at a time took 47 s, GitHub issue 16)
         if extra:
             files[EXTENSION_TGP] = extra
         files[TGP_PROGRAM] = self.tgp_program
