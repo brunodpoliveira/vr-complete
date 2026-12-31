@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from typing import NamedTuple
 
 import numpy as np
 
@@ -420,29 +421,41 @@ def widen_start(ents, slot: int, half: float) -> tuple[list, tuple[int, float]]:
     return ents, (slot, max(ARCADE_POST, half + START_POST_OUT))
 
 
-def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None,
-                       avoid: frozenset[int] = frozenset(), wide_slot: int | None = None) -> tuple[RomSet, T.Converted]:
-    """The PS2 course `course` (a `vrtools.ps2.course.Ps2Course`) into slot `k` (tile table, race blob and spawn list k) as the plan
-    says; `gantry_list`: the start gantry's list for the spawn list (None: the host's own). `wide_slot` (GitHub issue 12): a course
-    with a `start_line` gets the wide start gantry of this slot, and the report's `wide_start` is (slot, the distance of its posts
-    from the middle) for `gantry.install_wide_start_gantry`. Returns the set and the Converted.
-    `avoid` (vr-complete, M11): the header addresses of the courses before, which the header of this course does not take: two
-    copies of one bank have the same free runs (`blob.place_blob`, `tencourse.check_backdrop_markers`)."""
-    host = T.HOST_OF_BANK[plan.bank]
-    frame = PC.Frame.for_host(rs, host)
+class HeavyPs2(NamedTuple):
+    """The heavy steps of a course (`heavy_steps`). They read the course, the plan and the frame, and nothing that the courses
+    before it write into the set. So they can run ahead in a process for each course (`precompute.precompute_deluxe`)."""
+    frame: object            # the frame that the steps used: `convert_ps2_course` compares it with its own
+    conv: object             # the PC.Ps2Conversion
+    tables: object           # the road tables of the two directions, before the tunnel flags
+    rtables: object | None
+    backdrop: tuple          # backdrop_for's (panorama, report)
+
+
+def _first_fork(conv) -> int:
+    """The first tarmac quad after the lap's: the forks come there, then the pit lane."""
+    return conv.collision.n_tarmac - (len(conv.pit.quads) + 1 if conv.pit else 0) - (len(conv.fork.tarmac) if conv.fork else 0)
+
+
+def course_frame(rs: RomSet, course, plan):
+    """The frame of `course` on the map of the plan's host."""
+    frame = PC.Frame.for_host(rs, T.HOST_OF_BANK[plan.bank])
     if hasattr(course, "arcade_frame"):                  # vr-complete (M13): a 32X course has its own place on the map
         frame = course.arcade_frame(frame)
+    return frame
+
+
+def heavy_steps(rs: RomSet, course, plan, frame) -> HeavyPs2:
+    """The conversion, the lines of the drivers and the backdrop of `course`."""
     # (vr-complete, test speed fix 3: the conversion, the backdrop and the grading are kept in $VR_BUILD_CACHE, precompute.cached_step)
     # (the conversion's `height` is a function, which pickle cannot keep: it is kept without it, and made again from the sections)
     conv = cached_step("ps2-conversion", PS2_MODULES, rs, (course, plan, frame),
                        lambda: _without_height(conversion(course, plan, frame)))
     conv.height = PC.height_fn(conv.sections)
-    tile_table, race_blob, spawn_list = T.tile_table_address(k), T.race_blob_address(k), T.spawn_list_address(k)
     col, cl, lap = conv.collision, conv.centreline, conv.lap
     tarmac = col.quads[:col.n_tarmac]
     # vr-complete (report 24): the tarmac of the forks follows the lap's, before the pit lane, with credits of its own
     forks = len(conv.fork.tarmac) if conv.fork else 0
-    first_fork = col.n_tarmac - (len(conv.pit.quads) + 1 if conv.pit else 0) - forks
+    first_fork = _first_fork(conv)
     credits = {first_fork + k: rp for k, rp in enumerate(conv.fork.credits)} if forks else None
     rcredits = {first_fork + k: rp for k, rp in enumerate(conv.fork.reverse_credits)} if forks else None
     tables = road_tables(lap, tarmac, attitude=conv.attitude, lanes=conv.lanes, credits=credits)
@@ -458,14 +471,38 @@ def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None
         if rtables:
             back = reverse_points(high)
             rtables = cached_step("driver-lines", PS2_MODULES, rs, (rtables, tarmac, solid, back), lambda: fit_lines(rtables, tarmac, solid, back))
-    tunnel = tunnel_quads(tables.segments, conv.tunnels, len(tables.lines[0]))
-    tables = with_tunnel_flags(tables, tunnel)
-    rtables = with_tunnel_flags(rtables, tunnel) if plan.reverse else None
-    out, cell_map = T.install_collision(rs, col, plan.tgp_slot, cell_offsets=conv.cells)
     heading = (heading_word(cl[1][0] - cl[0][0], cl[1][1] - cl[0][1]) >> 16) * 4
     fade = PC.top_fade(course)                           # vr-complete (docs/STUDY-32X-SKY.md): 0 for a 32X sky
     pano, brep = cached_step("ps2-backdrop", PS2_MODULES, rs, (course, plan.bank, heading),
                              lambda: T.backdrop_for(rs, plan.bank, PC.panorama(course), heading // 32 - 8, top_fade=fade))
+    return HeavyPs2(frame, conv, tables, rtables, (pano, brep))
+
+
+def convert_ps2_course(rs: RomSet, course, plan, k: int, gantry_list: int | None,
+                       avoid: frozenset[int] = frozenset(), wide_slot: int | None = None,
+                       ahead: HeavyPs2 | None = None) -> tuple[RomSet, T.Converted]:
+    """The PS2 course `course` (a `vrtools.ps2.course.Ps2Course`) into slot `k` (tile table, race blob and spawn list k) as the plan
+    says; `gantry_list`: the start gantry's list for the spawn list (None: the host's own). `wide_slot` (GitHub issue 12): a course
+    with a `start_line` gets the wide start gantry of this slot, and the report's `wide_start` is (slot, the distance of its posts
+    from the middle) for `gantry.install_wide_start_gantry`. Returns the set and the Converted.
+    `avoid` (vr-complete, M11): the header addresses of the courses before, which the header of this course does not take: two
+    copies of one bank have the same free runs (`blob.place_blob`, `tencourse.check_backdrop_markers`).
+    `ahead` (GitHub issue 16): the heavy steps of this course, when another process made them. None: they run here."""
+    host = T.HOST_OF_BANK[plan.bank]
+    frame = course_frame(rs, course, plan)
+    if ahead is None or ahead.frame != frame:            # (GitHub issue 16: `precompute.precompute_deluxe` made the steps ahead)
+        ahead = heavy_steps(rs, course, plan, frame)
+    conv, tables, rtables = ahead.conv, ahead.tables, ahead.rtables
+    conv.height = PC.height_fn(conv.sections)
+    tile_table, race_blob, spawn_list = T.tile_table_address(k), T.race_blob_address(k), T.spawn_list_address(k)
+    col, cl, lap = conv.collision, conv.centreline, conv.lap
+    tarmac = col.quads[:col.n_tarmac]
+    first_fork = _first_fork(conv)
+    tunnel = tunnel_quads(tables.segments, conv.tunnels, len(tables.lines[0]))
+    tables = with_tunnel_flags(tables, tunnel)
+    rtables = with_tunnel_flags(rtables, tunnel) if plan.reverse else None
+    out, cell_map = T.install_collision(rs, col, plan.tgp_slot, cell_offsets=conv.cells)
+    pano, brep = ahead.backdrop
     out, image = T.place_blob(out, plan.bank, lambda b: T.encode_panorama(pano, b)[0])
     blob, gfx_dir = T.encode_panorama(pano, image)
     brep["bytes"] = len(blob)
