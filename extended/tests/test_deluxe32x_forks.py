@@ -75,10 +75,12 @@ def test_the_shortcut_starts_at_the_second_split_line_and_is_the_shorter_way(rom
     assert len(line) == 198
 
 
-def test_highland_keeps_its_two_island_forks(roms):
-    assert D.split_sections(roms["USA"], "HIGHLAND") == D.SPLIT_SECTIONS["HIGHLAND"]
+def test_highland_has_its_two_island_forks_and_its_pit_lane(roms):
+    """GitHub issue 11: the pit lane of Highland goes across the start line, so its split comes after its join."""
+    assert D.split_sections(roms["USA"], "HIGHLAND") == D.SPLIT_SECTIONS["HIGHLAND"] + (D.START_LANES["HIGHLAND"],)
     report = D.course_source(roms["JAPAN"], "HIGHLAND").deluxe_report
-    assert len(report["forks"]) == 2
+    assert len(report["forks"]) == 3
+    assert [split < join for _, split, join in report["forks"]] == [True, True, False]
 
 
 def test_the_usa_rom_gives_a_shortcut_too(roms, sand_park):
@@ -95,7 +97,7 @@ def test_the_quads_of_the_highland_forks_point_along_their_forks(roms):
     from vrtools.convert import ps2course as PC
     course = D.course_source(roms["JAPAN"], "HIGHLAND")
     conv = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
-    assert len(conv.fork.lines) == 2 and len(conv.fork.tarmac) > 30
+    assert len(conv.fork.lines) == 3 and len(conv.fork.tarmac) > 70
     assert _fork_quads_off_their_line(conv) == []
     spans = [max(np.hypot(a[0] - b[0], a[2] - b[2]) for a in q.corners for b in q.corners) for q in conv.fork.tarmac]
     assert max(spans) < 40.0
@@ -314,7 +316,8 @@ def test_no_verge_lies_across_the_road_at_the_ends_of_the_forks(roms, name):
         PC.cut_verges, PC.pave_verges = cut, pave
     kinds = [[[q for q, s in zip(c.collision.quads, c.collision.surface) if s == k] for k in (1, 2, 5)] for c in (old, new)]
     added = len(kinds[1][0]) - len(kinds[0][0])                                            # (`pave_verges`)
-    assert 0 <= added < 12 and len(new.fork.tarmac) == len(new.fork.credits) == len(new.fork.reverse_credits)
+    # (GitHub issue 11: 27 and 20 pieces, 11 at most before. The narrow verges before the walls lie on the drawn road there too)
+    assert 0 <= added < 40 and len(new.fork.tarmac) == len(new.fork.credits) == len(new.fork.reverse_credits)
     assert {q.corners for q in kinds[0][0]} - {q.corners for q in old.fork.tarmac} <= {q.corners for q in kinds[1][0]}
     before = after = 0.0
     for line in new.fork.lines:
@@ -427,13 +430,14 @@ def test_a_gap_between_the_walls_at_the_end_of_a_fork_gets_a_wall():
     assert (min(xs), max(xs)) == pytest.approx((20.0 - PC.JOIN_FLOOR, 20.0))
     assert PC.join_walls(walls, floor + [_strip(10.0, 40.0, z0=-5.0, z1=5.0)], [line]) == ([], [])      # the mouth of a road
     assert PC.join_walls(walls, floor, [[(500.0, -100.0), (500.0, 0.0)]]) == ([], [])                    # far from the fork
-    assert PC.join_walls([walls[0], _strip(20.0, 20.0 + PC.WALL_STRIP, z0=15.0, z1=40.0)], floor, [line]) == ([], [])
+    assert PC.join_walls([walls[0], _strip(20.0, 20.0 + PC.WALL_STRIP, z0=PC.JOIN_MOST, z1=40.0)], floor, [line]) == ([], [])
     assert PC.join_walls(walls, floor, []) == ([], [])
 
 
-@pytest.mark.parametrize("name, gaps", [("SAND PARK", 0), ("HIGHLAND", 1)])
+@pytest.mark.parametrize("name, gaps", [("SAND PARK", 0), ("HIGHLAND", 3)])
 def test_the_walls_at_the_ends_of_the_forks_have_no_gap(roms, name, gaps, monkeypatch):
-    """GitHub issue 11: a car went through the gap at the river bend of Highland and drove on the water."""
+    """GitHub issue 11: a car went through the gap at the river bend of Highland and drove on the water. The other two: beside the
+    river before the tunnel, and at the tip of the island of the pit lane."""
     from vrtools.convert import ps2course as PC
     made, join = [], PC.join_walls
     monkeypatch.setattr(PC, "join_walls", lambda *a: made.append(join(*a)) or made[-1])
@@ -485,3 +489,63 @@ def test_the_side_road_of_highland_is_open(roms):
     for x, z in ((-235.0, -300.0), (-215.0, -310.0), (-205.0, -330.0), (-185.0, -345.0)):
         assert _under(floor, x, z) and not _under(walls, x, z)
     assert _under(walls, -180.0, -355.0)                                                        # the striped barrier at its end
+
+
+def test_a_wall_reaches_under_the_floor_and_its_wedges_are_wall():
+    """GitHub issue 11: a wall strip comes WALL_UNDER in, a hole beside a wall becomes wall, a hole in the floor becomes floor, and an
+    edge of the floor with no wall gets one."""
+    from vrtools.convert import ps2course as PC
+    floor, walls = [_strip(0.0, 20.0)], [_strip(20.3, 20.3 + PC.WALL_STRIP)]
+    moved = PC.close_cracks(walls, walls, floor)
+    assert _span(moved[0]) == pytest.approx((20.3 - PC.WALL_UNDER, 20.3 + PC.WALL_STRIP))
+    ring = [_strip(-10.0, 0.0, z1=12.0), _strip(3.0, 13.0, z1=12.0), _strip(0.0, 3.0, z1=4.0), _strip(0.0, 3.0, z0=8.0, z1=12.0)]
+    box = [_strip(-14.0, -10.0, z0=-4.0, z1=16.0), _strip(13.0, 17.0, z0=-4.0, z1=16.0), _strip(-10.0, 13.0, z0=-4.0, z1=0.0),
+           _strip(-10.0, 13.0, z0=12.0, z1=16.0)]
+    solid, level = PC.wall_wedges(box, ring)
+    assert solid == [] and len(level) >= 1                                               # (floor on all sides)
+    solid, level = PC.wall_wedges(box + [_strip(1.0, 2.0, z0=5.0, z1=7.0)], ring)
+    assert level == [] and len(solid) >= 1                                               # (a wall in it)
+    solid, level = PC.wall_wedges(box[1:], ring + [_strip(0.0, 3.0, z0=4.0, z1=8.0)])
+    assert level == [] and all(_span(q)[1] <= -10.0 + 0.3 for q in solid) and solid      # (no wall at x -10)
+
+
+def _openings(quads, surface, cell=0.25):
+    """The holes beside the floor, as areas (square units). A hole that is larger than 60 counts as 60."""
+    q = np.array([[(c[0], c[2]) for c in one.corners] for one in quads])
+    lo = q.reshape(-1, 2).min(0) - 2.0
+    size = np.ceil((q.reshape(-1, 2).max(0) + 2.0 - lo) / cell).astype(int)
+    floor, wall = np.zeros(size, bool), np.zeros(size, bool)
+    for p, s in zip(q, surface):
+        a, b = ((p.min(0) - lo) / cell).astype(int), ((p.max(0) - lo) / cell).astype(int) + 2
+        x, z = np.meshgrid(*(lo[k] + (np.arange(a[k], b[k]) + 0.5) * cell for k in (0, 1)), indexing="ij")
+        e = np.roll(p, -1, 0) - p
+        side = np.stack([e[j, 0] * (z - p[j, 1]) - e[j, 1] * (x - p[j, 0]) for j in range(4)])
+        (wall if s == 5 else floor)[a[0]:b[0], a[1]:b[1]] |= (side <= 1e-9).all(0) | (side >= -1e-9).all(0)
+    beside = np.zeros_like(floor)
+    beside[1:] |= floor[:-1]; beside[:-1] |= floor[1:]; beside[:, 1:] |= floor[:, :-1]; beside[:, :-1] |= floor[:, 1:]
+    empty, seen, out = ~floor & ~wall, set(), []
+    for start in map(tuple, np.argwhere(empty & beside)):
+        if start in seen:
+            continue
+        seen.add(start)
+        cells = [start]
+        for a, b in cells:
+            if len(cells) * cell ** 2 >= 60.0:
+                break
+            for t in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+                if t not in seen and 0 <= t[0] < size[0] and 0 <= t[1] < size[1] and empty[t]:
+                    seen.add(t)
+                    cells.append(t)
+        out.append(len(cells) * cell ** 2)
+    return out
+
+
+@pytest.mark.parametrize("rom", ["JAPAN", "USA"])
+@pytest.mark.parametrize("name", ["SAND PARK", "HIGHLAND"])
+def test_the_floor_of_a_32x_course_ends_at_a_wall(roms, name, rom):
+    """GitHub issue 11: with a wheel over a strip with no quad, the game took the height 0 and the car turned over. 944 of 3,410
+    places on Highland had such a strip, and beside the river the floor was open to the outside. Issue 12: Sand Park too."""
+    from vrtools.convert import ps2course as PC
+    course = D.course_source(roms[rom], name)
+    conv = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
+    assert max(_openings(conv.collision.quads, conv.collision.surface), default=0.0) < 0.5

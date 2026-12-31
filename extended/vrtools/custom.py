@@ -364,11 +364,11 @@ def fork_lines(track: Track, model_forks: list, ground: np.ndarray, line: np.nda
     return [fork_line(pts, index, line, f"{track.folder}, {name}") for name, pts in raw]
 
 
-def fork_line(pts, index, line: np.ndarray, where: str) -> tuple[np.ndarray, int, int]:
+def fork_line(pts, index, line: np.ndarray, where: str, over_start: bool = False) -> tuple[np.ndarray, int, int]:
     """One fork (`fork_lines`) from its points `pts` (x, z) in either direction: (its line LINE_STEP apart from the split to
     the join, the point of `line` at the split, the point of `line` at the join). `index`: a `_TriIndex` of the ground.
     `where` names the fork in a CustomError. vr-complete (his report of 2026-12-08): the 32X courses use it too
-    (`deluxe32x.course_source`)."""
+    (`deluxe32x.course_source`). With `over_start` a fork can go across the start line: its split comes after its join then."""
     n = len(line)
     if pts is None or len(pts) < 2:
         raise CustomError(f"{where}: a fork has 2 points or more")
@@ -391,7 +391,7 @@ def fork_line(pts, index, line: np.ndarray, where: str) -> tuple[np.ndarray, int
     a, b = ends
     if (b - a) % n > n // 2:                             # the points go against the race direction
         f, a, b = f[::-1].copy(), b, a
-    if a >= b:
+    if a >= b and not over_start:
         raise CustomError(f"{where}: the fork goes across the start line. Put the whole fork between the start line and the "
                           "next lap")
     off = sum(1 for x, z in f if not index.at(float(x), float(z)))

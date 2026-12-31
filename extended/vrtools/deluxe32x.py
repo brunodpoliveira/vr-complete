@@ -465,12 +465,15 @@ SHORTCUTS = frozenset({"SAND PARK"})
 # island: no collision quad covered it, and a wall stood across each of its ends. Now it is a fork. In both ROMs it is the
 # flagged sections whose main sections come before the second split line.
 PIT_LANE_FORKS = frozenset({"SAND PARK"})
+# The pit lane of Highland (GitHub issue 11): a road beside the start straight, sections 203 to 210 in both ROMs. It goes across
+# the start line: its main sections are the last two and the first six.
+START_LANES = {"HIGHLAND": (203, 210)}
 
 
 def split_sections(data: bytes, name: str) -> tuple:
     """The splits of the course `name`: (first, last) for each one, the flagged sections of its other branch
     (SPLIT_SECTIONS, the pit lane of a course of PIT_LANE_FORKS, and the shortcut of a course of SHORTCUTS)."""
-    out = SPLIT_SECTIONS.get(name, ())
+    out = SPLIT_SECTIONS.get(name, ()) + ((START_LANES[name],) if name in START_LANES else ())
     if name in SHORTCUTS or name in PIT_LANE_FORKS:
         _, owner = course_sections(data, name)
         second = min(p.section for p in road_polygons(data, name) if p.timing == TIMING_SPLIT_TWO and owner[p.section] == p.section)
@@ -498,20 +501,23 @@ def _split_branches(name: str, splits: tuple, centres: list, owner: list, used: 
     from vrtools import custom
     out = []
     for first, last in splits:
-        flagged = sorted(range(first, last + 1), key=lambda k: owner[k])
+        over_start = START_LANES.get(name) == (first, last)      # (its main sections go on from the last one to section 0)
+        laps = sum(owner[k] == k for k in range(len(owner)))
+        flagged = sorted(range(first, last + 1), key=lambda k: owner[k] - laps * (over_start and owner[k] > laps // 2))
         mains = [owner[k] for k in flagged]
-        if any(owner[k] == k for k in flagged) or mains != list(range(min(mains), max(mains) + 1)):
+        if any(owner[k] == k for k in flagged) or mains != [(mains[0] + k) % laps for k in range(len(mains))]:
             raise DeluxeError(f"{name}: the sections {first} to {last} are not one branch beside the main route")
         branch = flagged if len(used & set(flagged)) < len(used & set(mains)) else mains
         # The ends: the line at the main section before the branch and at the one after it. GitHub issue 8, report 5: from
         # there, the line of the Sand Park pit lane cut the tips of the island beside it (points off the ground). Then the
         # ends go one main section farther out, up to FORK_END_TRIES times, and the line comes in at a smaller angle.
         for more in range(FORK_END_TRIES):
-            ends = [np.array(centres[m]) / LOGIC_UNITS for m in (min(mains) - 1 - more, max(mains) + 1 + more)]
+            ends = [np.array(centres[m]) / LOGIC_UNITS for m in ((mains[0] - 1 - more) % laps, (mains[-1] + 1 + more) % laps)]
             ends = [line[int(np.argmin(np.hypot(line[:, 0] - e[0], line[:, 1] - e[1])))] for e in ends]
             pts = [ends[0]] + [np.array(centres[k]) / LOGIC_UNITS for k in branch] + [ends[1]]
             try:
-                fork = custom.fork_line(np.array(pts), index, line, f"{name}, the split of sections {first} to {last}")
+                fork = custom.fork_line(np.array(pts), index, line, f"{name}, the split of sections {first} to {last}",
+                                        over_start=over_start)
                 break
             except custom.CustomError as e:
                 error = e
@@ -779,7 +785,8 @@ def course_source(data: bytes, name: str):
     middle = ground[:, :, [0, 2]].mean(1)
     for (f, a, b), branch in split_branches:
         near = lambda pts: np.min(np.hypot(middle[:, None, 0] - pts[None, :, 0], middle[:, None, 1] - pts[None, :, 1]), axis=1)
-        fork_ground |= tarmac & np.isin(sections, list(branch)) & (near(f) < near(line[a:b + 1]))
+        beside = line[a:b + 1] if a < b else np.concatenate([line[a:], line[:b + 1]])      # (`START_LANES`)
+        fork_ground |= tarmac & np.isin(sections, list(branch)) & (near(f) < near(beside))
     # The checkpoints: the two split lines of the game. A split line of the other route of a fork is not on the line.
     splits = [sorted({p.section for p in polygons if p.timing == t and owner[p.section] == p.section}) for t in (TIMING_SPLIT_ONE, TIMING_SPLIT_TWO)]
     if not all(splits):
