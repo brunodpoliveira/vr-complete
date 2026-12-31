@@ -1336,9 +1336,10 @@ gameplay_callbacks create_gameplay(model1 &machine)
 		const bool on_grid = now == 0x12 || now == 0x13 || (now == 0x14 && (last_phase == 0x12 || last_phase == 0x13));
 		last_phase = now;
 		if (const uint32_t player = machine.read32(0x501320); on_grid && state->straight_start[machine.read8(0x501940)] && car_record_index(player) >= 0) {
-			// (0, or half a turn in a reverse race. A car that points another way is not on the grid yet)
+			// (0, or half a turn in a reverse race. A car that points another way is not on the grid yet. The line starts at 3.9
+			// degrees on Sand Park of the Japan ROM and at 9.9 in the USA ROM: the limit was 8.4, and it left that car as it was)
 			const uint16_t heading = machine.read16(player + 0x36), straight = uint16_t((heading + 0x4000) & 0x8000);
-			if (std::abs(int(int16_t(uint16_t(heading - straight)))) < 0x600)
+			if (std::abs(int(int16_t(uint16_t(heading - straight)))) < 0x1000)
 				for (const uint32_t field : { 0x2cu, 0x36u, 0x4eu, 0x6au }) machine.write16(player + field, straight);   // (+6A: the heading in the race)
 		}
 		state->cup.frame(machine);         // (report 2.4: the cup table on the RESULT screen)

@@ -1005,17 +1005,20 @@ def _off_block(q: Quad16, block: Quad16) -> list[Quad16]:
 def _clear_block(tarmac: list[Quad16], fork: "ForkPieces", block: Quad16) -> list[Quad16]:
     """The `tarmac` of the lap without its parts on the block, and the same for the tarmac of the forks (in place). The road points
     of the lap follow the order of its quads, so the largest piece of a quad of the lap stays in its place. Its other pieces go
-    to the tarmac of the forks, with the road points of the nearest quad there."""
+    to the tarmac of the forks, each with the road points of its own quad of the lap (`road.segment_credits`). (Before, they had
+    those of the nearest quad of a fork. In the USA ROM a piece on the left lane of Sand Park is 41 units long. A car on it had a
+    road point 3 behind its line, its target stayed behind it, and it turned around there: GitHub issue 12, 0.11.3.)"""
+    from vrtools.convert.reverse import reverse_segments
+    from vrtools.convert.road import segment_credits
     lap, loose = [], []
-    for q in tarmac:
+    for k, q in enumerate(tarmac):
         first, *rest = _off_block(q, block) or [q]
         lap.append(first)
-        loose += rest
-    centres = np.array([t.centre for t in fork.tarmac])
+        loose += [(p, k) for p in rest]
     pieces = [(p, one, two) for q, one, two in zip(fork.tarmac, fork.credits, fork.reverse_credits) for p in _off_block(q, block)]
-    for p in loose:
-        k = int(np.argmin(((centres - np.array(p.centre)) ** 2).sum(1)))
-        pieces.append((p, fork.credits[k], fork.reverse_credits[k]))
+    if loose:
+        one, two = segment_credits(fork.points, tarmac), reverse_segments(fork.points, tarmac)
+        pieces += [(p, one[k].road_point, two[k].road_point) for p, k in loose]
     fork.tarmac, fork.credits, fork.reverse_credits = ([p[k] for p in pieces] for k in range(3))
     return lap
 
@@ -1476,6 +1479,7 @@ class ForkPieces:
     painted: list[Quad16] = field(default_factory=list)     # the drawn road near the ends of the forks (`pave_verges`)
     buildings: list[Quad16] = field(default_factory=list)   # the blocks of the buildings on the islands (`island_buildings`)
     ground: tuple[np.ndarray, np.ndarray] | None = None     # the ground of a 32X course: its triangles, True for road (`side_roads`)
+    points: list = field(default_factory=list)              # the road points of the lap, x and z (`_clear_block`)
 
 
 def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, secs: list[Section], pts) -> ForkPieces | None:
@@ -2405,7 +2409,7 @@ def convert(course: Ps2Course, frame: Frame, pit: bool = False, **detail) -> Ps2
     lane = pit_lane(course, frame, ground, secs, pts) if pit else None
     fork = fork_pieces(course, frame, ground.view(ROAD_KINDS + (FORK_KIND,), GROUND_KINDS), walls, secs, pts) if has_fork else None
     if fork is not None:
-        fork.buildings = blocks
+        fork.buildings, fork.points = blocks, pts
     col, cells = collision(secs, lane.quads if lane else (), lane.entry if lane else None,
                            clear_lane=getattr(course, "plain_pit", False), fork=fork)
     pit_quad = col.n_tarmac - (len(lane.quads) + 1) + lane.entry if lane else None

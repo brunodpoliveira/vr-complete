@@ -329,6 +329,23 @@ def test_no_verge_lies_across_the_road_at_the_ends_of_the_forks(roms, name):
     assert before > 40 and after < 0.15 * before
 
 
+def test_a_piece_of_the_road_beside_a_building_keeps_the_road_points_of_the_road():
+    """GitHub issue 12, 0.11.3, the USA ROM: a piece of the road of Sand Park had the road points of the pit lane beside it, 3 points
+    behind its own. The other drivers on it turned around without end."""
+    from vrtools.convert import ps2course as PC
+    from vrtools.convert.reverse import reverse_segments
+    from vrtools.convert.road import segment_credits
+    points = [(5.0, 10.0 * k) for k in range(40)]
+    lap = [_strip(-10, 20, z0=40 * k, z1=40 * k + 40) for k in range(10)]
+    fork = PC.ForkPieces([], [_strip(30, 40, z0=80, z1=160)], [], [], [3], [30], clear=True, points=points)
+    block = _strip(4, 12, z0=90, z1=110)                                       # (in the road, so that it cuts quad 2 in pieces)
+    out = PC._clear_block(lap, fork, block)
+    assert len(out) == len(lap) and len(fork.tarmac) == len(fork.credits) == len(fork.reverse_credits) > 1
+    one, two = segment_credits(points, lap)[2].road_point, reverse_segments(points, lap)[2].road_point
+    assert (one, two) != (3, 30)
+    assert set(zip(fork.credits[1:], fork.reverse_credits[1:])) == {(one, two)} and (fork.credits[0], fork.reverse_credits[0]) == (3, 30)
+
+
 def _upright(a, b, y0=0.0, y1=17.0):
     return [(a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], y1, b[1]), (a[0], y1, a[1])]
 
