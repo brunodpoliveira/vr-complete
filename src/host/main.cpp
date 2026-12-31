@@ -986,7 +986,7 @@ inline constexpr const char *UNIFIED = "unified";
 // 3 (2026-11-30): a set of 15 entries, with the two courses of the 32X ROM when the build has that ROM.
 // 4 (2026-11-30): the course vote of a linked race counts the entries of the set (docs/ROADMAP.md, M10).
 // 5 (2026-11-30): the two courses of the 32X ROM from the road data of the game (docs/ROADMAP.md, M13 step 6).
-inline constexpr int UNIFIED_VERSION = 50;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
+inline constexpr int UNIFIED_VERSION = 51;  // (6: the start jingle by the level of the entry, report 13.1. 7: Bay Bridge's pit stop, report 12.
                                             // 8: the lanes of the 32X courses join the ground as verges, report D6. 9: the sign
                                             // of Bay Bridge's pit, report 26. 10: the line and the brackets of that pit. 11: the
                                             // faces of the cars draw from one side and sort at their nearest corner, report 4.
@@ -1108,9 +1108,10 @@ inline constexpr int CIRCUITS_VERSION = 2;   // (2: the new line, heights and pi
 // side of a C.P. post over its front (GitHub issue 12). 27: these letters on the banner again (the renderer orders them now), and a
 // wall at the river bend of Highland, where a car went through a gap and drove on the water, its side road open in reverse, and lines
 // that keep the other drivers off the walls (GitHub issues 11 and 12). 28: the pieces of the road at the building of Sand Park have
-// the road points of their own quad, so no driver turns around there with the USA ROM (GitHub issue 12).
+// the road points of their own quad, so no driver turns around there with the USA ROM (GitHub issue 12). 29: no strip without a
+// floor before a wall of a 32X course, a wall at each edge of the floor, and the Highland pit lane is open (GitHub issue 11).
 inline constexpr const char *ARCADE32X = "arcade32x";
-inline constexpr int ARCADE32X_VERSION = 28;
+inline constexpr int ARCADE32X_VERSION = 29;
 // The Saturn pack (his word of 2026-12-04: "Give the program's Saturn pack the extra ROM room; i've no intention of it being
 // a valid MAME rom"): the program builds it with the ROM room past the board's sizes (`--pack saturn-room`), so it has 40
 // cars, the time trial, the course vote and the cars of the Saturn disc. MAME does not run it. Its version file: 1, the

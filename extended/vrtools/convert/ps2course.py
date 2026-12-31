@@ -548,9 +548,14 @@ def _apart(a: Quad16, b: Quad16, margin: float) -> bool:
 LANE_CLEAR_MARGIN = 1.5             # vr-complete (report 12): a verge or a wall may overlap a lane's road piece by this much (the pit wall: 1 unit)
 
 
-def _sides(a: Section, b: Section, d, walls: list) -> tuple:
+NARROW_VERGE = 0.05                 # vr-complete (GitHub issue 11): with `close`, the narrowest verge before a wall
+
+
+def _sides(a: Section, b: Section, d, walls: list, close: bool = False) -> tuple:
     """The verge each side of the band from `a` to `b` (None where it is narrower than MIN_VERGE at both ends), out to the
-    drawn ground or the wall, at the height of the band's edge. A wall strip goes into `walls` where walls stand on both."""
+    drawn ground or the wall, at the height of the band's edge. A wall strip goes into `walls` where walls stand on both.
+    vr-complete (GitHub issue 11): with `close`, a verge before a wall can be as narrow as NARROW_VERGE. Without it, a strip of
+    up to MIN_VERGE units before the wall had no floor. The game gives a wheel there the height 0, and the car turned over."""
     vs = []
     for side, sg in ((0, -1.0), (1, 1.0)):
         ea, eb = (a.kerb_left, b.kerb_left) if side == 0 else (a.kerb_right, b.kerb_right)
@@ -562,7 +567,9 @@ def _sides(a: Section, b: Section, d, walls: list) -> tuple:
         # (GitHub issue 12: the verge goes down or up to the drawn ground at its outer end. Before, it was level)
         za, zb = (a.h_ground_left, b.h_ground_left) if side == 0 else (a.h_ground_right, b.h_ground_right)
         za, zb = ya if za is None else za, yb if zb is None else zb
-        if abs(oa - ea) < MIN_VERGE and abs(ob - eb) < MIN_VERGE:
+        # (a wall a little inside the edge of the band leaves no strip)
+        strip = close and wa is not None and wb is not None and max(sg * (oa - ea), sg * (ob - eb)) > NARROW_VERGE
+        if abs(oa - ea) < MIN_VERGE and abs(ob - eb) < MIN_VERGE and not strip:
             vs.append(None)
         else:
             vs.append(_quad([b.at(eb, yb), b.at(ob, zb), a.at(oa, za), a.at(ea, ya)], d))
@@ -587,8 +594,8 @@ def _strip_ends(w: Quad16, floor_c: np.ndarray) -> list[tuple[int, int]] | None:
     return [(a, e), (b, f)]
 
 
-JOIN_LEAST, JOIN_MOST = 1.0, 16.0    # vr-complete (GitHub issue 11): the width of a gap between two wall strips that `join_walls` closes
-JOIN_REACH = 40.0                   # ... within this of an end of a fork
+JOIN_LEAST, JOIN_MOST = 1.0, 18.0    # vr-complete (GitHub issue 11): the width of a gap between two wall strips that `join_walls` closes
+JOIN_REACH = 70.0                   # ... within this of an end of a fork
 JOIN_FLOOR = 8.0                    # ... with a floor this far in from the new strip
 
 
@@ -596,7 +603,8 @@ def join_walls(walls: list[Quad16], floor: list[Quad16], lines: list) -> tuple[l
     """vr-complete (GitHub issue 11): (the wall strips over the gaps in the walls at the ends of the forks, a floor before each).
     The strips of the lap and the strips of a fork come from sections of their own, and where the fork joins the road a strip of
     the one can end some units before the first strip of the other. On Highland a gap of 11 units was at the river bend, between
-    the bend and the bridge: a car went through it and drove on the water. Two free ends are joined when each strip goes on
+    the bend and the bridge: a car went through it and drove on the water. Another one, of 16.3 units, was beside the river before
+    the tunnel, 59 to 65 units from the end of the fork there. Two free ends are joined when each strip goes on
     towards the other end, and no `floor` lies between them (a gap with a road in it is the mouth of a road)."""
     from vrtools.convert.collision import _point_in_xz
     ends = np.array([e for line in lines for e in (line[0], line[-1])], float).reshape(-1, 2)
@@ -635,7 +643,10 @@ def join_walls(walls: list[Quad16], floor: list[Quad16], lines: list) -> tuple[l
         way = (b[1] - a[1])[[0, 2]]
         way = tuple(way / np.hypot(*way))
         point = lambda v: tuple(float(c) for c in v)
-        strips.append(_quad([point(b[1]), point(b[2]), point(a[2]), point(a[1])], way))
+        strip = _quad([point(b[1]), point(b[2]), point(a[2]), point(a[1])], way)
+        if abs(_area_xz([(c[0], c[2]) for c in strip.corners])) < JOIN_LEAST:       # (two strips back to back: no gap)
+            continue
+        strips.append(strip)
         inner = [f[1] - (f[2] - f[1]) * (1, 0, 1) * JOIN_FLOOR / WALL_STRIP for f in (a, b)]
         floors.append(_quad([point(inner[1]), point(b[1]), point(a[1]), point(inner[0])], way))
     return strips, floors
@@ -720,6 +731,107 @@ def side_roads(tris: np.ndarray, road: np.ndarray, floor: list[Quad16], tarmac: 
                             break
                     walls.append(strip)
     return added, walls
+
+
+WALL_UNDER = 0.4                    # `close_cracks`: a wall strip comes this far in, under the edge of the floor
+
+
+def close_cracks(walls: list[Quad16], wide: list[Quad16], floor: list[Quad16]) -> list[Quad16]:
+    """vr-complete (GitHub issue 11): each strip of `wide` (the strips `walls` after `widen_walls`) with its inner side WALL_UNDER nearer to the road. One floor quad
+    can go along some wall strips (`merge_straights`), and between its straight edge and the strips are cracks of 0.1 to 0.4
+    units with no quad. The game gives a wheel in a crack the height 0. Where the tarmac and a wall have one height, the
+    tarmac counts (`cell_lists`)."""
+    if not walls or not floor:
+        return list(wide)
+    p = np.array([[(c[0], c[2]) for c in q.corners] for q in floor])
+    lo, hi, y = p.min(1), p.max(1), np.array([q.centre[1] for q in floor])
+    out = []
+    for w, q in zip(walls, wide):
+        flat = np.array(w.corners, dtype=float)[:, [0, 2]]
+        near = np.flatnonzero((lo < flat.max(0) + 2.0).all(1) & (hi > flat.min(0) - 2.0).all(1) & (abs(y - w.centre[1]) < WIDE_LEVEL))
+        edge = p[near]
+        ends = _strip_ends(w, np.concatenate([edge.reshape(-1, 2), ((edge + np.roll(edge, 1, 1)) / 2).reshape(-1, 2)])) if len(near) else None
+        if ends is not None:
+            c = np.array(q.corners, dtype=float)
+            for inner, outer in ends:
+                go = flat[inner] - flat[outer]
+                c[inner, 0], c[inner, 2] = flat[inner] + go * WALL_UNDER / math.hypot(*go)
+            corners = tuple(tuple(float(v) for v in one) for one in c)
+            q = replace(q, corners=corners, centre=tuple(sum(one[k] for one in corners) / 4 for k in range(3)))
+        out.append(q)
+    return out
+
+
+WEDGE_CELL = 0.25                   # `wall_wedges`: the grid
+WEDGE_LEAST, WEDGE_MOST = 0.3, 60.0 # ... square units of a hole that becomes wall
+
+
+def wall_wedges(walls: list[Quad16], floor: list[Quad16]) -> tuple[list[Quad16], list[Quad16]]:
+    """vr-complete (GitHub issue 11): (a wall over each small hole between the `floor` and the `walls`, a floor over each small hole
+    in the floor). At a corner of the road, and at the tip of the island of a pit lane, two wall strips end with a wedge between
+    them that no quad covers. A hole is a closed group of grid cells with no quad. Its quad is the smallest rectangle along the
+    nearest strip, less the floor, at the heights around it. Where the floor ends with no wall and the hole goes on to the
+    outside, the wall is WALL_STRIP deep (GitHub issue 12: beside the pit entry of Sand Park, with the Japan ROM)."""
+    if not walls or not floor:
+        return [], []
+    quads = floor + walls
+    p = np.array([[(c[0], c[2]) for c in q.corners] for q in quads])
+    lo = p.reshape(-1, 2).min(0) - 2.0
+    size = np.ceil((p.reshape(-1, 2).max(0) + 2.0 - lo) / WEDGE_CELL).astype(int)
+    grid = np.full(size, -1, dtype=int)
+    for i, q in enumerate(p):
+        a, b = ((q.min(0) - lo) / WEDGE_CELL).astype(int), ((q.max(0) - lo) / WEDGE_CELL).astype(int) + 2
+        x, z = np.meshgrid(*(lo[k] + (np.arange(a[k], b[k]) + 0.5) * WEDGE_CELL for k in (0, 1)), indexing="ij")
+        e = np.roll(q, -1, 0) - q
+        side = np.stack([e[j, 0] * (z - q[j, 1]) - e[j, 1] * (x - q[j, 0]) for j in range(4)])
+        grid[a[0]:b[0], a[1]:b[1]][(side <= 1e-9).all(0) | (side >= -1e-9).all(0)] = i
+    ground = (grid >= 0) & (grid < len(floor))
+    beside = ground.copy()
+    for _ in range(2):                                         # (two cells: a hole can touch the floor at a point only)
+        one = beside.copy()
+        beside[1:] |= one[:-1]; beside[:-1] |= one[1:]; beside[:, 1:] |= one[:, :-1]; beside[:, :-1] |= one[:, 1:]
+    most = int(WEDGE_MOST / WEDGE_CELL ** 2)
+    seen: set = set()
+    middles = np.array([(w.centre[0], w.centre[2]) for w in walls])
+    solid: list[Quad16] = []
+    level: list[Quad16] = []
+    for start in map(tuple, np.argwhere((grid < 0) & beside)):
+        if start in seen:
+            continue
+        seen.add(start)
+        cells, rim = [start], set()
+        for a, b in cells:                                     # (the list grows while it is read)
+            if len(cells) > most:
+                break
+            for t in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+                if not (0 <= t[0] < size[0] and 0 <= t[1] < size[1]):
+                    continue
+                if grid[t] >= 0:
+                    rim.add(t)
+                elif t not in seen:
+                    seen.add(t)
+                    cells.append(t)
+        is_open = len(cells) > most
+        if is_open:
+            c = np.array(cells)
+            edge = c[beside[c[:, 0], c[:, 1]]]
+            away = np.array([np.hypot(*(edge - one).T).min() for one in c])
+            cells = [t for t, far in zip(cells, away) if far * WEDGE_CELL <= WALL_STRIP]
+        if len(cells) * WEDGE_CELL ** 2 < WEDGE_LEAST:
+            continue
+        at = lo + (np.array(cells) + 0.5) * WEDGE_CELL
+        near = walls[int(np.hypot(*(middles - at.mean(0)).T).argmin())]
+        phi = -(near.attr & 0xFFFF) * 2 * math.pi / 65536
+        d = np.array([math.sin(phi), math.cos(phi)])
+        r = np.array([d[1], -d[0]])
+        a0, a1, b0, b1 = (at @ d).min(), (at @ d).max(), (at @ r).min(), (at @ r).max()
+        places = {t: lo + (np.array(t) + 0.5) * WEDGE_CELL for t in rim}
+        h = float(np.median([tgp_height(quads[grid[t]].corners, *map(float, xz)) for t, xz in places.items()]))
+        corner = lambda u, v: (float(d[0] * u + r[0] * v), h, float(d[1] * u + r[1] * v))
+        g = WEDGE_CELL
+        quad = _quad([corner(a1 + g, b0 - g), corner(a1 + g, b1 + g), corner(a0 - g, b1 + g), corner(a0 - g, b0 - g)], d)
+        (solid if is_open or any(grid[t] >= len(floor) for t in rim) else level).extend(cut_verges([quad], floor))
+    return solid, level
 
 
 def widen_walls(walls: list[Quad16], floor: list[Quad16]) -> list[Quad16]:
@@ -1133,7 +1245,7 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
         else:
             tar = _quad([b.at(b.kerb_left, b.h_left), b.at(b.kerb_right, b.h_right), a.at(a.kerb_right, a.h_right),
                          a.at(a.kerb_left, a.h_left)], d)                # the band out to the kerbs' outer ends
-        slices.append((tar, _sides(a, b, d, walls)))
+        slices.append((tar, _sides(a, b, d, walls, close=fork is not None and fork.clear)))
     tarmac, verges, merged = merge_straights(slices, keep=set(seconds))
     if clear_lane and extra_tarmac:
         verges = [v for v in verges if all(_apart(v, t, LANE_CLEAR_MARGIN) for t in extra_tarmac)]
@@ -1170,7 +1282,12 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
     tarmac = tarmac + extra                   # after the lap's own tarmac (the segment array credits them to the nearest points)
     blocks = fork.buildings if fork is not None else []         # (GitHub issue 12: the walls of a building, in place of the strips there.
     walls = [w for w in walls if not any(_in_block(w, b) for b in blocks)]      # They go before the widening: a wide one came out on the road)
-    walls = widen_walls(walls, tarmac + verges) + [w for b in blocks for w in block_walls(b)]
+    wide = widen_walls(walls, tarmac + verges)
+    if fork is not None and fork.clear:
+        wide = close_cracks(walls, wide, tarmac + verges)
+        solid, level = wall_wedges(wide, tarmac + verges)
+        wide, verges = wide + solid, verges + level
+    walls = wide + [w for b in blocks for w in block_walls(b)]
     quads = tarmac + verges + walls
     surface = bytes([SURFACE_TARMAC] * len(tarmac) + [SURFACE_GRASS] * len(verges) + [SURFACE_WALL] * len(walls))
     lists, cells = cell_lists(quads, last=set(range(len(tarmac))))
@@ -1526,7 +1643,7 @@ def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, s
             d = (pb[0] - pa[0], pb[1] - pa[1])
             out.tarmac.append(_quad([sb.at(sb.kerb_left, sb.h_left), sb.at(sb.kerb_right, sb.h_right), sa.at(sa.kerb_right, sa.h_right),
                                      sa.at(sa.kerb_left, sa.h_left)], d))
-            out.verges += [v for v in _sides(sa, sb, d, out.walls) if v is not None]
+            out.verges += [v for v in _sides(sa, sb, d, out.walls, close=out.clear) if v is not None]
             front, rear = math.floor(s1 / arc[-1] * span), math.ceil(s0 / arc[-1] * span)
             out.credits.append((a + min(span, front)) % n)
             out.reverse_credits.append((n - (a + min(span, rear)) % n) % n)
