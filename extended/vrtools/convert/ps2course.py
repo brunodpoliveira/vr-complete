@@ -764,6 +764,7 @@ def close_cracks(walls: list[Quad16], wide: list[Quad16], floor: list[Quad16]) -
 
 WEDGE_CELL = 0.25                   # `wall_wedges`: the grid
 WEDGE_LEAST, WEDGE_MOST = 0.3, 60.0 # ... square units of a hole that becomes wall
+WEDGE_GRID = 256                    # ... the corners of its quad are on a grid of 1/256 unit
 
 
 def wall_wedges(walls: list[Quad16], floor: list[Quad16]) -> tuple[list[Quad16], list[Quad16]]:
@@ -827,7 +828,9 @@ def wall_wedges(walls: list[Quad16], floor: list[Quad16]) -> tuple[list[Quad16],
         a0, a1, b0, b1 = (at @ d).min(), (at @ d).max(), (at @ r).min(), (at @ r).max()
         places = {t: lo + (np.array(t) + 0.5) * WEDGE_CELL for t in rim}
         h = float(np.median([tgp_height(quads[grid[t]].corners, *map(float, xz)) for t, xz in places.items()]))
-        corner = lambda u, v: (float(d[0] * u + r[0] * v), h, float(d[1] * u + r[1] * v))
+        # (on a grid: the last digit of a sine is not the same on Windows and Linux, and a corner on the edge of a floor quad then
+        # gave two pieces more on Windows. LAN play needs the same set on both)
+        corner = lambda u, v: tuple(round(float(c) * WEDGE_GRID) / WEDGE_GRID for c in (d[0] * u + r[0] * v, h, d[1] * u + r[1] * v))
         g = WEDGE_CELL
         quad = _quad([corner(a1 + g, b0 - g), corner(a1 + g, b1 + g), corner(a0 - g, b1 + g), corner(a0 - g, b0 - g)], d)
         (solid if is_open or any(grid[t] >= len(floor) for t in rim) else level).extend(cut_verges([quad], floor))
@@ -1284,7 +1287,7 @@ def collision(secs: list[Section], extra_tarmac: list[Quad16] = (), pair: int | 
     walls = [w for w in walls if not any(_in_block(w, b) for b in blocks)]      # They go before the widening: a wide one came out on the road)
     wide = widen_walls(walls, tarmac + verges)
     if fork is not None and fork.clear:
-        wide = close_cracks(walls, wide, tarmac + verges)
+        wide = _no_noise(close_cracks(walls, wide, tarmac + verges))
         solid, level = wall_wedges(wide, tarmac + verges)
         wide, verges = wide + solid, verges + level
     walls = wide + [w for b in blocks for w in block_walls(b)]
@@ -1583,6 +1586,9 @@ def open_to_road(secs: list[Section], near: list | None = None) -> None:
             sec.wall_right = None
 
 
+NOISE_GRID = 2 ** 30                # `_no_noise`
+
+
 @dataclass
 class ForkPieces:
     """vr-complete (report 24): the road of the forks of a custom track in the arcade's terms (`fork_pieces`)."""
@@ -1649,12 +1655,25 @@ def fork_pieces(course: Ps2Course, frame: Frame, ground: Ground, walls: Walls, s
             out.reverse_credits.append((n - (a + min(span, rear)) % n) % n)
         out.lines.append([tuple(map(float, p)) for p in line])
     if out.clear:
+        out.lines = [[tuple(round(v * NOISE_GRID) / NOISE_GRID for v in p) for p in line] for line in out.lines]
+        out.tarmac, out.verges, out.walls = (_no_noise(some) for some in (out.tarmac, out.verges, out.walls))
         out.ground = (ground.tris, np.isin(ground.kinds, ROAD_KINDS + (FORK_KIND,)))
         ends = np.array([e for line in out.lines for e in (line[0], line[-1])])
         mid = ground.tris.mean(1)[:, [0, 2]]
         near = np.hypot(*(mid[:, None] - ends[None]).transpose(2, 0, 1)).min(1) < HOLE_REACH
         out.painted = [_quad([tuple(map(float, c)) for c in (*t, t[2])], (0.0, 1.0))
                        for t in ground.tris[near & np.isin(ground.kinds, ROAD_KINDS + (FORK_KIND,))]]
+    return out
+
+
+def _no_noise(quads: list[Quad16]) -> list[Quad16]:
+    """vr-complete (release 0.11.4): `quads` with each corner on a grid of 1/2**30 unit. The last digits of `np.interp`, `np.hypot` and
+    a sine are not the same on Windows and on Linux. A corner on the edge of another quad was then on the one side of it on
+    Windows and on the other side on Linux, and the two builders gave different sets. LAN play needs the same set."""
+    out = []
+    for q in quads:
+        corners = tuple(tuple(round(float(v) * NOISE_GRID) / NOISE_GRID for v in c) for c in q.corners)
+        out.append(replace(q, corners=corners, centre=tuple(sum(c[k] for c in corners) / 4 for k in range(3))))
     return out
 
 

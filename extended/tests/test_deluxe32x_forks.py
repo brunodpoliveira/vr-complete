@@ -6,6 +6,7 @@ its ends.
 
 The ROM tests need VR_32X_DIR: a folder with the Japan and the USA ROM of Virtua Racing Deluxe ("Virtua Racing Deluxe
 (Japan).32x" and "Virtua Racing Deluxe (USA).32x"). Without it they skip."""
+import math
 import os
 from pathlib import Path
 
@@ -549,3 +550,28 @@ def test_the_floor_of_a_32x_course_ends_at_a_wall(roms, name, rom):
     course = D.course_source(roms[rom], name)
     conv = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
     assert max(_openings(conv.collision.quads, conv.collision.surface), default=0.0) < 0.5
+
+
+class _OtherDigits:
+    """The module `math` with another last digit of each sine and cosine: as on Windows."""
+    def __init__(self, way: float):
+        self.way = way
+
+    def __getattr__(self, name):
+        f = getattr(math, name)
+        return (lambda x: math.nextafter(f(x), self.way)) if name in ("sin", "cos") else f
+
+
+@pytest.mark.parametrize("rom", ["JAPAN", "USA"])
+def test_the_last_digit_of_a_number_does_not_change_the_quads_of_highland(roms, rom, monkeypatch):
+    """Release 0.11.4: the Windows builder gave Highland two quads more than the Linux builder, and LAN play needs the same set. The
+    line of a fork and each sine get another last digit here."""
+    from vrtools.convert import ps2course as PC
+    course, resample, found = D.course_source(roms[rom], "HIGHLAND"), PC.resample_open, []
+    for way in (None, math.inf, -math.inf):
+        if way is not None:
+            monkeypatch.setattr(PC, "math", _OtherDigits(way))
+            monkeypatch.setattr(PC, "resample_open", lambda p, step, way=way: np.nextafter(resample(p, step), way))
+        conv = PC.convert(course, course.arcade_frame(PC.Frame(0.0, 0.0, 0.0)))
+        found.append([np.array(q.corners, dtype=np.float32).tobytes() + bytes([s]) for q, s in zip(conv.collision.quads, conv.collision.surface)])
+    assert found[0] == found[1] == found[2]
