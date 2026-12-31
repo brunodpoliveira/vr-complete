@@ -58,6 +58,28 @@ def _other_files(path: Path) -> tuple[list[str], list[str]]:
     return missing, bad
 
 
+def reads_ps2_disc(plan) -> bool:
+    """vr-complete (GitHub issue 16): True when a course of the pack `plan` comes from the PS2 disc. The 32X courses and the custom
+    tracks go through the PS2 course path (`pack.PlainPlan`), but they need no disc. `check` and `build` both ask here."""
+    from vrtools.arcade import pack as packs
+    return any(isinstance(p, packs.Ps2Plan) and not isinstance(p, packs.PlainPlan) for p in plan.slots)
+
+
+def check_deluxe(plan) -> tuple[list[str], list[str]]:
+    """vr-complete (GitHub issue 16): (problems, notes) for the 32X ROM, when a course of the pack `plan` comes from it."""
+    from vrtools import deluxe32x
+    from vrtools.arcade import pack as packs
+    if not any(isinstance(p, packs.DeluxePlan) for p in plan.slots):
+        return [], []
+    rom = os.environ.get("VR_DELUXE_ROM")
+    if not rom:
+        return [f"the {plan.name} set needs the 32X ROM (--deluxe or $VR_DELUXE_ROM)"], []
+    try:
+        return [], [f"{rom}: Virtua Racing Deluxe ({deluxe32x.version(deluxe32x.load(rom))})"]
+    except (OSError, deluxe32x.DeluxeError) as e:
+        return [f"the 32X ROM cannot be read: {e}"], []
+
+
 def check_inputs(roms: Path, saturn: Path | None, out: Path, plans: list[CoursePlan] = COURSES) -> Report:
     """What a build needs, in order: the ROM directory with a good `vr.zip` (the two extra zips are a warning), the
     Saturn disc with every planned course file, and an output directory that is not the ROM directory. Phase 90: a set with no
@@ -294,7 +316,7 @@ def build_pack_set(roms: Path, saturn: Path, out: Path, name: str, ps2: Path | N
     report = check_inputs(roms, saturn, out, saturn_plans)
     lines = list(report.lines)
     ok = report.ok
-    if not any(isinstance(p, packs.Ps2Plan) and not isinstance(p, packs.PlainPlan) for p in plan.slots):
+    if not reads_ps2_disc(plan):
         pass                                                         # (vr-complete, M11: a pack with no course of the PS2 disc)
     elif ps2 is None:
         ok, lines = False, lines + ["problem: the PS2 courses' set needs the PS2 disc (--ps2 or $VR_PS2_DISC)"]
@@ -593,8 +615,11 @@ def main(argv: list[str] | None = None) -> int:
         from vrtools.ps2.disc import ps2_disc
         plan = packs.PACKS[args.pack]
         report = check_inputs(roms, saturn, out, [p for p in plan.slots if isinstance(p, CoursePlan)])
-        ps2 = args.ps2 or ps2_disc()
-        problems, notes = packs.check_ps2(ps2, plan) if ps2 else (["the PS2 courses' set needs the PS2 disc (--ps2 or $VR_PS2_DISC)"], [])
+        problems, notes = check_deluxe(plan)
+        if reads_ps2_disc(plan):                                     # (GitHub issue 16: the arcade32x set has no course of the disc)
+            ps2 = args.ps2 or ps2_disc()
+            more, read = packs.check_ps2(ps2, plan) if ps2 else (["the PS2 courses' set needs the PS2 disc (--ps2 or $VR_PS2_DISC)"], [])
+            problems, notes = problems + more, notes + read
         print("\n".join(report.lines + [f"problem: {p}" for p in problems] + notes))
         ok = report.ok and not problems
         print("ok: ready to build" if ok else "not ready: fix the problems above")
