@@ -76,16 +76,17 @@ def test_a_course_with_room_does_not_change():
     assert V.fit_lines(tables, tarmac, above, heights) == tables                                # a wall of a road on a bridge
 
 
+@pytest.mark.parametrize("version", ["Japan", "USA"])
 @pytest.mark.parametrize("way", ["forward", "reverse"])
 @pytest.mark.parametrize("name", ["HIGHLAND", "SAND PARK"])
-def test_the_drivers_of_the_32x_courses_keep_off_the_walls(name, way):
+def test_the_drivers_of_the_32x_courses_keep_off_the_walls(name, way, version):
     """A car that loses the road (road point // 8 = -1) does not count here: on the outer line of Sand Park Reverse the cars of
     `lap` stop where a quad of the pit lane fork lies over the road (road point 513), and in the game all 15 drivers pass there."""
     from vrtools import deluxe32x as D
     from vrtools.convert import ps2course as PC
     from vrtools.convert.reverse import reverse_points, reverse_tables
     from vrtools.convert.road import road_tables
-    rom = Path(os.environ.get("VR_32X_DIR", "")) / "Virtua Racing Deluxe (Japan).32x"
+    rom = Path(os.environ.get("VR_32X_DIR", "")) / f"Virtua Racing Deluxe ({version}).32x"
     if not rom.is_file():
         pytest.skip("set VR_32X_DIR to a folder with the ROM of Virtua Racing Deluxe")
     course = D.course_source(D.load(rom), name)
@@ -101,4 +102,7 @@ def test_the_drivers_of_the_32x_courses_keep_off_the_walls(name, way):
         high = reverse_points(high)
     ground = tarmac, walls, high
     assert len(_hits(tables, *ground)) > 20
-    assert [k for k in _hits(V.fit_lines(tables, *ground), *ground) if k[2] >= 0] == []
+    hits = _hits(V.fit_lines(tables, *ground), *ground)
+    assert [k for k in hits if k[2] >= 0] == []
+    if version == "USA":                    # (GitHub issue 12, 0.11.3: two lines of Sand Park stopped at the building, road point 21)
+        assert hits == []

@@ -109,6 +109,7 @@ static void straight_starts()
 	};
 	assert(heading(3, 0x12, 0x02fd) == 0);
 	assert(heading(3, 0x12, 0xfd03) == 0);
+	assert(heading(3, 0x12, 0x0712) == 0);        // Sand Park of the USA ROM: 9.9 degrees
 	assert(heading(3, 0x12, 0x82fd) == 0x8000);
 	assert(heading(3, 0x12, 0x4000) == 0x4000);   // not on the grid
 	assert(heading(3, 0x13, 0x0534) == 0);
